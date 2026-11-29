@@ -66,9 +66,19 @@ LETTERHEAD_SUBTITLE = "Exercise Prescription Tool"
 # Stop-pain line closing every prescription (plan C5, EL-D-015). Founders can
 # change the wording at any time; it lives only here.
 SAFETY_NOTE = (
-    "Stop and contact your physiotherapist if you feel sharp pain, dizziness, "
-    "chest pain or numbness."
+    "Prepared for {patient} only; please do not share. Breathe normally and "
+    "do not hold your breath. Stop and contact your physiotherapist if you "
+    "feel sharp or increasing pain, pain spreading into an arm or leg, "
+    "numbness or tingling, dizziness or new swelling. For chest pain or "
+    "breathlessness, call 112."
 )
+
+
+def safety_note(patient_name: str) -> str:
+    """RR-7: the safety block, with the patient's name filled in."""
+    return SAFETY_NOTE.format(patient=(patient_name or "the patient").strip() or "the patient")
+
+
 CAREGIVER_LABEL = "Caregiver-assisted"
 SAFETY_RED = "#b03a2e"  # the safety line's rule, as before Round 4
 
@@ -449,7 +459,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 <div class="closing">
   {notes}
   <p class="strip">Safety</p>
-  <p class="safety">{_esc(SAFETY_NOTE)}</p>
+  <p class="safety">{_esc(safety_note(doc.patient_name))}</p>
 </div>
 </body></html>
 """

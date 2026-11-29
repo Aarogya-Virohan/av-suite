@@ -90,14 +90,10 @@ def render_inv():
 def posture_report():
     from app.services.posture import report_builder as rb
     from app.services.posture.synthesizer import generate_synthesis
-    M = rb.measurement
-    side = [M("PT-L01", "Head Position (ear–shoulder angle)", 48.2, "°", "under_review"), M("PT-L05", "Knee Hyperextension", 4.1, "°", "none"),
-            M("PT-L06", "Trunk Lean", 6.8, "°", "mild", "forward")]
-    front = [M("PT-A01", "Head Tilt", 3.9, "°", "mild", "right"), M("PT-A04", "Pelvic Obliquity", 2.2, "°", "none"),
-             M("PT-A05", "Left Knee Alignment", 9.6, "°", "moderate", "valgus"), M("PT-A06", "Right Knee Alignment", 5.4, "°", "mild", "valgus")]
-    back = [M("PT-P01", "Shoulder Level Asymmetry", 11.0, "mm", "under_review"), M("PT-P02", "Trunk Shift", 7.5, "mm", "mild", "left")]
+    import posture_rows as pr
+    side, front, back = (pr.build(r) for r in (pr.SIDE_ROWS, pr.FRONT_ROWS, pr.BACK_ROWS))
     v = lambda ms, k: rb.build_side_view_result(ms, uri(f"posture_{k}.jpg"), 0.93, "camera")
-    findings = {m["paramId"]: m["severity"] for m in side + front + back}
+    findings = pr.findings()
     patient = {"name": "Anil Kapoor", "age": 52, "gender": "Male", "heightCm": 171, "caseRef": "SPC-000119",
                "assessmentDate": "2026-11-26", "clinician": "Dr. Arjun Mehta (PT)"}
     r = rb.build_report_response(patient, v(side, "side"), v(front, "front"), v(back, "back"), generate_synthesis(findings))
@@ -105,17 +101,20 @@ def posture_report():
     r["reportNumber"] = "SPC-POS-000017"
     return r
 
-def render_posture():
+def posture_html():
     from app.services.posture import pdf_service as ps
     brand = rl.ClinicBrand(name=CLINIC["clinic_name"], logo_src=rl.render_logo_for_mode(stored_logo("logo_round.png"), "as_is"),
         doctor_name=CLINIC["display_doctor_name"], phone=CLINIC["phone"], email=CLINIC["email"],
         address=rl.format_address(CLINIC["address_line"], "Noida", "Uttar Pradesh", "201301"), website=CLINIC["website"])
-    html = sample(ps.build_report_html(posture_report(), {"brand": brand}))
+    return sample(ps.build_report_html(posture_report(), {"brand": brand}))
+
+
+def render_posture():
     from weasyprint import HTML
-    open(f"{OUT}/Posture.pdf", "wb").write(HTML(string=html).write_pdf())
+    open(f"{OUT}/Posture.pdf", "wb").write(HTML(string=posture_html()).write_pdf())
 
 
-def render_psy():
+def psy_html():
     import dataclasses, uuid
     from datetime import timedelta
     from types import SimpleNamespace as NS
@@ -149,7 +148,12 @@ def render_psy():
     data = ps.ReportData(report_id="SPC-PSY-000008", clinic_name=CLINIC["clinic_name"], patient_name="Kavita Sharma", patient_details=[],
         generated_at=datetime(2026, 11, 26, 16, 10, tzinfo=IST), generated_by="Dr. Arjun Mehta (PT)", own_scope=False, series=build_series(sessions),
         sessions=rows, referrals=refs, brand=brand, patient_code="SPC-000128", age_sex=rl.age_sex_text(46, "female"))
-    open(f"{OUT}/Psychosocial.pdf", "wb").write(ps._render(sample(ps.build_report_html(data))))
+    return sample(ps.build_report_html(data))
+
+
+def render_psy():
+    from app.services import psychosocial_report as ps
+    open(f"{OUT}/Psychosocial.pdf", "wb").write(ps._render(psy_html()))
 
 
 def render_sheet():

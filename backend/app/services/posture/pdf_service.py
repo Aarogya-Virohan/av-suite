@@ -77,7 +77,7 @@ from app.services.brand import (  # noqa: F401
 )
 
 CLINIC_NAME = "Aarogya Virohan"
-REPORT_TITLE = "Posture Assessment Report"
+REPORT_TITLE = "Posture Screening Report"
 
 # Letterhead, 17 November 2026: the shared report letterhead
 # (app/services/report_letterhead.py, D-036), the same header the exercise
@@ -122,19 +122,24 @@ SEVERITY_STYLES: dict[str, tuple[str, str]] = {
     "under_review": ("#64748b", "#f8fafc"),
 }
 
-# Wording supplied by the founders, verbatim, 10 October 2026 (Q6), for the
-# dashboard and the patient PDF. The frontend carries the same text in
-# ReportCard.tsx. Do not reword without going back to them.
+# D-044 (29 Nov 2026, RR-2): replaces the founders' 10 October wording, which
+# said "predict localized tissue loading". The frontend carries the same text
+# in ReportCard.tsx. Do not reword without going back to the founders.
 DISCLAIMER = (
-    "<strong>This structural screening report is generated via automated 2D "
-    "optical tracking. It highlights static biomechanical asymmetries to "
-    "predict localized tissue loading. It is not a standalone clinical "
-    "diagnosis and must be correlated with patient symptoms and functional "
-    "movement by a licensed physiotherapist.</strong>"
+    "<strong>This screening report is generated from 2D photographs using "
+    "automated landmark tracking. It records static alignment only and does "
+    "not diagnose a condition, predict injury or explain pain. It must be "
+    "correlated with the patient's symptoms and movement assessment by a "
+    "licensed physiotherapist.</strong>"
 )
 
-# Separate from DISCLAIMER above, which carries the founders' sign-off and is
-# not to be edited here. This one is ours and only explains a convention.
+# RR-3: printed under the patient box.
+SCOPE_LINE = (
+    "Screening scope: photo-based screening of standing posture only. It does "
+    "not measure pain, joint movement, stiffness or strength."
+)
+
+# Separate from DISCLAIMER above, which is the founders' wording. This one is ours and only explains a convention.
 SIDE_NOTE = "Left and right refer to the patient's own sides."
 
 # A direction is only meaningful once the magnitude itself is a finding. Below
@@ -446,38 +451,6 @@ def _biomech_signature_section(signature: dict | None) -> str:
     """
 
 
-def _synthesis_section(synthesis: dict) -> str:
-    """
-    Render the muscle-balance summary. No exercises since 11 October 2026:
-    the founders removed them from the automated report (answer 1b), so
-    the tool flags and the physiotherapist prescribes.
-    """
-
-    def _list(items: list[str]) -> str:
-        if not items:
-            return '<li class="empty">None identified</li>'
-        return "".join(f"<li>{_esc(i)}</li>" for i in items)
-
-    return f"""
-    <section class="synthesis">
-        <h2>Clinical Synthesis</h2>
-
-        <table class="synthesis-grid">
-            <tr>
-                <td>
-                    <h3>Likely Hypertonic</h3>
-                    <ul>{_list(synthesis.get('hypertonic') or [])}</ul>
-                </td>
-                <td>
-                    <h3>Likely Inhibited</h3>
-                    <ul>{_list(synthesis.get('inhibited') or [])}</ul>
-                </td>
-            </tr>
-        </table>
-    </section>
-    """
-
-
 def _patient_box(report: dict) -> str:
     """
     BR-l: the patient box every clinical report shares (same labels, same
@@ -511,7 +484,19 @@ def _patient_box(report: dict) -> str:
     <p class="doc-title">{_esc(REPORT_TITLE)}</p>
     {box}
     {height_line}
+    <p class="scope-line">{_esc(SCOPE_LINE)}</p>
     """
+
+
+def _screened_by_line(report: dict) -> str:
+    """RR-5: typed sign-off instead of a blank signature line."""
+    patient = report.get("patient") or {}
+    who = str(patient.get("clinician") or "").strip()
+    when = html.unescape(_display_date(patient.get("assessmentDate"))).strip()
+    parts = [p for p in (who, when) if p]
+    if not parts:
+        return ""
+    return f'<p class="screened-by">Screened by: {_esc(" \u00b7 ".join(parts))}</p>'
 
 
 def _sources_section(views: dict | None, closing: str = "") -> str:
@@ -592,13 +577,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
     )
 
     closing_html = f"""<div class="closing">
-<table class="sign-off">
-    <tr>
-        <td><div class="space"></div><div class="caption">Assessing physiotherapist, name and signature</div></td>
-        <td class="gap"></td>
-        <td><div class="space"></div><div class="caption">Date</div></td>
-    </tr>
-</table>
+{_screened_by_line(report)}
 
 <div class="notes">
     <p class="disclaimer-tag">Disclaimer</p>
@@ -697,7 +676,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
     .plane-front {{
         page-break-before: always;
     }}
-    /* Signature, synthesis and the closing block always start page 3. */
+    /* Signature and the closing block always start page 3. */
     .summary-page {{
         page-break-before: always;
     }}
@@ -832,8 +811,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         margin-top: 3mm;
         page-break-inside: avoid;
     }}
-    .bio-signature h2,
-    .synthesis h2 {{
+    .bio-signature h2 {{
         margin-bottom: 2.4mm;
     }}
     .sig-chart {{
@@ -898,50 +876,6 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         margin: 1.5mm 12mm 0 12mm;
     }}
 
-    .synthesis {{
-        margin-top: 3mm;
-        page-break-inside: avoid;
-    }}
-    .synthesis-grid {{
-        width: 100%;
-        border-collapse: collapse;
-        border-top: 1px solid {RULE};
-    }}
-    .synthesis-grid td {{
-        vertical-align: top;
-        width: 50%;
-        padding: 8px 8px 0 0;
-    }}
-    .synthesis-grid h3 {{
-        font-size: 6.6pt;
-        text-transform: uppercase;
-        letter-spacing: 0.9px;
-        color: {GROVE};
-        margin: 0 0 5px 0;
-    }}
-    /* Muscles run inline, separated by commas: one per line cost a line of
-       page height per muscle and pushed the sign-off to a third page. */
-    .synthesis-grid ul {{
-        margin: 0;
-        padding: 0;
-        font-size: 9pt;
-        color: {INK};
-        list-style: none;
-        line-height: 1.6;
-    }}
-    .synthesis-grid li {{
-        display: inline-block;
-        white-space: nowrap;
-        margin-right: 5px;
-    }}
-    .synthesis-grid li:not(:last-child)::after {{
-        content: ",";
-    }}
-    .synthesis-grid .empty {{
-        color: {MUTED};
-        font-style: italic;
-    }}
-
     /* Sign-off and notes travel together. When a long report pushes them
        off page 2, both move to the next page as one closing block, instead
        of the disclaimer sitting alone on a page (seen 12 October 2026). */
@@ -950,28 +884,16 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         page-break-inside: avoid;
         break-inside: avoid;
     }}
-    .sign-off {{
-        margin-top: 8px;
-        width: 100%;
-        border-collapse: collapse;
-        page-break-inside: avoid;
+    .screened-by {{
+        margin: 8px 0 0 0;
+        font-size: 8.6pt;
+        font-weight: 600;
+        color: {INK};
     }}
-    .sign-off td {{
-        vertical-align: bottom;
-        width: 44%;
-        padding: 0;
-    }}
-    .sign-off .gap {{
-        width: 12%;
-    }}
-    .sign-off .space {{
-        height: 7mm;
-        border-bottom: 1px solid #b9b1a0;
-    }}
-    .sign-off .caption {{
-        font-size: 7.5pt;
+    .scope-line {{
+        margin: 0 0 4mm 0;
+        font-size: 8.4pt;
         color: {MUTED};
-        padding-top: 4px;
     }}
 
     .side {{
@@ -1058,8 +980,6 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
 
 <div class="summary-page">
 {_biomech_signature_section(report.get("signature"))}
-
-{_synthesis_section(report.get("synthesis") or {})}
 
 {_sources_section(views, closing_html)}
 </div>
