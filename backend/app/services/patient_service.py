@@ -35,20 +35,32 @@ import uuid
 logger = logging.getLogger(__name__)
 
 
-def apply_patient_scope(query, scope: CapabilityScope, user_id: str):
+def apply_patient_scope(query, scope: CapabilityScope, user_id: str, clinic_id: str):
+    """Limit OWN patients to same-clinic appointment/treatment relationships.
+
+    Historical relationships intentionally continue to count for continuity of
+    access. Soft-deleted appointments do not create an OWN relationship;
+    TreatmentSession currently has no soft-delete column.
+    """
     if scope == CapabilityScope.NONE:
         return query.where(false())
     if scope == CapabilityScope.OWN:
         if not user_id:
             return query.where(false())
         u_id = uuid.UUID(str(user_id))
+        c_id = uuid.UUID(str(clinic_id))
         has_appointment = exists().where(
             Appointment.patient_id == Patient.id,
-            Appointment.therapist_id == u_id
+            Appointment.therapist_id == u_id,
+            Appointment.clinic_id == Patient.clinic_id,
+            Appointment.clinic_id == c_id,
+            Appointment.deleted_at.is_(None),
         )
         has_treatment = exists().where(
             TreatmentSession.patient_id == Patient.id,
-            TreatmentSession.therapist_id == u_id
+            TreatmentSession.therapist_id == u_id,
+            TreatmentSession.clinic_id == Patient.clinic_id,
+            TreatmentSession.clinic_id == c_id,
         )
         return query.where(or_(has_appointment, has_treatment))
     return query
@@ -121,7 +133,7 @@ async def get_patients(
         if status:
             query = query.where(Patient.status == status)
         if scope:
-            query = apply_patient_scope(query, scope, user_id)
+            query = apply_patient_scope(query, scope, user_id, clinic_id)
 
         # Total count calculate karte hain pagination metadata ke liye
         # Subquery use karte hain counting ke liye
@@ -300,7 +312,7 @@ async def get_patient_by_id(
             Patient.deleted_at.is_(None),
         )
         if scope:
-            query = apply_patient_scope(query, scope, user_id)
+            query = apply_patient_scope(query, scope, user_id, clinic_id)
         
         # Query execute karte hain
         result = await db.execute(query)
@@ -343,7 +355,7 @@ async def update_patient(
             Patient.deleted_at.is_(None),
         )
         if scope:
-            query = apply_patient_scope(query, scope, user_id)
+            query = apply_patient_scope(query, scope, user_id, clinic_id)
         result = await db.execute(query)
         patient = result.scalars().first()
         if not patient:
@@ -396,7 +408,8 @@ async def search_patients(
 ) -> Tuple[List[Patient], int]:
     from app.repositories.patient import PatientRepository
     try:
-        logger.info(f"Searching patients in clinic {clinic_id} with query '{search}'")
+        # Search terms may contain personal information; never write them to logs.
+        logger.info("Searching patients for an authenticated clinic request")
         repo = PatientRepository(db)
         c_id = uuid.UUID(clinic_id)
         
@@ -427,7 +440,7 @@ async def search_patients(
         if status:
             query = query.where(Patient.status == status)
         if scope:
-            query = apply_patient_scope(query, scope, user_id)
+            query = apply_patient_scope(query, scope, user_id, clinic_id)
 
         total = (
             await db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
@@ -439,6 +452,7 @@ async def search_patients(
         return patients, int(total)
         
     except Exception as e:
-        logger.error(f"Search patients error: {str(e)}")
+        # Database exceptions may include query parameters; keep logs content-free.
+        logger.error("Search patients failed (%s)", type(e).__name__)
         raise
 

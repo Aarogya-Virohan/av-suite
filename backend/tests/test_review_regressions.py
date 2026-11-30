@@ -21,7 +21,9 @@ from app.services.document_numbers import financial_year
 from app.models.clinic import Clinic
 from app.models.membership import Membership
 from app.models.patient import Patient
-from app.models.treatment import SoapAssessment
+from app.models.treatment import SoapAssessment, TreatmentSession
+from app.models.appointment import Appointment
+from app.enums.appointment import AppointmentStatus
 from app.models.user import User
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import (
@@ -140,6 +142,82 @@ async def test_patient_status_search_deleted_pagination_and_clinic_isolation(db_
         row.status.value if hasattr(row.status, "value") else row.status
         for row in no_filter
     } == {"active", "inactive"}
+
+
+async def test_patient_own_scope_requires_same_clinic_non_deleted_assignment_and_keeps_history(db_session):
+    clinic_a = Clinic(name=f"Patient OWN clinic {uuid.uuid4()}")
+    clinic_b = Clinic(name=f"Patient OWN foreign clinic {uuid.uuid4()}")
+    db_session.add_all([clinic_a, clinic_b])
+    await db_session.flush()
+    therapist = User(
+        clinic_id=clinic_a.id, email=f"patient-own-{uuid.uuid4()}@example.test",
+        password_hash="hash", role=UserRole.THERAPIST, first_name="Own",
+        last_name="Therapist", is_active=True,
+    )
+    db_session.add(therapist)
+    await db_session.flush()
+
+    active_appointment = await _patient(db_session, clinic_a.id, "Own Active Appointment")
+    historical_appointment = await _patient(db_session, clinic_a.id, "Own Historical Appointment")
+    deleted_appointment = await _patient(db_session, clinic_a.id, "Own Deleted Appointment")
+    cross_clinic_appointment = await _patient(db_session, clinic_a.id, "Own Cross Clinic Appointment")
+    historical_treatment = await _patient(db_session, clinic_a.id, "Own Historical Treatment")
+    cross_clinic_treatment = await _patient(db_session, clinic_a.id, "Own Cross Clinic Treatment")
+    unrelated = await _patient(db_session, clinic_a.id, "Own Unrelated Patient")
+
+    db_session.add_all([
+        Appointment(
+            clinic_id=clinic_a.id, patient_id=active_appointment.id, therapist_id=therapist.id,
+            scheduled_at=datetime.now(timezone.utc), duration_minutes=30,
+            status=AppointmentStatus.SCHEDULED,
+        ),
+        Appointment(
+            clinic_id=clinic_a.id, patient_id=historical_appointment.id, therapist_id=therapist.id,
+            scheduled_at=datetime(2019, 1, 1, tzinfo=timezone.utc), duration_minutes=30,
+            status=AppointmentStatus.COMPLETED,
+        ),
+        Appointment(
+            clinic_id=clinic_a.id, patient_id=deleted_appointment.id, therapist_id=therapist.id,
+            scheduled_at=datetime.now(timezone.utc), duration_minutes=30,
+            status=AppointmentStatus.CANCELLED, deleted_at=datetime.now(timezone.utc),
+        ),
+        # Deliberately inconsistent tenant links model corrupt/imported rows;
+        # the ownership subquery itself must still enforce clinic identity.
+        Appointment(
+            clinic_id=clinic_b.id, patient_id=cross_clinic_appointment.id, therapist_id=therapist.id,
+            scheduled_at=datetime.now(timezone.utc), duration_minutes=30,
+        ),
+        TreatmentSession(
+            clinic_id=clinic_a.id, patient_id=historical_treatment.id, therapist_id=therapist.id,
+            treatment_date=datetime(2019, 1, 1, tzinfo=timezone.utc), treatment="historical treatment",
+        ),
+        TreatmentSession(
+            clinic_id=clinic_b.id, patient_id=cross_clinic_treatment.id, therapist_id=therapist.id,
+            treatment_date=datetime.now(timezone.utc), treatment="cross clinic treatment",
+        ),
+    ])
+    await db_session.flush()
+
+    own_rows, own_total = await patient_service.get_patients(
+        db_session, str(clinic_a.id), PaginationParams(page=1, page_size=50),
+        scope=CapabilityScope.OWN, user_id=str(therapist.id),
+    )
+    own_ids = {row.id for row in own_rows}
+    assert own_total == 3
+    assert own_ids == {
+        active_appointment.id, historical_appointment.id, historical_treatment.id,
+    }
+
+    all_rows, all_total = await patient_service.get_patients(
+        db_session, str(clinic_a.id), PaginationParams(page=1, page_size=50),
+        scope=CapabilityScope.ALL, user_id=str(therapist.id),
+    )
+    assert all_total == 7
+    assert {row.id for row in all_rows} == {
+        active_appointment.id, historical_appointment.id, deleted_appointment.id,
+        cross_clinic_appointment.id, historical_treatment.id,
+        cross_clinic_treatment.id, unrelated.id,
+    }
 
 
 async def test_login_workspace_selection_and_authentication_disclosure(client, db_session):

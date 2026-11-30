@@ -153,7 +153,8 @@ async def list_patients(
         return ResponseEnvelope(data=patients, meta=meta)
         
     except Exception as e:
-        logger.error(f"List patients error: {str(e)}")
+        # Service/database errors can include patient search terms or values.
+        logger.error("List patients failed (%s)", type(e).__name__)
         raise
 
 

@@ -110,6 +110,9 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "analytics.clinic_financials": CapabilityDefinition(
             "analytics.clinic_financials", _NA
         ),
+        # Aether access grants only access to the assistant feature. Its tools
+        # must independently enforce their underlying resource capabilities.
+        "assistant.use": CapabilityDefinition("assistant.use", _NA),
         # --- settings -----------------------------------------------------
         "settings.view": CapabilityDefinition("settings.view", _NA),
         "settings.edit": CapabilityDefinition("settings.edit", _NA),
@@ -157,7 +160,7 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
 # responses. A clinic can still grant these to a user explicitly, and every
 # grant is written to the audit log by the permissions endpoint.
 ADMIN_TEMPLATE_EXCLUDED: frozenset[str] = frozenset(
-    {"screening.view", "screening.refer"}
+    {"screening.view", "screening.refer", "assistant.use"}
 )
 
 

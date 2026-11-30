@@ -254,6 +254,139 @@ async def test_view_all_scope_list(
     assert str(appt_other.id) in ids
 
 
+async def test_listing_excludes_soft_deleted_preserves_status_and_scopes_results(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    therapist_auth_headers: dict,
+    auth_headers: dict,
+    appointments: tuple,
+    seeded_patient: Patient,
+    other_therapist: User,
+) -> None:
+    """Deleted rows are hidden, while live completed/cancelled rows remain visible."""
+    appt_own, appt_other = appointments
+    original_statuses = (appt_own.status, appt_other.status)
+    clinic = (await db_session.execute(
+        select(Clinic).where(Clinic.name == "Aarogya Seeded Test Clinic")
+    )).scalars().first()
+    await _set_permission(
+        db_session, appt_own.therapist_id, clinic.id,
+        "appointments.view", CapabilityScope.OWN,
+    )
+    other_clinic = Clinic(name=f"Appointment list isolation {uuid4()}")
+    db_session.add(other_clinic)
+    await db_session.flush()
+
+    appt_own.status = "completed"
+    appt_other.status = "cancelled"  # PATCH-style cancelled records are not soft-deleted.
+    active_scheduled = Appointment(
+        id=uuid4(), clinic_id=clinic.id, patient_id=seeded_patient.id,
+        therapist_id=appt_own.therapist_id, scheduled_at=datetime.now(timezone.utc),
+        duration_minutes=30, status="scheduled",
+    )
+    deleted = Appointment(
+        id=uuid4(), clinic_id=clinic.id, patient_id=seeded_patient.id,
+        therapist_id=(await db_session.execute(
+            select(User.id).where(User.email == "therapist@avtest.com")
+        )).scalar_one(), scheduled_at=datetime.now(timezone.utc), duration_minutes=30,
+        status="cancelled", deleted_at=datetime.now(timezone.utc),
+    )
+    cross_clinic = Appointment(
+        id=uuid4(), clinic_id=other_clinic.id, patient_id=seeded_patient.id,
+        therapist_id=other_therapist.id, scheduled_at=datetime.now(timezone.utc), duration_minutes=30,
+    )
+    db_session.add_all([active_scheduled, deleted, cross_clinic])
+    await db_session.commit()
+
+    try:
+        params = {"patient": str(seeded_patient.id)}
+        own_response = await client.get("/api/v1/appointments", params=params, headers=therapist_auth_headers)
+        all_response = await client.get("/api/v1/appointments", params=params, headers=auth_headers)
+        assert own_response.status_code == all_response.status_code == 200
+        own_ids = {row["id"] for row in own_response.json()["items"]}
+        all_rows = all_response.json()["items"]
+        all_ids = {row["id"] for row in all_rows}
+        assert own_ids == {str(appt_own.id), str(active_scheduled.id)}
+        assert all_ids == {str(appt_own.id), str(appt_other.id), str(active_scheduled.id)}
+        assert all_response.json()["total"] == len(all_rows) == 3
+        assert {row["status"] for row in all_rows} == {"scheduled", "completed", "cancelled"}
+        assert str(deleted.id) not in all_ids and str(cross_clinic.id) not in all_ids
+    finally:
+        await db_session.delete(deleted)
+        await db_session.delete(cross_clinic)
+        await db_session.delete(active_scheduled)
+        await db_session.delete(other_clinic)
+        appt_own.status, appt_other.status = original_statuses
+        await _clear_permissions(db_session, appt_own.therapist_id)
+        await db_session.commit()
+
+
+async def test_id_routes_hide_soft_deleted_appointments_without_mutating_them(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_headers: dict,
+    appointments: tuple,
+) -> None:
+    appt, _ = appointments
+    original_duration = appt.duration_minutes
+    appt.status = "cancelled"
+    appt.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    detail = await client.get(f"/api/v1/appointments/{appt.id}", headers=auth_headers)
+    update = await client.patch(
+        f"/api/v1/appointments/{appt.id}",
+        json={"duration_minutes": 90},
+        headers=auth_headers,
+    )
+    cancel = await client.delete(
+        f"/api/v1/appointments/{appt.id}", headers=auth_headers
+    )
+
+    assert detail.status_code == update.status_code == cancel.status_code == 404
+    for response in (detail, update, cancel):
+        assert "patient_name" not in response.text
+        assert "therapist_name" not in response.text
+
+    await db_session.refresh(appt)
+    assert appt.deleted_at is not None
+    assert appt.status == "cancelled"
+    assert appt.duration_minutes == original_duration
+
+
+async def test_non_deleted_cancelled_appointment_remains_available_by_id(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_headers: dict,
+    appointments: tuple,
+) -> None:
+    appt, _ = appointments
+    appt.status = "cancelled"
+    appt.deleted_at = None
+    await db_session.commit()
+
+    detail = await client.get(f"/api/v1/appointments/{appt.id}", headers=auth_headers)
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "cancelled"
+
+    update = await client.patch(
+        f"/api/v1/appointments/{appt.id}",
+        json={"duration_minutes": 45},
+        headers=auth_headers,
+    )
+    assert update.status_code == 200
+    assert update.json()["status"] == "cancelled"
+    assert update.json()["duration_minutes"] == 45
+
+    cancel = await client.delete(
+        f"/api/v1/appointments/{appt.id}", headers=auth_headers
+    )
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] == "cancelled"
+    await db_session.refresh(appt)
+    assert appt.deleted_at is not None
+
+
 async def test_view_all_get_own(
     client: AsyncClient,
     auth_headers: dict,
