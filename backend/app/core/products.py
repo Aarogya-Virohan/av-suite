@@ -53,6 +53,14 @@ CANONICAL_PRODUCTS: tuple[dict[str, object], ...] = (
         "category": "Clinical",
         "allowed_clinic_types": ["clinic", "solo", "personal"],
     },
+    {
+        "id": "aether",
+        "slug": "aether",
+        "name": "Aether",
+        "description": "Read-only AI assistance for authorized AV Suite information.",
+        "category": "Platform",
+        "allowed_clinic_types": ["clinic", "solo", "personal"],
+    },
 )
 
 
@@ -101,6 +109,7 @@ CAPABILITY_PRODUCT_MAP: Mapping[str, str] = MappingProxyType(
             for prefix in prefixes
             for capability_key in _capabilities_for_prefix(prefix)
         },
+        "assistant.use": "aether",
     }
 )
 

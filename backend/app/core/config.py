@@ -15,7 +15,7 @@ print(settings.JWT_EXPIRE_MINUTES)
 """
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator
 from typing import List
 import logging
 import base64
@@ -155,6 +155,25 @@ class Settings(BaseSettings):
     # Default: localhost:6379 (local development ke liye)
     # Production mein proper Redis instance use karo
     REDIS_URL: str = "redis://localhost:6379"
+
+    # Aether is intentionally disabled unless a developer explicitly enables
+    # the synthetic-data demo and allowlists both its clinic and users.
+    AETHER_ENABLED: bool = False
+    AETHER_DEMO_ENABLED: bool = False
+    AETHER_DEMO_CLINIC_IDS: str = ""
+    AETHER_DEMO_USER_IDS: str = ""
+    AETHER_PROVIDER_TYPE: str = "openai_compatible"
+    AETHER_PROVIDER_BASE_URL: str = "https://api.example.invalid/v1"
+    AETHER_MODEL: str = ""
+    AETHER_API_KEY: SecretStr | None = None
+    AETHER_PROVIDER_TIMEOUT_SECONDS: float = Field(default=45.0, gt=0, le=120)
+    AETHER_TEMPERATURE: float = Field(default=0.1, ge=0, le=2)
+    AETHER_MAX_OUTPUT_TOKENS: int = Field(default=512, gt=0, le=2048)
+    AETHER_MAX_INPUT_BYTES: int = Field(default=65536, ge=1024, le=1048576)
+    AETHER_PROVIDER_MAX_RETRIES: int = Field(default=1, ge=0, le=1)
+    AETHER_PROVIDER_RETRY_BACKOFF_SECONDS: float = Field(default=0.25, ge=0, le=2)
+    AETHER_API_BASE_URL: str = "http://127.0.0.1:8000"
+    AETHER_NCBI_EMAIL: str = ""
     
     # Supabase Configuration
     SUPABASE_URL: str
@@ -209,6 +228,63 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must contain explicit origins; wildcard origins are not allowed")
         return value
 
+    @field_validator("AETHER_PROVIDER_BASE_URL", "AETHER_API_BASE_URL")
+    @classmethod
+    def validate_aether_base_url(cls, value: str) -> str:
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(value.strip())
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Aether base URLs must be absolute HTTP(S) URLs without credentials or query data")
+        return value.strip().rstrip("/")
+
+    @field_validator("AETHER_PROVIDER_TYPE")
+    @classmethod
+    def validate_aether_provider_type(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized != "openai_compatible":
+            raise ValueError("AETHER_PROVIDER_TYPE must be openai_compatible")
+        return normalized
+
+    @field_validator("AETHER_MODEL")
+    @classmethod
+    def validate_aether_model(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) > 200 or "\r" in value or "\n" in value:
+            raise ValueError("AETHER_MODEL is invalid")
+        return value
+
+    @field_validator("AETHER_API_KEY")
+    @classmethod
+    def validate_aether_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value()
+        if "\r" in raw or "\n" in raw:
+            raise ValueError("AETHER_API_KEY is invalid")
+        normalized = raw.strip()
+        return SecretStr(normalized) if normalized else None
+
+    @field_validator("AETHER_DEMO_CLINIC_IDS", "AETHER_DEMO_USER_IDS")
+    @classmethod
+    def validate_aether_allowlist(cls, value: str) -> str:
+        from uuid import UUID
+
+        values = [item.strip() for item in value.split(",") if item.strip()]
+        for item in values:
+            try:
+                UUID(item)
+            except ValueError as exc:
+                raise ValueError("Aether demo allowlists must contain UUIDs") from exc
+        return ",".join(values)
+
     @property
     def cors_origins_list(self) -> List[str]:
         """
@@ -232,6 +308,14 @@ class Settings(BaseSettings):
         # Split string by comma aur har origin se extra whitespace remove karo
         # strip() method leading/trailing spaces ko clean karta hai
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",")]
+
+    @property
+    def aether_demo_clinic_ids(self) -> set[str]:
+        return {value.strip().lower() for value in self.AETHER_DEMO_CLINIC_IDS.split(",") if value.strip()}
+
+    @property
+    def aether_demo_user_ids(self) -> set[str]:
+        return {value.strip().lower() for value in self.AETHER_DEMO_USER_IDS.split(",") if value.strip()}
 
 
 # Singleton instance jo poore application mein use hota hai

@@ -76,6 +76,14 @@ DISCLAIMER = (
     "assessment. A referral suggestion means the score reached the published threshold "
     "for specialist input."
 )
+# RR-8 (D-044): second disclaimer line, and a support box on every report.
+DISCLAIMER_INSTRUMENTS = (
+    "Instruments: PHQ-9 and GAD-7, about the last two weeks. Do not start, change or stop "
+    "any prescribed medicine based on this summary."
+)
+SUPPORT_LINE = (
+    "Need support now? Tele-MANAS 14416 or 1-800-891-4416 (free, 24x7) \u00b7 Emergency 112."
+)
 
 # Band tints for the chart, lightest for the lowest band. Bands are also
 # named in the chart, so colour is never the only cue (SRS 3.6).
@@ -353,7 +361,7 @@ def trend_svg(series: TrendSeries, width: float = 500, height: float = 132) -> s
 def _flags(referral: bool, risk: bool) -> str:
     out = []
     if risk:
-        out.append('<span class="flag risk">Self-harm answer</span>')
+        out.append('<span class="flag risk">Self-harm item answered: review today</span>')
     if referral:
         out.append('<span class="flag">Referral suggested</span>')
     return " ".join(out) or '<span class="none">None</span>'
@@ -459,6 +467,9 @@ def build_report_html(data: ReportData) -> str:
     .none, .note, .empty {{ color: {MUTED}; }}
     .empty {{ font-style: italic; }}
     .disclaimer {{ margin-top: 7mm; padding-top: 3mm; border-top: 0.3mm solid {RULE_SOFT}; font-size: 8pt; color: {MUTED}; }}
+    .support {{ margin-top: 6mm; border: 0.4mm solid {FLAG}; border-radius: 2mm; padding: 2.4mm 3.4mm; font-size: 9pt; font-weight: 600; }}
+    .support + .disclaimer {{ margin-top: 4mm; }}
+    .disclaimer-2 {{ margin-top: 1.5mm; font-size: 8pt; color: {MUTED}; }}
     /* T3-a #3: the closing never sits alone on a page. */
     .closing {{ page-break-inside: avoid; break-inside: avoid; page-break-before: avoid; break-before: avoid; }}
 </style>
@@ -481,7 +492,9 @@ def build_report_html(data: ReportData) -> str:
 {_referrals_table(data.referrals)}
 
 <div class="closing">
+<p class="support">{_esc(SUPPORT_LINE)}</p>
 <p class="disclaimer">{_esc(DISCLAIMER)}</p>
+<p class="disclaimer-2">{_esc(DISCLAIMER_INSTRUMENTS)}</p>
 </div>
 </body>
 </html>

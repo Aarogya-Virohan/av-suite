@@ -39,7 +39,10 @@ class AppointmentRepository(BaseRepository[Appointment]):
         if patient_id is not None: statement = statement.where(Appointment.patient_id == patient_id)
         if therapist_id is not None: statement = statement.where(Appointment.therapist_id == therapist_id)
         if status is not None: statement = statement.where(Appointment.status == status)
+        # Keep deleted rows out of normal listings and their total; a cancelled
+        # status remains visible when the appointment itself was not deleted.
         statement = self._apply_clinic_scope(statement, clinic_id)
+        statement = self._apply_soft_delete_filter(statement)
         return int(await self.session.scalar(statement) or 0)
 
     async def get_by_id(self, id: UUID, **kwargs) -> Appointment | None:
@@ -50,6 +53,8 @@ class AppointmentRepository(BaseRepository[Appointment]):
         
         for key, value in kwargs.items():
             statement = statement.where(getattr(Appointment, key) == value)
+
+        statement = self._apply_soft_delete_filter(statement)
             
         result = await self.session.scalars(statement)
         return result.first()
@@ -104,7 +109,9 @@ class AppointmentRepository(BaseRepository[Appointment]):
             if descending
             else (Appointment.scheduled_at.asc(), Appointment.id.asc())
         )
-        statement = self._apply_clinic_scope(statement, clinic_id).order_by(
+        statement = self._apply_clinic_scope(statement, clinic_id)
+        statement = self._apply_soft_delete_filter(statement)
+        statement = statement.order_by(
             *order
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)

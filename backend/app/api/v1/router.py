@@ -29,6 +29,7 @@ from app.api.v1 import (
     psychosocial,
     screener,
     posture,
+    assistant,
     # memory,
 )
 import logging
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 api_router = APIRouter()
 api_router.include_router(platform_api.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_auth.router, prefix="/platform", tags=["Platform authentication"])
+api_router.include_router(assistant.router, prefix="/assistant", tags=["Aether"])
 
 # --- Existing routers (unchanged) ---
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
