@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
+import { documentFileName, filenameFromDisposition } from '../../lib/download-name';
 import { Invoice, Payment, Package } from '../../types/api';
 import { InvoiceFormValues, PaymentFormValues } from '../../lib/schemas';
 
@@ -100,23 +101,29 @@ export function useRecordPayment() {
 
 export type InvoicePdfKind = 'invoice' | 'receipt';
 
-/** Same name the server sends: Invoice-INV-0001.pdf / Receipt-INV-0001.pdf (L-41). */
-export function invoicePdfFilename(kind: InvoicePdfKind, invoiceNumber: string): string {
-  const safe = invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '-').replace(/^-+|-+$/g, '') || 'invoice';
-  return `${kind === 'receipt' ? 'Receipt' : 'Invoice'}-${safe}.pdf`;
+/**
+ * N2: the name the server sends, "Priya Sharma (INV-2627-000012).pdf" for an
+ * invoice and "Priya Sharma (RCP-2627-000031).pdf" for a receipt. Used only
+ * when the browser does not show the Content-Disposition header.
+ */
+export function invoicePdfFilename(patientName: string, documentNumber: string): string {
+  return documentFileName(patientName, documentNumber);
 }
 
 /**
  * Fetch the server-rendered PDF (GET /invoices/{id}/pdf/download) and save it.
- * The name is built here because CORS does not expose Content-Disposition.
+ * N2: the saved name is the server's Content-Disposition (CORS exposes it
+ * since 30 Nov 2026); if it cannot be read the same name is built here.
+ * Returns the name the file was saved under.
  */
 export async function downloadInvoicePdf(
   invoiceId: string,
-  invoiceNumber: string,
+  patientName: string,
+  documentNumber: string,
   kind: InvoicePdfKind,
   /** D-043: the payment a receipt is for; without it the latest completed payment. */
   paymentId?: string,
-) {
+): Promise<string> {
   const params = kind === 'receipt' ? { kind, ...(paymentId ? { payment_id: paymentId } : {}) } : undefined;
   const res = await apiClient.get(`/invoices/${invoiceId}/pdf/download`, {
     params,
@@ -126,11 +133,14 @@ export async function downloadInvoicePdf(
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = invoicePdfFilename(kind, invoiceNumber);
+  const filename =
+    filenameFromDisposition(res.headers?.['content-disposition']) ?? invoicePdfFilename(patientName, documentNumber);
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  return filename;
 }
 
 /** Void a payment (POST /payments/{id}/void). Reason: at least 5 characters (PR #69). */

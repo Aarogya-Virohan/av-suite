@@ -194,12 +194,6 @@ def rx_reference(rx_id: str) -> str:
     return "RX-" + rx_id.replace("-", "")[:8].upper()
 
 
-def pdf_filename(patient_name: str, on: date) -> str:
-    """Download name, e.g. Rx_PriyaSharma_20Oct2026.pdf (ASCII only)."""
-    safe = "".join(ch for ch in patient_name.title() if ch.isascii() and ch.isalnum())
-    return f"Rx_{safe or 'Patient'}_{on.strftime('%d%b%Y')}.pdf"
-
-
 # --------------------------------------------------------------------------
 # Images
 # --------------------------------------------------------------------------

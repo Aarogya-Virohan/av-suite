@@ -177,13 +177,6 @@ def display_date(value: datetime | date | None) -> str:
     return d.strftime("%d %b %Y").lstrip("0") if d else ""
 
 
-def pdf_filename(kind: DocKind, invoice_number: str) -> str:
-    """Invoice-INV-0001.pdf / Receipt-INV-0001.pdf (ASCII, safe for headers)."""
-    safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "-" for ch in invoice_number)
-    safe = safe.strip("-") or "invoice"
-    return f"{'Receipt' if kind == 'receipt' else 'Invoice'}-{safe}.pdf"
-
-
 # --------------------------------------------------------------------------
 # Amount in words, Indian system (lakh, crore)
 # --------------------------------------------------------------------------

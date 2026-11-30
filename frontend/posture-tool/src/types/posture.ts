@@ -99,6 +99,9 @@ export interface PostureReport {
   // saved file's name. Optional because earlier reports do not carry it.
   reportId?: string
 
+  // D-043 document number, "<CLINIC CODE>-POS-000004"; names the downloaded PDF (N2).
+  reportNumber?: string
+
   // globalIndex removed 10 October 2026, founders' Q5. Reports saved
   // before then still carry it; nothing reads it.
 

@@ -15,7 +15,6 @@ from app.services.invoice_pdf import (
     InvoiceDoc,
     build_invoice_html,
     money,
-    pdf_filename,
     percent_text,
 )
 
@@ -83,7 +82,8 @@ async def test_invoice_pdf_is_real_and_has_the_printed_content(client, auth_head
     res = await client.get(f"{API}/invoices/{inv['id']}/pdf/download", headers=auth_headers)
     assert res.status_code == 200, res.text
     assert res.headers["content-type"] == "application/pdf"
-    assert f'filename="Invoice-{inv["invoice_number"]}.pdf"' in res.headers["content-disposition"]
+    # N2: "<Patient Name> (<invoice number>).pdf"
+    assert f'filename="Kavya Nair ({inv["invoice_number"]}).pdf"' in res.headers["content-disposition"]
     assert res.content.startswith(b"%PDF-")
     download_events = await db_session.scalar(
         select(func.count()).select_from(AuditLog).where(
@@ -148,7 +148,7 @@ async def test_receipt_pdf_lists_payments_and_balance(client, auth_headers):
     # D-043: one receipt per payment, with its own RCP number.
     receipt_number = paid.json()["receipt_number"]
     assert re.fullmatch(r"RCP-2627-\d{6}", receipt_number)
-    assert f'filename="Receipt-{receipt_number}.pdf"' in res.headers["content-disposition"]
+    assert f'filename="Kavya Nair ({receipt_number}).pdf"' in res.headers["content-disposition"]
     text = _text(res.content)
     for expected in ("RECEIPT", receipt_number, inv["invoice_number"], "UPI", "UPI-REF-4411", "22 Oct 2026",
                      "Rs. 1,000.00", "Balance due", "Rs. 1,124.00", "Authorised signatory"):
@@ -191,7 +191,6 @@ def test_formatting_helpers():
     assert percent_text("10.00") == "10%"
     assert percent_text("12.50") == "12.5%"
     assert percent_text(None) is None
-    assert pdf_filename("receipt", "INV/2026 01") == "Receipt-INV-2026-01.pdf"
 
 
 def _letterhead_doc(**kw) -> InvoiceDoc:

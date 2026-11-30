@@ -156,11 +156,6 @@ def display_datetime(value: datetime) -> str:
     return f"{display_date(local)}, {local.strftime('%I:%M %p').lstrip('0').lower()}"
 
 
-def report_filename(patient_name: str, on: datetime) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", patient_name.lower()).strip("-") or "patient"
-    return f"screening-summary-{slug}-{ist(on).strftime('%Y-%m-%d')}.pdf"
-
-
 async def _new_report_number(db: AsyncSession, clinic, patient_id: uuid.UUID, user_id: uuid.UUID) -> str:
     """D-043: every export is one psychosocial_reports row with its own
     <clinic code>-PSY-<6 digits> number, given by the server."""

@@ -508,7 +508,7 @@ async def download_invoice_pdf_endpoint(
     latest completed payment, as before."""
 
     try:
-        pdf_bytes, filename = await service.generate_invoice_pdf(clinic.id, id, kind, payment_id)
+        pdf_bytes, disposition = await service.generate_invoice_pdf(clinic.id, id, kind, payment_id)
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -519,7 +519,7 @@ async def download_invoice_pdf_endpoint(
         {"kind": kind, **({"payment_id": str(payment_id)} if payment_id and kind == "receipt" else {})},
     )
     headers = {
-        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Disposition": disposition,
         "Cache-Control": "no-store",
     }
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)

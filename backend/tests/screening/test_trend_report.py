@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -222,8 +223,10 @@ async def test_report_pdf_download_and_audit(client, db_session, env, auth_heade
     assert pdf.status_code == 200, pdf.text
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.headers["cache-control"] == "no-store"
-    slug = f"kavya-{patient.last_name.lower()}"
-    assert f'filename="screening-summary-{slug}-' in pdf.headers["content-disposition"]
+    # N2: "<Patient Name> (<CODE>-PSY-000001).pdf"
+    assert re.search(
+        rf'filename="Kavya {patient.last_name} \([A-Z0-9]+-PSY-\d{{6}}\)\.pdf"', pdf.headers["content-disposition"]
+    ), pdf.headers["content-disposition"]
     assert pdf.content.startswith(b"%PDF") and len(pdf.content) > 5000
 
     events = (

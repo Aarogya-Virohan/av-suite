@@ -1,6 +1,7 @@
 import { clearStoredToken, getStoredToken } from './auth';
 import { BASE_PATH, redirectToHubLogin } from './hub';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
+import { filenameFromDisposition } from './download-name';
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 
@@ -142,12 +143,12 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
     if (res.status === 403 && err.code === SUSPENDED_CODE) reportSuspended(err.details);
     throw err;
   }
-  const disposition = res.headers.get('Content-Disposition') ?? '';
-  const match = /filename="([^"]+)"/.exec(disposition);
+  // N2: the server names the file "<Patient Name> (<CODE>-PSY-000002).pdf".
+  const savedName = filenameFromDisposition(res.headers.get('Content-Disposition'));
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement('a');
   link.href = url;
-  link.download = match?.[1] ?? fallbackName;
+  link.download = savedName ?? fallbackName;
   document.body.appendChild(link);
   link.click();
   link.remove();

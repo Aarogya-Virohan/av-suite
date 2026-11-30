@@ -8,6 +8,7 @@ file name, and clinic and OWN scope checks on the download endpoint.
 
 from __future__ import annotations
 
+import re
 import base64
 import io
 import os
@@ -41,7 +42,6 @@ from app.services.prescription_pdf import (
     build_prescription_html,
     embed_images,
     ist_date,
-    pdf_filename,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -92,8 +92,6 @@ async def test_html_escapes_and_uses_ist_date() -> None:
 async def test_ist_date_and_filename() -> None:
     assert ist_date(datetime(2026, 10, 19, 18, 29, tzinfo=timezone.utc)) == date(2026, 10, 19)
     assert ist_date(datetime(2026, 10, 19, 18, 30, tzinfo=timezone.utc)) == date(2026, 10, 20)
-    assert pdf_filename("priya sharma-k", date(2026, 10, 20)) == "Rx_PriyaSharmaK_20Oct2026.pdf"
-    assert pdf_filename("", date(2026, 1, 5)) == "Rx_Patient_05Jan2026.pdf"
 
 
 # ---------------------------------------------------------------- images
@@ -224,7 +222,8 @@ async def test_pdf_goes_to_storage_and_downloads_with_filename(
     assert gen.status_code == 200, gen.text
     body = gen.json()["data"]
     assert body["pdf_url"] == f"/api/v1/prescriptions/{rx_id}/pdf/download"
-    assert body["filename"].startswith("Rx_PriyaSharma_") and body["filename"].endswith(".pdf")
+    # N2: "<Patient Name> (<CODE>-RX-000001).pdf"
+    assert re.fullmatch(r"Priya Sharma \([A-Z0-9]+-RX-\d{6}\)\.pdf", body["filename"]), body["filename"]
     assert "%2Fapi%2Fv1" not in body["whatsapp_link"]
 
     key = f"prescriptions/{clinic.id}/{rx_id}.pdf"
@@ -555,5 +554,5 @@ def test_wide_logo_in_the_band_keeps_its_ratio():
     out = build_prescription_html(_doc(clinic_logo_src=src))
     assert 'style="width: 36.0mm; height: 12.0mm"' in out
     white = build_prescription_html(_doc(clinic_logo_src=src, logo_bg_mode="white"))
-    # White tile: the padding comes off the box, the ratio stays 3:1.
-    assert '<span class="tile"><img src="' in white
+    # N3: no tile in white mode, the whole box is used and the ratio stays 3:1.
+    assert 'class="tile"' not in white and 'style="width: 36.0mm; height: 12.0mm"' in white

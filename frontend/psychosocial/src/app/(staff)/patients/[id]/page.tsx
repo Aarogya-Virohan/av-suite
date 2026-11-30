@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowLeft, ChevronRight, ClipboardList, Download, Link2, Loader2, Lock, Phone, Send, XCircle } from 'lucide-react';
 import { api, ApiError, downloadFile } from '@/lib/api';
+import { documentFileName } from '@/lib/download-name';
 import { cn } from '@/lib/cn';
 import { contactLabel } from '@/lib/contacts';
 import { formatDate, formatDateTime, fullName } from '@/lib/format';
@@ -200,9 +201,8 @@ export default function PatientPage() {
   const downloadReport = async () => {
     setDownloading(true);
     try {
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'patient';
-      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-      await downloadFile(`/patients/${p.id}/psychosocial/report.pdf`, `screening-summary-${slug}-${day}.pdf`);
+      // The server sends "<Patient Name> (<CODE>-PSY-000002).pdf"; this name is only the fallback.
+      await downloadFile(`/patients/${p.id}/psychosocial/report.pdf`, documentFileName(name, 'PSY'));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not create the PDF.');
     } finally {

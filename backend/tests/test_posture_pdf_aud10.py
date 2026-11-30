@@ -8,6 +8,7 @@ reaches the client; nothing the client sends is rendered.
 
 from __future__ import annotations
 
+import re
 import uuid
 
 import pytest
@@ -102,6 +103,21 @@ async def test_saved_report_returns_a_pdf(client: AsyncClient, db_session: Async
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/pdf"
     assert response.content[:4] == b"%PDF"
+
+
+async def test_pdf_is_named_patient_name_and_report_number(client: AsyncClient, db_session: AsyncSession):
+    """N2: "<Patient Name> (<CODE>-POS-000004).pdf" in both Content-Disposition forms."""
+    headers = await make_user(db_session, role=UserRole.ADMIN)
+    report = _report(name="Priya Sharma")
+    await _save(db_session, headers, report)
+    for response in (
+        await client.post(URL, headers=headers, json={"reportId": report["reportId"]}),
+        await client.get(f"/api/v1/posture/reports/{report['reportId']}/pdf", headers=headers),
+    ):
+        assert response.status_code == 200, response.text
+        disposition = response.headers["content-disposition"]
+        assert re.search(r'filename="Priya Sharma \([A-Z0-9]+-POS-\d{6}\)\.pdf"', disposition), disposition
+        assert response.headers["cache-control"] == "no-store"
 
 
 async def test_client_sent_report_is_never_rendered(client: AsyncClient, db_session: AsyncSession):
