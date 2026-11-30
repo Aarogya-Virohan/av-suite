@@ -40,7 +40,7 @@ from app.models.product import WorkspaceProduct
 from app.models.user import User
 from app.services import exercise_categories as cats
 from app.services import exercise_structure as st
-from app.services.prescription_pdf import SAFETY_NOTE, RxDoc, RxItem, build_prescription_html
+from app.services.prescription_pdf import RxDoc, RxItem, build_prescription_html, safety_note
 
 pytestmark = pytest.mark.asyncio
 API = settings.API_V1_PREFIX
@@ -281,10 +281,10 @@ async def test_pdf_side_caregiver_and_stop_pain_line() -> None:
     out = build_prescription_html(doc)
     assert out.count("Left side") == 1
     assert out.count("Caregiver-assisted") == 1
-    assert SAFETY_NOTE == (
-        "Stop and contact your physiotherapist if you feel sharp pain, dizziness, chest pain or numbness."
-    )
-    assert SAFETY_NOTE in out
+    note = safety_note(doc.patient_name)
+    assert note.startswith(f"Prepared for {doc.patient_name} only; please do not share.")
+    assert "For chest pain or breathlessness, call 112." in note
+    assert note in out
     # Only the brief description prints.
     assert out.count("Sit on the bed.") == 3
 

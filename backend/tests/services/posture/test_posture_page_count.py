@@ -1,7 +1,9 @@
 """
-Posture PDF is four pages (Round 4 fix, 27 Nov 2026): side plane on page 1,
-coronal and posterior planes together on page 2, signature and synthesis on
-page 3, sources and the closing block on page 4. The bigger footer block
+Posture PDF is three pages (RR-4, 29 Nov 2026; four before the muscle-tone
+synthesis left the patient PDF): side plane on page 1, coronal and posterior
+planes together on page 2, signature, sources and the closing block on page
+3. Very long source notes may spill the closing block onto a fourth page.
+Round 4 fix, 27 Nov 2026: the bigger footer block
 (report number + clinic name, address, website) must not push a plane onto a
 page of its own, also with long clinic details and long source notes.
 """
@@ -73,23 +75,24 @@ LONG = ClinicBrand(
 
 
 @pytest.mark.parametrize("brand", [ClinicBrand(name="Short Clinic"), LONG], ids=["short", "long"])
-def test_posture_pdf_is_four_pages_with_front_and_back_together(brand):
+def test_posture_pdf_is_three_pages_with_front_and_back_together(brand):
     pages = _pages(brand)
-    assert len(pages) == 4
+    assert len(pages) == 3
     assert "Sagittal" in pages[0]
     assert "Coronal" in pages[1] and "Posterior" in pages[1]
-    assert "DISCLAIMER" in pages[3]
+    assert "DISCLAIMER" in pages[2]
     for i, text in enumerate(pages, start=1):
-        assert f"Page {i} of 4" in text
+        assert f"Page {i} of 3" in text
         assert "SPC-POS-000017" in text  # report number above every footer
 
 
-def test_long_source_notes_keep_four_pages(monkeypatch):
+def test_long_source_notes_keep_planes_together(monkeypatch):
     longer = [{**s, "note": (s.get("note") or "Measured on the photograph.") * 2} for s in rr.SOURCES]
     monkeypatch.setattr(rr, "SOURCES", longer)
     pages = _pages(LONG)
-    assert len(pages) == 4
+    assert len(pages) <= 4
     assert "Coronal" in pages[1] and "Posterior" in pages[1]
+    assert "DISCLAIMER" in pages[-1]
 
 
 def test_paired_photo_height_is_capped_and_shrinks_with_the_footer():
