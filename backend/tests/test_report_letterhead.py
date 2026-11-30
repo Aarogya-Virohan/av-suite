@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 
 import pytest
 from PIL import Image
@@ -28,6 +29,7 @@ from app.services.report_letterhead import (
     clinic_details,
     clinical_band_html,
     clinical_footer_html,
+    clinical_page_css,
     clinical_page_margins_mm,
     format_address,
     format_website,
@@ -116,13 +118,14 @@ def test_band_has_doctor_and_contacts_left_and_av_right():
     assert 'class="cl-logo"' not in band  # no logo stored
 
 
-def test_band_logo_left_and_white_tile_only_in_white_mode():
+def test_band_logo_left_and_no_tile_in_any_mode():
     logo = _png(Image.new("RGBA", (400, 200), (200, 30, 30, 255)))
     band = clinical_band_html(_brand(logo_src=logo))
     assert band.index('class="cl-logo"') < band.index('class="cl-who') < band.index('class="cl-av"')
     assert 'class="tile"' not in band
+    # N3: white mode no longer draws a tile; the logo's own background is white.
     white = clinical_band_html(_brand(logo_src=logo, logo_bg_mode="white"))
-    assert '<span class="tile">' in white
+    assert 'class="tile"' not in white and ".tile" not in clinical_page_css(_brand())
 
 
 def test_band_text_is_escaped():
@@ -316,3 +319,109 @@ def test_dark_canvas_is_not_made_transparent():
     img.paste(Image.new("RGB", (100, 50), (240, 240, 240)), (100, 120))
     out = _trim_background(img.convert("RGBA"))
     assert all(out.getpixel(p)[3] == 255 for p in ((0, 0), (out.size[0] - 1, out.size[1] - 1)))
+
+
+# --- N3 (30 Nov 2026): "White background" turns the logo's own background white ------------------
+
+def _green_logo(size=(400, 200), bg=(30, 140, 70, 255)):
+    img = Image.new("RGBA", size, bg)
+    px = img.load()
+    w, h = size
+    for y in range(h // 4, 3 * h // 4):          # a dark bar and a ring in the middle
+        for x in range(w // 4, 3 * w // 4):
+            px[x, y] = (20, 20, 60, 255)
+    for y in range(h // 2 - 10, h // 2 + 10):    # white hole enclosed by the artwork
+        for x in range(w // 2 - 10, w // 2 + 10):
+            px[x, y] = (255, 255, 255, 255)
+    return img
+
+
+def test_white_mode_turns_the_background_colour_into_white_not_transparent():
+    from app.services.report_letterhead import LOGO_BG_WHITE, render_logo_for_mode
+
+    out = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(_png(_green_logo()), LOGO_BG_WHITE).split(",", 1)[1])))
+    out = out.convert("RGBA")
+    w, h = out.size
+    for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 2)):
+        assert out.getpixel(xy) == (255, 255, 255, 255), xy  # white and fully opaque
+    assert out.getpixel((w // 2 - 40, h // 2 - 15))[:3] == (20, 20, 60)  # artwork kept
+    assert out.getchannel("A").getextrema()[0] == 255
+
+
+def test_white_mode_leaves_no_green_pixels():
+    from app.services.report_letterhead import LOGO_BG_WHITE, render_logo_for_mode
+
+    out = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(_png(_green_logo()), LOGO_BG_WHITE).split(",", 1)[1]))).convert("RGB")
+    greenish = [p for p in out.getdata() if p[1] > p[0] + 60 and p[1] > p[2] + 40]
+    assert not greenish
+
+
+def test_white_mode_noisy_jpeg_style_background_is_filled_too():
+    import random
+
+    from app.services.report_letterhead import LOGO_BG_WHITE, render_logo_for_mode
+
+    rnd = random.Random(7)
+    img = _green_logo()
+    px = img.load()
+    for y in range(img.size[1]):
+        for x in range(img.size[0]):
+            r, g, b, a = px[x, y]
+            if (r, g, b) == (30, 140, 70):
+                px[x, y] = (30 + rnd.randint(-6, 6), 140 + rnd.randint(-6, 6), 70 + rnd.randint(-6, 6), 255)
+    out = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(_png(img), LOGO_BG_WHITE).split(",", 1)[1]))).convert("RGB")
+    assert out.getpixel((3, 3)) == (255, 255, 255) and out.getpixel((out.size[0] - 4, out.size[1] - 4)) == (255, 255, 255)
+
+
+def test_white_mode_transparent_logo_gets_a_white_background():
+    from app.services.report_letterhead import LOGO_BG_WHITE, render_logo_for_mode
+
+    img = Image.new("RGBA", (300, 150), (0, 0, 0, 0))
+    for y in range(40, 110):
+        for x in range(60, 240):
+            img.putpixel((x, y), (200, 30, 30, 255))
+    out = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(_png(img), LOGO_BG_WHITE).split(",", 1)[1]))).convert("RGBA")
+    assert out.getpixel((0, 0)) == (255, 255, 255, 255)
+    assert out.getpixel((150, 75))[:3] == (200, 30, 30)
+
+
+def test_white_mode_keeps_a_logo_without_a_plain_background_as_it_is():
+    from app.services.report_letterhead import LOGO_BG_WHITE, render_logo_for_mode
+
+    img = Image.new("RGBA", (300, 150), (255, 255, 255, 255))
+    for x in range(300):                       # left half red, right half blue: corners differ
+        for y in range(150):
+            img.putpixel((x, y), (200, 20, 20, 255) if x < 150 else (20, 20, 200, 255))
+    out = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(_png(img), LOGO_BG_WHITE).split(",", 1)[1]))).convert("RGB")
+    assert out.getpixel((5, 5)) == (200, 20, 20) and out.getpixel((295, 5)) == (20, 20, 200)
+
+
+def test_other_modes_are_unchanged_by_white_mode():
+    from app.services.report_letterhead import LOGO_BG_AS_IS, LOGO_BG_TRANSPARENT, render_logo_for_mode
+
+    logo = _png(_green_logo())
+    asis = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(logo, LOGO_BG_AS_IS).split(",", 1)[1]))).convert("RGBA")
+    assert asis.getpixel((0, 0)) == (30, 140, 70, 255)
+    # Transparent mode keeps its own behaviour: the plain background becomes transparent.
+    transparent = Image.open(io.BytesIO(base64.b64decode(render_logo_for_mode(logo, LOGO_BG_TRANSPARENT).split(",", 1)[1]))).convert("RGBA")
+    assert transparent.getpixel((0, 0))[3] == 0
+
+
+def test_logo_is_fitted_never_cropped_in_every_mode():
+    for mode in ("as_is", "white", "transparent"):
+        for size in ((400, 100), (100, 400), (300, 300), (800, 400)):
+            src = _png(Image.new("RGBA", size, (200, 30, 30, 255)))
+            band = clinical_band_html(_brand(logo_src=src, logo_bg_mode=mode))
+            m = re.search(r'style="width: ([\d.]+)mm; height: ([\d.]+)mm"', band)
+            w, h = float(m.group(1)), float(m.group(2))
+            assert w <= 36.0 + 0.01 and h <= 15.0 + 0.01
+            assert abs(w / h - size[0] / size[1]) < 0.02, (mode, size, w, h)
+
+
+def test_av_marks_are_bigger_than_before_and_keep_their_shape():
+    from app.services.report_letterhead import AV_LOGO_MM, FOOTER_MARK_MM, BAND_BOTTOM_MM, BAND_TOP_MM
+
+    assert 12.0 < AV_LOGO_MM <= 16.0 and AV_LOGO_MM < BAND_TOP_MM - 6   # header
+    assert 3.4 < FOOTER_MARK_MM <= 5.5 and FOOTER_MARK_MM < BAND_BOTTOM_MM  # footer
+    css = clinical_page_css(_brand())
+    assert f".cl-av img {{ width: {AV_LOGO_MM}mm; height: {AV_LOGO_MM}mm" in css  # square, round mark
