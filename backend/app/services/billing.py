@@ -455,6 +455,7 @@ class BillingService:
         status: InvoiceStatus | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
+        search: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Invoice]:
@@ -466,6 +467,7 @@ class BillingService:
             status=status,
             start_date=start_date,
             end_date=end_date,
+            search=search,
             offset=offset,
             limit=limit,
         )
@@ -657,6 +659,7 @@ class BillingService:
         patient_id: UUID | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
+        search: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Payment]:
@@ -668,6 +671,7 @@ class BillingService:
             patient_id=patient_id,
             start_date=start_date,
             end_date=end_date,
+            search=search,
             offset=offset,
             limit=limit,
         )

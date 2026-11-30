@@ -1,35 +1,53 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
+import { fetchAllPages, fetchPage, Page } from '../../lib/paged';
 import { documentFileName, filenameFromDisposition } from '../../lib/download-name';
 import { Invoice, Payment, Package } from '../../types/api';
 import { InvoiceFormValues, PaymentFormValues } from '../../lib/schemas';
 
 export const BILLING_QUERY_KEY = ['billing'];
 
-export function useInvoices(enabled = true) {
-  return useQuery<Invoice[]>({
-    queryKey: [...BILLING_QUERY_KEY, 'invoices'],
-    queryFn: async () => {
-      const res = await apiClient.get('/invoices');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+/** What a paged list screen asks for. */
+export interface PageQuery {
+  page: number;
+  pageSize: number;
+  search?: string;
+}
+
+/** One page of invoices, newest first, with the server's total. */
+export function useInvoicesPage({ page, pageSize, search }: PageQuery, enabled = true) {
+  return useQuery<Page<Invoice>>({
+    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'page', { page, pageSize, search: search || '' }],
+    queryFn: () => fetchPage<Invoice>('/invoices', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
 
-export function usePayments(enabled = true) {
-  return useQuery<Payment[]>({
-    queryKey: [...BILLING_QUERY_KEY, 'payments'],
-    queryFn: async () => {
-      const res = await apiClient.get('/payments');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+/** One page of payments, newest first, with the server's total. */
+export function usePaymentsPage({ page, pageSize, search }: PageQuery, enabled = true) {
+  return useQuery<Page<Payment>>({
+    queryKey: [...BILLING_QUERY_KEY, 'payments', 'page', { page, pageSize, search: search || '' }],
+    queryFn: () => fetchPage<Payment>('/payments', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** How many invoices / payments exist (no search), for the tab badges. */
+export function useBillingTotal(kind: 'invoices' | 'payments', enabled = true) {
+  return useQuery<number>({
+    queryKey: [...BILLING_QUERY_KEY, kind, 'total'],
+    queryFn: async () => (await fetchPage<unknown>(`/${kind}`, {}, 0, 1)).total,
+    enabled,
+  });
+}
+
+/** Every invoice (all pages), or one patient's. For pickers and the patient tab, not for tables. */
+export function useInvoices(enabled = true, opts: { patientId?: string } = {}) {
+  return useQuery<Invoice[]>({
+    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'all', { patientId: opts.patientId ?? null }],
+    queryFn: () => fetchAllPages<Invoice>('/invoices', { patient_id: opts.patientId }),
     enabled,
   });
 }
@@ -52,13 +70,7 @@ export function useInvoicePayments(invoiceId: string | null | undefined, enabled
 export function usePackages(enabled = true) {
   return useQuery<Package[]>({
     queryKey: [...BILLING_QUERY_KEY, 'packages'],
-    queryFn: async () => {
-      const res = await apiClient.get('/packages');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+    queryFn: () => fetchAllPages<Package>('/packages'),
     enabled,
   });
 }

@@ -366,6 +366,7 @@ async def list_invoices(
     status_filter: Annotated[InvoiceStatus | None, Query(alias="status")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> InvoiceListResponse:
@@ -377,13 +378,14 @@ async def list_invoices(
         status=status_filter,
         start_date=start_date,
         end_date=end_date,
+        search=search,
         offset=offset,
         limit=limit,
     )
     items = [InvoiceResponse.model_validate(inv) for inv in invoices]
     total = await service.invoice_repository.count_invoices(
         clinic_id=clinic.id, patient_id=patient_id, status=status_filter,
-        start_date=start_date, end_date=end_date
+        start_date=start_date, end_date=end_date, search=search,
     )
     return InvoiceListResponse(
         items=items, total=total, offset=offset, limit=limit
@@ -600,6 +602,7 @@ async def list_payments(
     patient_id: Annotated[UUID | None, Query(alias="patient_id")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> PaymentListResponse:
@@ -611,13 +614,14 @@ async def list_payments(
         patient_id=patient_id,
         start_date=start_date,
         end_date=end_date,
+        search=search,
         offset=offset,
         limit=limit,
     )
     items = [PaymentResponse.model_validate(p) for p in payments]
     total = await service.payment_repository.count_payments(
         clinic_id=clinic.id, invoice_id=invoice_id, patient_id=patient_id,
-        start_date=start_date, end_date=end_date
+        start_date=start_date, end_date=end_date, search=search,
     )
     return PaymentListResponse(
         items=items, total=total, offset=offset, limit=limit
