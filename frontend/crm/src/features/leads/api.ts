@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { Lead, LeadStage } from '../../types/api';
 import { LeadFormValues } from '../../lib/schemas';
+import type { AgeDobBody } from '../patients/ageDob';
 
 export const LEADS_QUERY_KEY = ['leads'];
 
@@ -67,8 +68,9 @@ export function useUpdateLeadStage() {
 export function useConvertLead() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiClient.post(`/leads/${id}/convert`);
+    // CRM batch 2: the new patient needs an age or a date of birth.
+    mutationFn: async ({ id, ...body }: { id: string } & AgeDobBody) => {
+      const res = await apiClient.post(`/leads/${id}/convert`, body);
       return res.data?.data || res.data;
     },
     onSuccess: () => {

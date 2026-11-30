@@ -21,6 +21,7 @@ from app.repositories.lead import LeadRepository
 from app.repositories.patient import PatientRepository
 from app.repositories.user import UserRepository
 from app.schemas.lead import (
+    LeadConvertRequest,
     LeadConvertResponse,
     LeadCreate,
     LeadListResponse,
@@ -182,12 +183,16 @@ async def convert_lead(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: LeadServiceDep,
+    payload: LeadConvertRequest,
     scope: CapabilityScope = Depends(require_capability("leads.convert")),
 ) -> LeadConvertResponse:
-    """Convert a lead into an active patient record."""
+    """Convert a lead into an active patient record. The body carries the
+    patient's age or date of birth (one of them is required)."""
 
     try:
-        updated_lead, patient = await service.convert_lead_to_patient(clinic.id, id)
+        updated_lead, patient = await service.convert_lead_to_patient(
+            clinic.id, id, age=payload.age, date_of_birth=payload.date_of_birth
+        )
         await log_event_safely(service.lead_repository.session, clinic.id, user.id, "convert", "lead", id,
                                {"patient_id": str(patient.id)})
         return LeadConvertResponse(

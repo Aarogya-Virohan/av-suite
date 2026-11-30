@@ -21,6 +21,7 @@ from app.repositories.clinic import ClinicRepository
 from app.repositories.patient import PatientRepository
 from app.services.clinic_status import is_clinic_active
 from app.services.patient_number import format_patient_id
+from app.schemas.age_dob import AGE_OR_DOB_REQUIRED
 from app.schemas.booking import (
     AppointmentRequestApprovePayload,
     AppointmentRequestCreate,
@@ -207,12 +208,18 @@ class BookingService:
         if matching_patients:
             patient = matching_patients[0]
         else:
+            # A new patient needs an age or a date of birth (#87 rule, CRM
+            # batch 2): the request's own age, or the one staff type in now.
+            age = payload.age if payload.age is not None else req.age
+            if age is None and payload.date_of_birth is None:
+                raise BookingValidationError(AGE_OR_DOB_REQUIRED)
             patient = await self.patient_repository.create(
                 {
                     "clinic_id": clinic_id,
                     "full_name": req.name,
                     "phone": req.phone,
-                    "age": req.age,
+                    "age": age,
+                    "date_of_birth": payload.date_of_birth,
                     "gender": req.gender,
                     "chief_complaint": req.chief_complaint,
                     "status": PatientStatus.ACTIVE,

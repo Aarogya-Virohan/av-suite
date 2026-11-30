@@ -37,7 +37,7 @@ async def test_leads_crud_and_conversion_flow(client: AsyncClient, auth_headers:
     assert update_res.json().get("data", update_res.json()).get("stage") == "qualified"
 
     # 4. Convert Lead to Patient
-    convert_res = await client.post(f"{settings.API_V1_PREFIX}/leads/{lead_id}/convert", headers=auth_headers)
+    convert_res = await client.post(f"{settings.API_V1_PREFIX}/leads/{lead_id}/convert", json={"age": 33}, headers=auth_headers)
     assert convert_res.status_code == 200
     convert_data = convert_res.json().get("data", convert_res.json())
     assert convert_data.get("patient_id") is not None or convert_data.get("lead", {}).get("stage") == "converted"

@@ -306,7 +306,7 @@ async def seed(password: str) -> dict[str, int]:
             lead = await api.call("POST", "/leads", json=body)
             counts["leads"] += 1
             if stage == "convert":
-                converted = await api.call("POST", f"/leads/{lead['id']}/convert")
+                converted = await api.call("POST", f"/leads/{lead['id']}/convert", json={"age": 25 + i % 40})
                 patient_ids.append(str(converted["patient_id"]))
                 counts["converted"] += 1
 

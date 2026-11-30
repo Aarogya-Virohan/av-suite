@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
 import { useLeads, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
+import type { AgeDobBody } from '../../../features/patients/ageDob';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
 import { LostReasonSlideOver } from '../../../features/leads/components/LostReasonSlideOver';
 import { lostReasonLabel } from '../../../features/leads/lostReasons';
@@ -72,13 +74,17 @@ export default function LeadsPage() {
   // Lead waiting for a lost reason before its stage changes (D-026).
   const [lostLead, setLostLead] = useState<Lead | null>(null);
 
-  const handleConvert = async (leadId: string, leadName: string) => {
+  // Lead waiting for an age or date of birth before it becomes a patient (CRM batch 2).
+  const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+
+  const handleConvert = async (leadId: string, leadName: string, body: AgeDobBody) => {
     try {
-      await convertLead.mutateAsync(leadId);
+      await convertLead.mutateAsync({ id: leadId, ...body });
       toast.success(`Lead ${leadName} converted to Patient successfully!`);
-    } catch (err) {
+      setConvertTarget(null);
+    } catch (err: any) {
       console.error(err);
-      toast.error('Failed to convert lead');
+      toast.error(err?.message || 'Failed to convert lead');
     }
   };
 
@@ -178,7 +184,7 @@ export default function LeadsPage() {
 
   const convertButton = (lead: Lead, compact = false) => (
     <button
-      onClick={() => handleConvert(lead.id, lead.name)}
+      onClick={() => setConvertTarget(lead)}
       className={cn(
         'inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ok-wash font-semibold text-ok transition-colors hover:bg-[#d3eedc]',
         compact ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs',
@@ -455,6 +461,15 @@ export default function LeadsPage() {
           saving={updateStage.isPending}
           onClose={() => setLostLead(null)}
           onSave={handleLostSave}
+        />
+        <AgeDobSlideOver
+          isOpen={!!convertTarget}
+          title="Convert to patient"
+          subtitle={convertTarget?.name}
+          confirmLabel="Convert to patient"
+          saving={convertLead.isPending}
+          onClose={() => setConvertTarget(null)}
+          onConfirm={(body) => convertTarget && handleConvert(convertTarget.id, convertTarget.name, body)}
         />
       </div>
     </AppShell>

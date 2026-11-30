@@ -1367,7 +1367,8 @@ export interface paths {
         put?: never;
         /**
          * Convert Lead
-         * @description Convert a lead into an active patient record.
+         * @description Convert a lead into an active patient record. The body carries the
+         *     patient's age or date of birth (one of them is required).
          */
         post: operations["convert_lead_api_v1_leads__id__convert_post"];
         delete?: never;
@@ -3519,6 +3520,16 @@ export interface components {
              * @description Staff notes.
              */
             notes?: string | null;
+            /**
+             * Age
+             * @description Patient age, when the request has none.
+             */
+            age?: number | null;
+            /**
+             * Date Of Birth
+             * @description Patient date of birth, when the request has no age.
+             */
+            date_of_birth?: string | null;
         };
         /**
          * AppointmentRequestCreate
@@ -5007,6 +5018,17 @@ export interface components {
             };
             /** Conversion Rate */
             conversion_rate: number;
+        };
+        /**
+         * LeadConvertRequest
+         * @description Body of POST /leads/{id}/convert. A lead has no age, so converting asks
+         *     for it: age or date of birth, the same rule as creating a patient (#87).
+         */
+        LeadConvertRequest: {
+            /** Age */
+            age?: number | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
         };
         /**
          * LeadConvertResponse
@@ -10396,7 +10418,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadConvertRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

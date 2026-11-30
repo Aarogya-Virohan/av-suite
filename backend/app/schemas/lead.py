@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from app.enums.lead import LeadStage, LeadSource, LeadLostReason
 from pydantic import model_validator
 
+from app.schemas.age_dob import RequiredAgeOrDob
+
 
 class LeadBase(BaseModel):
     """Base schema for lead payload data."""
@@ -87,6 +89,11 @@ class LeadListResponse(BaseModel):
     total: int
     offset: int
     limit: int
+
+
+class LeadConvertRequest(RequiredAgeOrDob):
+    """Body of POST /leads/{id}/convert. A lead has no age, so converting asks
+    for it: age or date of birth, the same rule as creating a patient (#87)."""
 
 
 class LeadConvertResponse(BaseModel):
