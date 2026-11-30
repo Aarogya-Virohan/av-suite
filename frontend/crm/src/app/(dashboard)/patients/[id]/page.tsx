@@ -22,6 +22,7 @@ import { usePrescriptions, useCreatePrescription, useGeneratePrescriptionPdf } f
 import { Avatar, Button, Card } from '../../../../components/ui/brand';
 import { cn } from '../../../../lib/cn';
 import { toolUrl } from '../../../../lib/hub';
+import { documentFileName, filenameFromDisposition } from '../../../../lib/download-name';
 import { TOOLS, toolState, useEnabledProducts } from '../../../../features/hub/tools';
 
 type TabKey = 'timeline' | 'documents' | 'treatments' | 'soapNotes' | 'progression' | 'rx' | 'billing';
@@ -135,7 +136,11 @@ export default function PatientWorkspacePage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Prescription-${patient.first_name}.pdf`;
+      // N2: "<Patient Name> (<CODE>-RX-000007).pdf", the name the server sends.
+      const rxNumber = prescriptions?.find((r: { id: string; number?: string | null }) => r.id === rxId)?.number;
+      a.download =
+        filenameFromDisposition(response.headers.get('Content-Disposition')) ??
+        documentFileName(`${patient.first_name} ${patient.last_name}`, rxNumber || 'prescription');
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);

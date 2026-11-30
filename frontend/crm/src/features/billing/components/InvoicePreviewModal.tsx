@@ -4,7 +4,8 @@ import React from 'react';
 import { Invoice } from '../../../types/api';
 import { usePatient, usePatientCaseId } from '../../patients/api';
 import { useClinicSettings } from '../../settings/api';
-import { downloadInvoicePdf, invoicePdfFilename, useInvoicePayments } from '../api';
+import { downloadInvoicePdf, useInvoicePayments } from '../api';
+import { documentFileStem } from '../../../lib/download-name';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
 import { formatMoney } from '../../../lib/money';
@@ -124,7 +125,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
   const downloadReceipt = async (paymentId: string, receiptNumber: string | null | undefined) => {
     setReceiptBusy(paymentId);
     try {
-      await downloadInvoicePdf(invoice.id, receiptNumber || invoice.invoice_number, 'receipt', paymentId);
+      await downloadInvoicePdf(invoice.id, patientName, receiptNumber || invoice.invoice_number, 'receipt', paymentId);
     } catch {
       toast.error('Could not download the receipt PDF. Please try again.');
     } finally {
@@ -133,14 +134,14 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
   };
 
   // The server renders the real PDF with the same content (D-027, L-41).
-  const downloadPdf = async (): Promise<boolean> => {
+  // Resolves to the saved file name, or null when the download failed.
+  const downloadPdf = async (): Promise<string | null> => {
     setDownloading(true);
     try {
-      await downloadInvoicePdf(invoice.id, invoice.invoice_number, isReceipt ? 'receipt' : 'invoice');
-      return true;
+      return await downloadInvoicePdf(invoice.id, patientName, invoice.invoice_number, isReceipt ? 'receipt' : 'invoice');
     } catch {
       toast.error(`Could not download the ${isReceipt ? 'receipt' : 'invoice'} PDF. Please try again.`);
-      return false;
+      return null;
     } finally {
       setDownloading(false);
     }
@@ -150,8 +151,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
   // print and restored after (C-20).
   const printOrSave = () => {
     const previous = document.title;
-    const safe = (s: string) => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
-    document.title = `${isReceipt ? 'Receipt' : 'Invoice'}_${safe(invoice.invoice_number)}_${safe(patientName)}`;
+    document.title = documentFileStem(patientName, invoice.invoice_number);
     const restore = () => {
       document.title = previous;
       window.removeEventListener('afterprint', restore);
@@ -175,9 +175,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
     if (!isReceipt && balance > 0) lines.push(`Balance due: ${money(balance)}`);
     lines.push('', `The ${isReceipt ? 'receipt' : 'invoice'} PDF is attached.`, '', 'Thank you.');
     openWhatsApp(patient?.phone, patientName, lines.join('\n'), clinicName);
-    void downloadPdf().then((ok) =>
-      ok && toast.info(`PDF downloaded. Attach ${invoicePdfFilename(isReceipt ? 'receipt' : 'invoice', invoice.invoice_number)} in WhatsApp.`),
-    );
+    void downloadPdf().then((saved) => saved && toast.info(`PDF downloaded. Attach ${saved} in WhatsApp.`));
   };
 
   return (

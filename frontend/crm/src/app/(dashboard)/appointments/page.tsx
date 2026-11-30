@@ -14,6 +14,8 @@ import {
 import { useClinicSettings } from '../../../features/settings/api';
 import { AddAppointmentSlideOver } from '../../../features/appointments/components/AddAppointmentSlideOver';
 import { RescheduleSlideOver } from '../../../features/appointments/components/RescheduleSlideOver';
+import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
+import { isAgeDobMissingMessage, type AgeDobBody } from '../../../features/patients/ageDob';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { AppointmentStatus, Appointment } from '../../../types/api';
 import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, CheckCircle2, XCircle, Copy, ExternalLink, QrCode, Phone } from 'lucide-react';
@@ -56,6 +58,7 @@ interface BookingRequest {
   preferred_date: string;
   preferred_slot: string;
   chief_complaint: string;
+  age?: number | null;
   notes?: string;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
@@ -172,13 +175,21 @@ function AppointmentsPageContent() {
     }
   };
 
-  const handleApproveRequest = async (req: BookingRequest) => {
+  // CRM batch 2: a new patient needs an age or date of birth. The request's own
+  // age is used when it has one; otherwise the server says so and staff are asked.
+  const [ageRequest, setAgeRequest] = useState<BookingRequest | null>(null);
+  const [ageSaving, setAgeSaving] = useState(false);
+
+  const handleApproveRequest = async (req: BookingRequest, ageDob?: AgeDobBody) => {
     try {
       const userId = useAuthStore.getState().userId;
+      setAgeSaving(!!ageDob);
       await apiClient.post(`/appointment-requests/${req.id}/approve`, {
         therapist_id: userId || undefined,
         duration_minutes: 30,
+        ...(ageDob ?? {}),
       });
+      setAgeRequest(null);
 
       // Refetch requests from backend to reflect actual state
       const res = await apiClient.get('/appointment-requests');
@@ -186,7 +197,13 @@ function AppointmentsPageContent() {
       toast.success(`Request approved! Appointment created for ${req.name}`);
     } catch (err: any) {
       console.error(err);
+      if (isAgeDobMissingMessage(err?.message)) {
+        setAgeRequest(req);
+        return;
+      }
       toast.error(err?.message || 'Failed to approve request');
+    } finally {
+      setAgeSaving(false);
     }
   };
 
@@ -557,6 +574,16 @@ function AppointmentsPageContent() {
           isOpen={!!rescheduleAppointment}
           onClose={() => setRescheduleAppointment(null)}
           appointment={rescheduleAppointment}
+        />
+
+        <AgeDobSlideOver
+          isOpen={!!ageRequest}
+          title="Age or date of birth"
+          subtitle={ageRequest?.name}
+          confirmLabel="Approve & Book"
+          saving={ageSaving}
+          onClose={() => setAgeRequest(null)}
+          onConfirm={(body) => ageRequest && handleApproveRequest(ageRequest, body)}
         />
       </div>
     </AppShell>

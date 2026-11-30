@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
 from app.enums.lead import LeadStage
@@ -9,6 +10,7 @@ from app.models.patient import Patient
 from app.repositories.lead import LeadRepository
 from app.repositories.patient import PatientRepository
 from app.repositories.user import UserRepository
+from app.schemas.age_dob import AGE_OR_DOB_REQUIRED
 from app.schemas.lead import LeadCreate, LeadUpdate
 
 
@@ -131,8 +133,20 @@ class LeadService:
         await self.lead_repository.session.commit()
         return updated
 
-    async def convert_lead_to_patient(self, clinic_id: UUID, lead_id: UUID) -> tuple[Lead, Patient]:
-        """Convert a lead into an active patient record in the service layer."""
+    async def convert_lead_to_patient(
+        self,
+        clinic_id: UUID,
+        lead_id: UUID,
+        age: int | None = None,
+        date_of_birth: date | None = None,
+    ) -> tuple[Lead, Patient]:
+        """Convert a lead into an active patient record in the service layer.
+
+        The new patient needs an age or a date of birth (#87 rule, CRM batch 2);
+        a lead has neither, so the caller sends one of them."""
+
+        if age is None and date_of_birth is None:
+            raise LeadValidationError(AGE_OR_DOB_REQUIRED)
 
         lead = await self.get_lead(clinic_id, lead_id)
         if lead.stage == LeadStage.CONVERTED or lead.converted_patient_id is not None:
@@ -143,6 +157,8 @@ class LeadService:
             "full_name": lead.name,
             "phone": lead.phone,
             "status": PatientStatus.ACTIVE,
+            "age": age,
+            "date_of_birth": date_of_birth,
         }
         patient = await self.patient_repository.create(patient_data)
 

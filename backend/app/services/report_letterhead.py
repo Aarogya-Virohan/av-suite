@@ -101,6 +101,58 @@ def _clear_light_background(img):  # PIL RGBA image in, PIL RGBA image out
     return img
 
 
+# "White background" (N3, 30 Nov 2026): the logo's own background colour, found
+# from the four corners and the edge midpoints, becomes white. It is the same
+# idea as the transparent flood fill above, but the fill colour is opaque white
+# and the background may be any colour (a green square behind the artwork).
+# The tolerance is a per channel difference, so the noise of a JPEG origin
+# does not leave speckles; one pixel of blended halo around the artwork is
+# taken too, so no green ring is left around dark letters.
+_WHITE_SEED_DIFF = 40   # pixel counts as background when every channel is this close
+_WHITE_HALO_DIFF = 120  # edge pixel blended with the background (anti-aliasing)
+
+
+def _colour_distance_mask(img, bg: tuple[int, int, int], limit: int):
+    """"L" image: 255 where every channel of the pixel is within `limit` of `bg`."""
+    from PIL import Image, ImageChops
+
+    rgb = img.convert("RGB")
+    worst = None
+    for channel, value in zip(rgb.split(), bg, strict=True):
+        diff = ImageChops.difference(channel, Image.new("L", rgb.size, value))
+        worst = diff if worst is None else ImageChops.lighter(worst, diff)
+    return worst.point(lambda v: 255 if v <= limit else 0)
+
+
+def _make_background_white(img):  # PIL RGBA image in, opaque PIL RGBA image out
+    from PIL import Image, ImageDraw, ImageFilter
+
+    w, h = img.size
+    # Transparent areas are the background too: lay the logo on white first.
+    flat = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+    flat.alpha_composite(img)
+    corners = [flat.getpixel(p)[:3] for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    if any(max(abs(a - b) for a, b in zip(c, corners[0], strict=True)) > _TRIM_DIFF for c in corners):
+        return flat  # no plain background: the logo is left exactly as it is
+    bg = tuple(round(sum(c[i] for c in corners) / 4) for i in range(3))
+    if min(bg) >= 254:
+        return flat  # already white
+
+    seed_mask = _colour_distance_mask(flat, bg, _WHITE_SEED_DIFF)
+    seeds = ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2))
+    marked = seed_mask.copy()
+    for xy in seeds:
+        if marked.getpixel(xy) == 255:
+            ImageDraw.floodfill(marked, xy, 128)
+    region = marked.point(lambda v: 255 if v == 128 else 0)  # background connected to the edge
+    # One pixel of halo: blended pixels beside the region that are still near the background colour.
+    near = _colour_distance_mask(flat, bg, _WHITE_HALO_DIFF)
+    halo = region.filter(ImageFilter.MaxFilter(3))
+    region = Image.composite(halo, region, near)
+    flat.paste((255, 255, 255, 255), mask=region)
+    return flat
+
+
 _PINCODE = re.compile(r"^\d{6}$")
 
 
@@ -316,10 +368,11 @@ def data_uri_size(value: str) -> int:
 def render_logo_for_mode(stored: str, mode: str) -> str:
     """
     The letterhead copy of a stored logo for the clinic's background mode,
-    made once at save time (BR-b). as_is and white keep the picture exactly
-    as uploaded (white only adds a tile in the PDF); transparent removes the
-    plain background with the trim + flood fill that used to run on every
-    logo. Returns "" when the stored value is not a usable image.
+    (BR-b). as_is keeps the picture exactly as uploaded; transparent removes
+    the plain background with the trim + flood fill; white (N3) turns the
+    logo's own background colour into white, so the logo shows as one white
+    block on the band and no tile is drawn behind it. Returns "" when the
+    stored value is not a usable image.
     """
     from PIL import Image, ImageOps
 
@@ -335,6 +388,8 @@ def render_logo_for_mode(stored: str, mode: str) -> str:
         img = _trim_background(img)
         if img.getchannel("A").getextrema()[0] >= 250:
             img = _clear_light_background(img)
+    elif mode == LOGO_BG_WHITE:
+        img = _make_background_white(img)
     img.thumbnail((LOGO_MAX_PX, LOGO_MAX_PX), Image.LANCZOS)
     return _png_uri(img)
 
@@ -380,7 +435,7 @@ LOGO_LOW_CONTRAST_SHARE = 0.25
 
 
 def logo_needs_contrast_warning(data_uri: str, mode: str) -> bool:
-    """Settings shows the low-contrast warning (BR-g); never for the white tile."""
+    """Settings shows the low-contrast warning (BR-g); never for white, which is a white block."""
     if mode == LOGO_BG_WHITE or not data_uri:
         return False
     return logo_low_contrast_share(data_uri) >= LOGO_LOW_CONTRAST_SHARE
@@ -417,16 +472,16 @@ class ClinicBrand:
 # Geometry (mm). A4 = 210 x 297.
 BAND_TOP_MM = 24.0
 BAND_BOTTOM_MM = 10.0
+BOTTOM_ROW_MM = 5.0  # height of the footer text row; holds the footer mark
 BODY_GAP_TOP_MM = 6.0
 CLINIC_LINE_MM = 4.0
 REPORT_NO_LINE_MM = 4.5
-FOOTER_MARK_MM = 3.4
+FOOTER_MARK_MM = 4.6  # N3: was 3.4
 CLINIC_BLOCK_PAD_MM = 3.0
 SIDE_MM = 14.0
 LOGO_BOX_W_MM = 36.0
 LOGO_BOX_H_MM = 15.0
-LOGO_TILE_PAD_MM = 1.6
-AV_LOGO_MM = 12.0
+AV_LOGO_MM = 14.0  # N3: was 12.0; same round shape, a little bigger
 WATERMARK_MM = 92.0
 
 
@@ -490,8 +545,6 @@ h1, h2, h3, .heading {{ font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
 .cl-logo {{ width: {LOGO_BOX_W_MM}mm; height: {LOGO_BOX_H_MM}mm; text-align: left; }}
 .cl-logo .box {{ width: {LOGO_BOX_W_MM}mm; height: {LOGO_BOX_H_MM}mm; line-height: {LOGO_BOX_H_MM}mm; }}
 .cl-logo img {{ vertical-align: middle; }}
-.cl-logo .tile {{ display: inline-block; background: #ffffff; border-radius: 2mm;
-  padding: {LOGO_TILE_PAD_MM}mm; line-height: 0; vertical-align: middle; }}
 .cl-who {{ padding-left: 4.5mm !important; }}
 .cl-doctor {{ font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-weight: 700; font-size: 11.5pt;
   line-height: 1.2; color: #ffffff; }}
@@ -508,9 +561,9 @@ h1, h2, h3, .heading {{ font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
 .cl-clinic p.reportno {{ text-align: left; font-size: 7.4pt; line-height: {REPORT_NO_LINE_MM}mm; color: {MUTED};
   letter-spacing: 0.2px; }}
 .cl-clinic p.reportno b {{ font-weight: 600; }}
-.cl-bottom {{ height: {BAND_BOTTOM_MM}mm; box-sizing: border-box; padding: {(BAND_BOTTOM_MM - 4) / 2}mm {SIDE_MM}mm 0 {SIDE_MM}mm;
+.cl-bottom {{ height: {BAND_BOTTOM_MM}mm; box-sizing: border-box; padding: {(BAND_BOTTOM_MM - BOTTOM_ROW_MM) / 2}mm {SIDE_MM}mm 0 {SIDE_MM}mm;
   background: {band}; }}
-.cl-bottom table {{ width: 100%; height: 4mm; border-collapse: collapse; }}
+.cl-bottom table {{ width: 100%; height: {BOTTOM_ROW_MM}mm; border-collapse: collapse; }}
 .cl-bottom td {{ vertical-align: middle; padding: 0; font-size: 7.2pt; color: {ON_DARK_STRONG};
   letter-spacing: 0.3px; white-space: nowrap; }}
 .cl-bottom .powered img {{ width: {FOOTER_MARK_MM}mm; height: {FOOTER_MARK_MM}mm; vertical-align: middle;
@@ -540,11 +593,10 @@ def clinical_band_html(brand: ClinicBrand) -> str:
     """Top band: clinic logo box + doctor / phone / email left, AV round logo right."""
     logo = ""
     if brand.logo_src:
-        pad = LOGO_TILE_PAD_MM * 2 if brand.logo_bg_mode == LOGO_BG_WHITE else 0.0
-        w, h = _fit_box(brand.logo_src, LOGO_BOX_W_MM - pad, LOGO_BOX_H_MM - pad)
+        # Whole logo, aspect kept, never cropped or stretched (BR-f). White mode
+        # needs nothing extra: the logo itself already has a white background.
+        w, h = _fit_box(brand.logo_src, LOGO_BOX_W_MM, LOGO_BOX_H_MM)
         img = f'<img src="{brand.logo_src}" alt="" style="width: {w}mm; height: {h}mm" />'
-        if brand.logo_bg_mode == LOGO_BG_WHITE:
-            img = f'<span class="tile">{img}</span>'
         logo = f'<td class="cl-logo"><div class="box">{img}</div></td>'
     contacts = [html.escape(v) for v in (_filled(brand.phone), _filled(brand.email)) if v]
     contact_html = (

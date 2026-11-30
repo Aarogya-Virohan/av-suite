@@ -28,6 +28,10 @@ def uri(fn):
     mime = "image/jpeg" if fn.endswith(".jpg") else "image/png"
     return f"data:{mime};base64," + base64.b64encode(open(f"{A}/{fn}", "rb").read()).decode()
 
+LOGO = os.environ.get("SAMPLE_LOGO", "logo_round.png")  # which demo logo the report samples use
+MODE = os.environ.get("SAMPLE_MODE", "as_is")            # as_is | white | transparent
+
+
 def stored_logo(fn):
     return rl.prepare_uploaded_logo(uri(fn), MAX_LOGO_BYTES)
 
@@ -39,7 +43,8 @@ def sample(html):
     """Tiny muted SAMPLE line above the clinic block (on the report number line)."""
     return html.replace('<p class="reportno">', '<p class="reportno"><span style="float: right; font-size: 6.5pt; letter-spacing: 1px">SAMPLE</span>', 1)
 
-def rx_doc(logo="logo_round.png", mode="as_is"):
+def rx_doc(logo=None, mode=None):
+    logo, mode = logo or LOGO, mode or MODE
     items = [
         ("glute bridge", "Hips", "Lie on your back with knees bent and feet flat. Squeeze your buttocks and lift your hips until your body is in a straight line from shoulders to knees. Lower slowly.", 3, 12, 5, "Twice daily", None, "bridge", None),
         ("wall supported mini squat", "Knee", "Stand with your back against a wall, feet hip width apart. Slide down slowly until your knees are bent to about 45 degrees, keep knees over toes, then slide back up.", 3, 10, 3, "Once daily", "Stop at a smaller bend if the front of the knee hurts.", "squat", None),
@@ -78,7 +83,7 @@ def inv_doc(kind):
         items=[inv.InvoiceLine("Physiotherapy session (45 min)", 6, D("1200.00"), D("7200.00")), inv.InvoiceLine("Initial assessment", 1, D("1000.00"), D("1000.00"))],
         payments=pays)
     d.payment = pays[1] if kind == "receipt" else None
-    d.clinic_logo_src = rl.render_logo_for_mode(stored_logo("logo_round.png"), "as_is")
+    d.clinic_logo_src = rl.render_logo_for_mode(stored_logo(LOGO), "as_is")  # invoices never use the logo mode
     return d
 
 def render_inv():
@@ -103,7 +108,7 @@ def posture_report():
 
 def posture_html():
     from app.services.posture import pdf_service as ps
-    brand = rl.ClinicBrand(name=CLINIC["clinic_name"], logo_src=rl.render_logo_for_mode(stored_logo("logo_round.png"), "as_is"),
+    brand = rl.ClinicBrand(name=CLINIC["clinic_name"], logo_src=rl.render_logo_for_mode(stored_logo(LOGO), MODE), logo_bg_mode=MODE,
         doctor_name=CLINIC["display_doctor_name"], phone=CLINIC["phone"], email=CLINIC["email"],
         address=rl.format_address(CLINIC["address_line"], "Noida", "Uttar Pradesh", "201301"), website=CLINIC["website"])
     return sample(ps.build_report_html(posture_report(), {"brand": brand}))
@@ -142,7 +147,7 @@ def psy_html():
             note="Patient agreed to a consultation; shared the clinic's referral letter.", by="Dr. Arjun Mehta (PT)", contact="Ms. Neha Iyer (Clinical psychologist)"),
             ps.ReferralRow(recorded_at=start + timedelta(days=43), screener="PHQ-9", screener_date=start + timedelta(days=42), action=ps.REFERRAL_LABELS["monitor_and_rescreen"],
             note=None, by="Dr. Arjun Mehta (PT)")]
-    brand = rl.ClinicBrand(name=CLINIC["clinic_name"], logo_src=rl.render_logo_for_mode(stored_logo("logo_round.png"), "as_is"),
+    brand = rl.ClinicBrand(name=CLINIC["clinic_name"], logo_src=rl.render_logo_for_mode(stored_logo(LOGO), MODE), logo_bg_mode=MODE,
         doctor_name=CLINIC["display_doctor_name"], phone=CLINIC["phone"], email=CLINIC["email"],
         address=rl.format_address(CLINIC["address_line"], "Noida", "Uttar Pradesh", "201301"), website=CLINIC["website"])
     data = ps.ReportData(report_id="SPC-PSY-000008", clinic_name=CLINIC["clinic_name"], patient_name="Kavita Sharma", patient_details=[],
@@ -162,7 +167,8 @@ def render_sheet():
     css = rl.clinical_page_css(rl.ClinicBrand(), watermark=False).replace("position: running(clinicalBand);", "")
     rows = []
     for fn, label in (("logo_round.png", "Round (white background, PNG)"), ("logo_square.png", "Square (transparent, PNG)"),
-                      ("logo_wide.png", "Wide 3.75:1 (transparent, dark text)"), ("logo_tall.jpg", "Tall 1:3 (cream background, JPG)")):
+                      ("logo_wide.png", "Wide 3.75:1 (transparent, dark text)"), ("logo_tall.jpg", "Tall 1:3 (cream background, JPG)"),
+                      ("logo_green.png", "Wide with green background (PNG)")):
         stored = stored_logo(fn)
         for mode in rl.LOGO_BG_MODES:
             src = rl.render_logo_for_mode(stored, mode)
@@ -171,7 +177,7 @@ def render_sheet():
             b = rl.ClinicBrand(name="x", logo_src=src, logo_bg_mode=mode, doctor_name=CLINIC["display_doctor_name"], phone=CLINIC["phone"], email=CLINIC["email"])
             rows.append(f'<p class="cap">{label} &middot; mode <b>{mode}</b> &middot; outline under 3:1: {c}%{warn}</p>{rl.clinical_band_html(b)}')
     html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{font_faces()}{css}
-    @page {{ margin: 10mm 0 10mm 0; @top-center {{ content: none; }} @bottom-center {{ content: "SAMPLE  ·  Logo contact sheet: 4 shapes x 3 background modes"; font-size: 7pt; color: #555; }} }}
+    @page {{ margin: 10mm 0 10mm 0; @top-center {{ content: none; }} @bottom-center {{ content: "SAMPLE  ·  Logo contact sheet: 5 logos x 3 background modes"; font-size: 7pt; color: #555; }} }}
     .cap {{ font-size: 8pt; margin: 2.2mm 14mm 1mm 14mm; color: #333; }} .cl-band {{ page-break-inside: avoid; }}</style></head><body style="padding:0">{''.join(rows)}</body></html>"""
     open(f"{OUT}/Logo-contact-sheet.pdf", "wb").write(HTML(string=html).write_pdf())
 

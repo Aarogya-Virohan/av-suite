@@ -8,6 +8,7 @@ import type {
 } from "@/types/posture"
 import type { CaptureLevel } from "@/lib/tilt"
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended"
+import { documentFileName, filenameFromDisposition } from "@/lib/download-name"
 
 // ------------------------------------------------------------------ session
 // Same storage keys as the Exercise Library. Each app runs on its own origin,
@@ -342,18 +343,21 @@ export async function generateReport(payload: ReportPayload): Promise<PostureRep
   return response.json()
 }
 
-function saveBlob(blob: Blob, patientName: string) {
-  const safeName =
-    patientName
-      .split("")
-      .filter((c) => /[a-zA-Z0-9\-_]/.test(c))
-      .join("") || "report"
+/**
+ * N2: the file is saved as "<Patient Name> (<CODE>-POS-000004).pdf", the name the
+ * server sends in Content-Disposition. If the header cannot be read, the same
+ * name is built from the report.
+ */
+function saveBlob(blob: Blob, response: Response, patientName: string, reportNumber: string) {
+  const filename =
+    filenameFromDisposition(response.headers.get("Content-Disposition")) ??
+    documentFileName(patientName, reportNumber)
 
   const url = window.URL.createObjectURL(blob)
 
   const link = document.createElement("a")
   link.href = url
-  link.download = `posture-assessment-${safeName}.pdf`
+  link.download = filename
 
   document.body.appendChild(link)
   link.click()
@@ -381,7 +385,7 @@ export async function downloadPostureReportPdf(report: PostureReport): Promise<v
     },
     "Failed to generate report PDF",
   )
-  saveBlob(await response.blob(), report.patient?.name ?? "")
+  saveBlob(await response.blob(), response, report.patient?.name ?? "", report.reportNumber ?? report.reportId ?? "")
 }
 
 // ------------------------------------------------------------------ patients
@@ -451,5 +455,5 @@ export async function downloadSavedReportPdf(reportId: string, patientName: stri
     {},
     "Failed to generate report PDF",
   )
-  saveBlob(await response.blob(), patientName)
+  saveBlob(await response.blob(), response, patientName, reportId)
 }

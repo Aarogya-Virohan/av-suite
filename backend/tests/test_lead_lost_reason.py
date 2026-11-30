@@ -108,6 +108,7 @@ async def test_converting_lost_lead_clears_lost_fields(client, db_session):
     assert created.status_code == 201
     converted = await client.post(
         f"{settings.API_V1_PREFIX}/leads/{created.json()['id']}/convert",
+        json={"age": 41},
         headers=headers,
     )
     assert converted.status_code == 200, converted.text

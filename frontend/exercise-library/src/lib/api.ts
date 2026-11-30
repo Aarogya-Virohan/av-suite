@@ -1,6 +1,7 @@
 import { Exercise, ExercisePhoto, Patient, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
+import { filenameFromDisposition } from "@/lib/download-name";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const API = `${BASE_URL}/api/v1`;
@@ -404,11 +405,6 @@ export async function fetchNoteSuggestions(): Promise<NoteSuggestions> {
   return { notes: data?.notes ?? [], guidance: data?.guidance ?? [] };
 }
 
-function filenameFrom(disposition: string | null): string | null {
-  const m = disposition?.match(/filename="?([^";]+)"?/i);
-  return m ? m[1] : null;
-}
-
 /**
  * Build the PDF on the server, then fetch it with the session (the download
  * endpoint needs auth, so a plain link cannot be used).
@@ -422,7 +418,7 @@ export async function downloadPrescriptionPDF(
   const response = await request(`/prescriptions/${id}/pdf/download`);
   const blob = await response.blob();
   const filename =
-    filenameFrom(response.headers.get("Content-Disposition")) || meta?.filename || "Prescription.pdf";
+    filenameFromDisposition(response.headers.get("Content-Disposition")) || meta?.filename || "Prescription.pdf";
   return { blob, filename, whatsappLink: whatsAppLink(meta?.whatsapp_link) };
 }
 

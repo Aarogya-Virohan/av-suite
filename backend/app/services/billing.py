@@ -12,13 +12,13 @@ from app.services.invoice_pdf import (
     InvoiceLine,
     ReceiptPayment,
     document_number,
-    pdf_filename,
     render_invoice_pdf,
 )
 from app.enums.billing import InvoiceStatus, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.billing import Invoice, Package, PatientPackage, Payment
 from app.services.document_numbers import INV, RCP, next_financial_number
+from app.services.download_names import document_disposition
 from app.models.clinic import Clinic
 from app.services.usage_events import record_usage
 from app.repositories.appointment import AppointmentRepository
@@ -852,13 +852,15 @@ class BillingService:
         kind: str = "invoice",
         payment_id: UUID | None = None,
     ) -> tuple[bytes, str]:
-        """Render the invoice (or payment receipt) PDF. Returns (bytes, file name).
+        """Render the invoice (or payment receipt) PDF. Returns (bytes, Content-Disposition value).
+
+        N2: the file is "<Patient Name> (INV-... / RCP-...).pdf".
 
         It was a fake five-line "%PDF" text until 31 Oct 2026 (L-41)."""
 
         doc = await self.build_invoice_document(clinic_id, invoice_id, kind, payment_id)
         pdf = await render_invoice_pdf(doc)
-        return pdf, pdf_filename(doc.kind, document_number(doc))
+        return pdf, document_disposition(doc.patient_name, document_number(doc))
 
     @staticmethod
     def _build_invoice_message(patient_name: str, pdf_url: str, patient_id: str = "") -> str:

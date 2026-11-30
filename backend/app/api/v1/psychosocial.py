@@ -61,6 +61,7 @@ from app.screening.thresholds import thresholds_for
 from app.screening.trend import build_series
 from app.services import psychosocial as svc
 from app.services import psychosocial_report as report
+from app.services.download_names import document_disposition
 from app.services import psychosocial_schedule as schedules
 from app.services import psychosocial_settings as clinic_config
 from app.services import psychosocial_aggregates as stats
@@ -782,7 +783,7 @@ async def patient_report_pdf(
         content=pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{report.report_filename(data.patient_name, data.generated_at)}"',
+            "Content-Disposition": document_disposition(data.patient_name, data.report_id),
             "Cache-Control": "no-store",
         },
     )

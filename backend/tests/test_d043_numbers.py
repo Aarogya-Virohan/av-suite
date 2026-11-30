@@ -167,12 +167,12 @@ async def test_receipt_per_payment(client, db_session):
     for pay, amount in ((p1, "300.00"), (p2, "200.00")):
         res = await client.get(url, headers=headers, params={"kind": "receipt", "payment_id": pay["id"]})
         assert res.status_code == 200, res.text
-        assert f'filename="Receipt-{pay["receipt_number"]}.pdf"' in res.headers["content-disposition"]
+        assert f'({pay["receipt_number"]}).pdf"' in res.headers["content-disposition"]
         text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(res.content)).pages)
         assert pay["receipt_number"] in text and f"Rs. {amount}" in text
     # Old button, no payment_id: the latest completed payment, as before.
     latest = await client.get(url, headers=headers, params={"kind": "receipt"})
-    assert f'Receipt-{p2["receipt_number"]}.pdf' in latest.headers["content-disposition"]
+    assert f'({p2["receipt_number"]}).pdf' in latest.headers["content-disposition"]
     # A payment of another invoice is a 404.
     other = await _invoice(client, headers, patient.id, "100.00")
     p3 = await _pay(client, headers, other, patient.id, "100.00")
@@ -195,7 +195,7 @@ async def test_receipt_of_payment_from_before_d043_keeps_the_invoice_number(clie
     await db_session.commit()
     res = await client.get(f"{API}/invoices/{inv['id']}/pdf/download", headers=headers,
                            params={"kind": "receipt", "payment_id": pay["id"]})
-    assert f'Receipt-{inv["invoice_number"]}.pdf' in res.headers["content-disposition"]
+    assert f'({inv["invoice_number"]}).pdf' in res.headers["content-disposition"]
 
 
 # ---------------------------------------------------------------- settings + logo rules
