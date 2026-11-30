@@ -7,28 +7,36 @@ import { InvoiceFormValues, PaymentFormValues } from '../../lib/schemas';
 
 export const BILLING_QUERY_KEY = ['billing'];
 
-/** What a paged list screen asks for. */
+/** What a paged list screen asks for: page, search, allowlisted sort and the server-side filters. */
 export interface PageQuery {
   page: number;
   pageSize: number;
   search?: string;
+  sort?: string;
+  order?: 'asc' | 'desc';
+  /** status, method, start_date, end_date ... as the API names them. */
+  filters?: Record<string, string | undefined>;
 }
 
-/** One page of invoices, newest first, with the server's total. */
-export function useInvoicesPage({ page, pageSize, search }: PageQuery, enabled = true) {
+function listParams({ search, sort, order, filters }: PageQuery) {
+  return { search: search?.trim(), sort, order, ...(filters ?? {}) };
+}
+
+/** One page of invoices (newest first unless sorted) with the server's total. */
+export function useInvoicesPage(query: PageQuery, enabled = true) {
   return useQuery<Page<Invoice>>({
-    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'page', { page, pageSize, search: search || '' }],
-    queryFn: () => fetchPage<Invoice>('/invoices', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'page', listParams(query), query.page, query.pageSize],
+    queryFn: () => fetchPage<Invoice>('/invoices', listParams(query), (query.page - 1) * query.pageSize, query.pageSize),
     placeholderData: keepPreviousData,
     enabled,
   });
 }
 
-/** One page of payments, newest first, with the server's total. */
-export function usePaymentsPage({ page, pageSize, search }: PageQuery, enabled = true) {
+/** One page of payments (newest first unless sorted) with the server's total. */
+export function usePaymentsPage(query: PageQuery, enabled = true) {
   return useQuery<Page<Payment>>({
-    queryKey: [...BILLING_QUERY_KEY, 'payments', 'page', { page, pageSize, search: search || '' }],
-    queryFn: () => fetchPage<Payment>('/payments', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    queryKey: [...BILLING_QUERY_KEY, 'payments', 'page', listParams(query), query.page, query.pageSize],
+    queryFn: () => fetchPage<Payment>('/payments', listParams(query), (query.page - 1) * query.pageSize, query.pageSize),
     placeholderData: keepPreviousData,
     enabled,
   });

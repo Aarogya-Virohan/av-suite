@@ -6,8 +6,21 @@ from uuid import UUID
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.list_sort import SortKey, SortSpec
 from app.models.audit import AuditLog
 from app.repositories.base import BaseRepository
+
+
+# Allowlisted sort keys for GET /audit (newest first by default).
+AUDIT_SORT = SortSpec(
+    keys={
+        "created": SortKey([AuditLog.created_at], "desc"),
+        "action": SortKey([AuditLog.action], "asc"),
+        "entity": SortKey([AuditLog.entity_type], "asc"),
+    },
+    default="created",
+    tie_break=AuditLog.id,
+)
 
 
 class AuditLogRepository(BaseRepository[AuditLog]):
@@ -69,11 +82,14 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         start_date: datetime | None = None,
         end_date: datetime | None = None,
         search: str | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> tuple[list[AuditLog], int]:
         """List audit logs with total count and optional text search."""
 
+        clauses = AUDIT_SORT.order_by(sort, order)
         effective_limit = min(limit, 500)
         statement = select(AuditLog)
 
@@ -110,6 +126,6 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         total_result = await self.session.execute(count_statement)
         total = total_result.scalar() or 0
 
-        statement = statement.order_by(AuditLog.created_at.desc()).offset(offset).limit(effective_limit)
+        statement = statement.order_by(*clauses).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all()), total

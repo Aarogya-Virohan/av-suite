@@ -24,11 +24,13 @@ from app.services.usage_events import record_usage
 from app.services.patient_number import allocate_patient_display_number
 from app.schemas.patient import PatientCreate, PatientUpdate
 from app.schemas.common import PaginationParams
+from datetime import date
 from typing import Optional, List, Tuple
+from app.core.list_sort import SortKey, SortSpec, check_range, india_day_end, india_day_start
 from app.enums.permission import CapabilityScope
 from app.models.appointment import Appointment
 from app.models.treatment import TreatmentSession
-from sqlalchemy import exists, or_, false
+from sqlalchemy import String, cast, exists, or_, false
 import logging
 import uuid
 
@@ -53,6 +55,41 @@ def apply_patient_scope(query, scope: CapabilityScope, user_id: str):
         return query.where(or_(has_appointment, has_treatment))
     return query
 
+
+# Allowlisted sort keys for GET /patients. display_number stays the default
+# (the order the search path already used); the plain list had no order at all.
+PATIENT_SORT = SortSpec(
+    keys={
+        "display_number": SortKey([Patient.display_number], "asc"),
+        "name": SortKey([func.lower(Patient.full_name)], "asc"),
+        "created": SortKey([Patient.created_at], "desc"),
+        "modified": SortKey([Patient.updated_at], "desc"),
+        "status": SortKey([cast(Patient.status, String)], "asc"),
+        "age": SortKey([Patient.age], "asc", nullable=True),
+    },
+    default="display_number",
+    tie_break=Patient.id,
+)
+
+
+def apply_patient_filters(query, *, status=None, therapist_id=None, start_date: Optional[date] = None, end_date: Optional[date] = None):
+    """Status, 'seen by therapist' and created-date (India days) filters for the patient list."""
+
+    check_range(start_date, end_date)
+    if status:
+        query = query.where(Patient.status == status)
+    if therapist_id is not None:
+        t_id = uuid.UUID(str(therapist_id))
+        query = query.where(or_(
+            exists().where(Appointment.patient_id == Patient.id, Appointment.therapist_id == t_id),
+            exists().where(TreatmentSession.patient_id == Patient.id, TreatmentSession.therapist_id == t_id),
+        ))
+    if start_date is not None:
+        query = query.where(Patient.created_at >= india_day_start(start_date))
+    if end_date is not None:
+        query = query.where(Patient.created_at < india_day_end(end_date))
+    return query
+
 async def get_patients(
     db: AsyncSession,
     clinic_id: str,
@@ -60,6 +97,11 @@ async def get_patients(
     scope: CapabilityScope = None,
     user_id: str = None,
     status: Optional[str] = None,
+    sort: Optional[str] = None,
+    order: Optional[str] = None,
+    therapist_id=None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> Tuple[List[Patient], int]:
     """
     Function ka purpose: Clinic ke sare patients ko list karna pagination ke saath
@@ -118,10 +160,12 @@ async def get_patients(
         query = select(Patient).where(
             Patient.clinic_id == uuid.UUID(clinic_id), Patient.deleted_at.is_(None)
         )
-        if status:
-            query = query.where(Patient.status == status)
+        query = apply_patient_filters(
+            query, status=status, therapist_id=therapist_id, start_date=start_date, end_date=end_date
+        )
         if scope:
             query = apply_patient_scope(query, scope, user_id)
+        order_clauses = PATIENT_SORT.order_by(sort, order)
 
         # Total count calculate karte hain pagination metadata ke liye
         # Subquery use karte hain counting ke liye
@@ -134,7 +178,8 @@ async def get_patients(
         # Pagination apply karte hain
         # offset: Skip karte hain (page-1) * page_size records
         # limit: Take karte hain page_size records
-        query = query.offset(
+        # Total order (sort key, then id): pages never repeat or skip a patient.
+        query = query.order_by(*order_clauses).offset(
             (pagination.page - 1) * pagination.page_size
         ).limit(pagination.page_size)
         
@@ -393,6 +438,11 @@ async def search_patients(
     scope: CapabilityScope = None,
     user_id: str = None,
     status: Optional[str] = None,
+    sort: Optional[str] = None,
+    order: Optional[str] = None,
+    therapist_id=None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> Tuple[List[Patient], int]:
     from app.repositories.patient import PatientRepository
     try:
@@ -424,16 +474,18 @@ async def search_patients(
             )
 
         query = query.where(Patient.deleted_at.is_(None))
-        if status:
-            query = query.where(Patient.status == status)
+        query = apply_patient_filters(
+            query, status=status, therapist_id=therapist_id, start_date=start_date, end_date=end_date
+        )
         if scope:
             query = apply_patient_scope(query, scope, user_id)
+        order_clauses = PATIENT_SORT.order_by(sort, order)
 
         total = (
             await db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
         ) or 0
-        # Stable order, so pages never repeat or skip a patient.
-        query = query.order_by(Patient.display_number, Patient.id).offset(offset).limit(limit)
+        # Stable total order, so pages never repeat or skip a patient.
+        query = query.order_by(*order_clauses).offset(offset).limit(limit)
         result = await db.execute(query)
         patients = list(result.scalars().all())
         return patients, int(total)

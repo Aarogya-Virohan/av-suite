@@ -79,10 +79,14 @@ class LeadService:
         assigned_to: UUID | None = None,
         source: str | None = None,
         search: str | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Lead]:
-        """List leads for a clinic with stage/assignee/source filtering and search."""
+        """List leads for a clinic with stage/assignee/source/date filtering, search and sort."""
 
         return await self.lead_repository.list_leads(
             clinic_id=clinic_id,
@@ -90,6 +94,10 @@ class LeadService:
             assigned_to=assigned_to,
             source=source,
             search=search,
+            start_date=start_date,
+            end_date=end_date,
+            sort=sort,
+            order=order,
             offset=offset,
             limit=limit,
         )

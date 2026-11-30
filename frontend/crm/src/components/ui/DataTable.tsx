@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Loader2, ArrowUp, ArrowDown, ChevronsUpDown } from 'lucide-react';
 
 export interface Column<T> {
   key: string;
   header: string;
   render?: (item: T) => React.ReactNode;
+  /** Server sort key. A column with one gets a clickable header (server-side tables only). */
+  sortKey?: string;
 }
 
 interface DataTableProps<T> {
@@ -25,6 +27,11 @@ interface DataTableProps<T> {
   onPageSizeChange?: (size: number) => void;
   // Server-side search support
   onSearchChange?: (term: string) => void;
+  /** Search text kept outside the table (the URL); the box follows it. */
+  searchValue?: string;
+  // Server-side sort support: the active key and direction, and what a header click asks for.
+  sort?: { key: string; order: 'asc' | 'desc' };
+  onSortChange?: (key: string) => void;
 }
 
 const PAGE_SIZES = [5, 10, 25, 50, 75] as const;
@@ -43,8 +50,21 @@ export function DataTable<T extends { id: string }>({
   onPageChange,
   onPageSizeChange,
   onSearchChange,
+  searchValue,
+  sort,
+  onSortChange,
 }: DataTableProps<T>) {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(searchValue ?? '');
+  // The last text this table reported to the page. A searchValue equal to it is
+  // only our own echo coming back through the URL and must not overwrite what
+  // the user has typed since.
+  const reported = React.useRef(searchValue ?? '');
+  // Follow a search that changed outside the box (Clear, Back button).
+  useEffect(() => {
+    if (searchValue === undefined || searchValue === reported.current) return;
+    reported.current = searchValue;
+    setSearchTerm(searchValue);
+  }, [searchValue]);
   const [clientPage, setClientPage] = useState(1);
   const [clientPageSize, setClientPageSize] = useState(10);
 
@@ -52,6 +72,7 @@ export function DataTable<T extends { id: string }>({
   useEffect(() => {
     if (onSearchChange) {
       const handler = setTimeout(() => {
+        reported.current = searchTerm;
         onSearchChange(searchTerm);
       }, 400); // 400ms debounce
       return () => clearTimeout(handler);
@@ -125,14 +146,38 @@ export function DataTable<T extends { id: string }>({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
-                {columns.map((col) => (
-                  <th
-                    key={col.key}
-                    className="whitespace-nowrap px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted dark:text-slate-400"
-                  >
-                    {col.header}
-                  </th>
-                ))}
+                {columns.map((col) => {
+                  const sortable = isServerSide && !!col.sortKey && !!onSortChange;
+                  const active = sortable && sort?.key === col.sortKey;
+                  return (
+                    <th
+                      key={col.key}
+                      aria-sort={active ? (sort?.order === 'asc' ? 'ascending' : 'descending') : undefined}
+                      className="whitespace-nowrap px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted dark:text-slate-400"
+                    >
+                      {sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => onSortChange?.(col.sortKey as string)}
+                          className={`inline-flex cursor-pointer items-center gap-1 uppercase tracking-[0.08em] transition-colors hover:text-ink ${active ? 'text-ink' : ''}`}
+                        >
+                          {col.header}
+                          {active ? (
+                            sort?.order === 'asc' ? (
+                              <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                            )
+                          ) : (
+                            <ChevronsUpDown className="h-3 w-3 opacity-40" aria-hidden="true" />
+                          )}
+                        </button>
+                      ) : (
+                        col.header
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-line-soft text-sm dark:divide-slate-800">

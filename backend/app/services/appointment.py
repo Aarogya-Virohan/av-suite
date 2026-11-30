@@ -93,6 +93,8 @@ class AppointmentService:
         offset: int = 0,
         limit: int = 100,
         descending: bool = False,
+        sort: str | None = None,
+        order: str | None = None,
     ) -> list[Appointment]:
         """List appointments for a clinic with optional filters."""
 
@@ -107,6 +109,8 @@ class AppointmentService:
             offset=offset,
             limit=limit,
             descending=descending,
+            sort=sort,
+            order=order,
         )
 
     async def update_appointment(

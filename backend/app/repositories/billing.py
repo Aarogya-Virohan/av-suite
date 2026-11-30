@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.enums.billing import InvoiceStatus
+from app.core.list_sort import SortKey, SortSpec, check_range, india_day_end, india_day_start
+from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.billing import Invoice, InvoiceItem, Package, PatientPackage, Payment
 from app.models.patient import Patient
@@ -95,6 +96,37 @@ class PatientPackageRepository(BaseRepository[PatientPackage]):
         return list(result.all())
 
 
+INVOICE_SORT = SortSpec(
+    keys={
+        "issue_date": SortKey([Invoice.issue_date], "desc"),
+        "created": SortKey([Invoice.created_at], "desc"),
+        "modified": SortKey([Invoice.updated_at], "desc"),
+        "invoice_number": SortKey([Invoice.invoice_number], "desc"),
+        "patient": SortKey([func.lower(Patient.full_name)], "asc", needs="patient"),
+        "amount": SortKey([Invoice.total_amount], "desc"),
+        "paid": SortKey([Invoice.paid_amount], "desc"),
+        "status": SortKey([cast(Invoice.status, String)], "asc"),
+    },
+    default="issue_date",
+    tie_break=Invoice.id,
+)
+
+PAYMENT_SORT = SortSpec(
+    keys={
+        "payment_date": SortKey([Payment.payment_date], "desc"),
+        "created": SortKey([Payment.created_at], "desc"),
+        "modified": SortKey([Payment.updated_at], "desc"),
+        "receipt_number": SortKey([Payment.receipt_number], "desc", nullable=True),
+        "patient": SortKey([func.lower(Patient.full_name)], "asc", needs="patient"),
+        "amount": SortKey([Payment.amount], "desc"),
+        "method": SortKey([cast(Payment.payment_method, String)], "asc"),
+        "status": SortKey([cast(Payment.status, String)], "asc"),
+    },
+    default="payment_date",
+    tie_break=Payment.id,
+)
+
+
 def _like(term: str) -> str:
     """LIKE pattern for a typed search term; % and _ typed by the user stay literal."""
 
@@ -110,22 +142,35 @@ class InvoiceRepository(BaseRepository[Invoice]):
 
         super().__init__(session, Invoice)
 
-    async def count_invoices(self, *, clinic_id: UUID, patient_id: UUID | None = None,
-                             status: InvoiceStatus | None = None, start_date: date | None = None,
-                             end_date: date | None = None, search: str | None = None) -> int:
-        statement = select(func.count()).select_from(Invoice)
-        if search and search.strip():
+    @staticmethod
+    def _filtered(statement, *, patient_id, status, start_date, end_date, search, join_patient):
+        """The filters shared by the list and its count, so the total always matches the rows."""
+
+        if join_patient or (search and search.strip()):
             statement = statement.join(Patient, Patient.id == Invoice.patient_id)
+        if search and search.strip():
             statement = statement.where(or_(
                 Invoice.invoice_number.ilike(_like(search), escape="\\"),
                 Patient.full_name.ilike(_like(search), escape="\\"),
             ))
-        if patient_id is not None: statement = statement.where(Invoice.patient_id == patient_id)
-        if status is not None: statement = statement.where(Invoice.status == status)
+        if patient_id is not None:
+            statement = statement.where(Invoice.patient_id == patient_id)
+        if status is not None:
+            statement = statement.where(Invoice.status == status)
         if start_date is not None:
-            statement = statement.where(Invoice.issue_date >= datetime.combine(start_date, time.min, tzinfo=timezone.utc))
+            statement = statement.where(Invoice.issue_date >= india_day_start(start_date))
         if end_date is not None:
-            statement = statement.where(Invoice.issue_date <= datetime.combine(end_date, time.max, tzinfo=timezone.utc))
+            statement = statement.where(Invoice.issue_date < india_day_end(end_date))
+        return statement
+
+    async def count_invoices(self, *, clinic_id: UUID, patient_id: UUID | None = None,
+                             status: InvoiceStatus | None = None, start_date: date | None = None,
+                             end_date: date | None = None, search: str | None = None) -> int:
+        check_range(start_date, end_date)
+        statement = self._filtered(
+            select(func.count()).select_from(Invoice), patient_id=patient_id, status=status,
+            start_date=start_date, end_date=end_date, search=search, join_patient=False,
+        )
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
 
@@ -158,39 +203,28 @@ class InvoiceRepository(BaseRepository[Invoice]):
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Invoice]:
-        """List invoices with optional patient, status, search and date range filters."""
+        """List invoices with optional patient, status, search and date range filters.
 
+        Newest issue date first unless `sort` / `order` say otherwise (allowlist in
+        INVOICE_SORT); the id tie-break keeps OFFSET pages from repeating or skipping.
+        """
+
+        check_range(start_date, end_date)
+        clauses = INVOICE_SORT.order_by(sort, order)
         effective_limit = min(limit, 500)
-        statement = select(Invoice).options(selectinload(Invoice.items), selectinload(Invoice.patient))
-
-        if search and search.strip():
-            statement = statement.join(Patient, Patient.id == Invoice.patient_id).where(or_(
-                Invoice.invoice_number.ilike(_like(search), escape="\\"),
-                Patient.full_name.ilike(_like(search), escape="\\"),
-            ))
-
-        if patient_id is not None:
-            statement = statement.where(Invoice.patient_id == patient_id)
-
-        if status is not None:
-            statement = statement.where(Invoice.status == status)
-
-        if start_date is not None:
-            start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
-            statement = statement.where(Invoice.issue_date >= start_dt)
-
-        if end_date is not None:
-            end_dt = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
-            statement = statement.where(Invoice.issue_date <= end_dt)
-
-        # Newest first, id as tie-break: without a total order OFFSET pages can
-        # repeat or skip rows (N1 checkpoint 1).
+        statement = self._filtered(
+            select(Invoice).options(selectinload(Invoice.items), selectinload(Invoice.patient)),
+            patient_id=patient_id, status=status, start_date=start_date, end_date=end_date,
+            search=search, join_patient=INVOICE_SORT.needs(sort) == "patient",
+        )
         statement = (
             self._apply_clinic_scope(statement, clinic_id)
-            .order_by(Invoice.issue_date.desc(), Invoice.id.desc())
+            .order_by(*clauses)
             .offset(offset)
             .limit(effective_limit)
         )
@@ -225,22 +259,41 @@ class PaymentRepository(BaseRepository[Payment]):
         result = await self.session.scalars(statement)
         return result.one_or_none()
 
-    async def count_payments(self, *, clinic_id: UUID, invoice_id: UUID | None = None,
-                             patient_id: UUID | None = None, start_date: date | None = None,
-                             end_date: date | None = None, search: str | None = None) -> int:
-        statement = select(func.count()).select_from(Payment)
-        if search and search.strip():
+    @staticmethod
+    def _filtered(statement, *, invoice_id, patient_id, start_date, end_date, search, method, status, join_patient):
+        """The filters shared by the list and its count, so the total always matches the rows."""
+
+        if join_patient or (search and search.strip()):
             statement = statement.join(Patient, Patient.id == Payment.patient_id)
+        if search and search.strip():
             statement = statement.where(or_(
                 Payment.receipt_number.ilike(_like(search), escape="\\"),
                 Patient.full_name.ilike(_like(search), escape="\\"),
             ))
-        if invoice_id is not None: statement = statement.where(Payment.invoice_id == invoice_id)
-        if patient_id is not None: statement = statement.where(Payment.patient_id == patient_id)
+        if invoice_id is not None:
+            statement = statement.where(Payment.invoice_id == invoice_id)
+        if patient_id is not None:
+            statement = statement.where(Payment.patient_id == patient_id)
+        if method is not None:
+            statement = statement.where(Payment.payment_method == method)
+        if status is not None:
+            statement = statement.where(Payment.status == status)
         if start_date is not None:
-            statement = statement.where(Payment.payment_date >= datetime.combine(start_date, time.min, tzinfo=timezone.utc))
+            statement = statement.where(Payment.payment_date >= india_day_start(start_date))
         if end_date is not None:
-            statement = statement.where(Payment.payment_date <= datetime.combine(end_date, time.max, tzinfo=timezone.utc))
+            statement = statement.where(Payment.payment_date < india_day_end(end_date))
+        return statement
+
+    async def count_payments(self, *, clinic_id: UUID, invoice_id: UUID | None = None,
+                             patient_id: UUID | None = None, start_date: date | None = None,
+                             end_date: date | None = None, search: str | None = None,
+                             method: PaymentMethod | None = None, status: PaymentStatus | None = None) -> int:
+        check_range(start_date, end_date)
+        statement = self._filtered(
+            select(func.count()).select_from(Payment), invoice_id=invoice_id, patient_id=patient_id,
+            start_date=start_date, end_date=end_date, search=search, method=method, status=status,
+            join_patient=False,
+        )
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
 
@@ -253,38 +306,29 @@ class PaymentRepository(BaseRepository[Payment]):
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
+        method: PaymentMethod | None = None,
+        status: PaymentStatus | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Payment]:
-        """List payments with optional invoice, patient, search and date range filters."""
+        """List payments with optional invoice, patient, method, status, search and date filters.
 
+        Newest payment date first unless `sort` / `order` say otherwise (PAYMENT_SORT).
+        """
+
+        check_range(start_date, end_date)
+        clauses = PAYMENT_SORT.order_by(sort, order)
         effective_limit = min(limit, 500)
-        statement = select(Payment).options(selectinload(Payment.patient))
-
-        if search and search.strip():
-            statement = statement.join(Patient, Patient.id == Payment.patient_id).where(or_(
-                Payment.receipt_number.ilike(_like(search), escape="\\"),
-                Patient.full_name.ilike(_like(search), escape="\\"),
-            ))
-
-        if invoice_id is not None:
-            statement = statement.where(Payment.invoice_id == invoice_id)
-
-        if patient_id is not None:
-            statement = statement.where(Payment.patient_id == patient_id)
-
-        if start_date is not None:
-            start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
-            statement = statement.where(Payment.payment_date >= start_dt)
-
-        if end_date is not None:
-            end_dt = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
-            statement = statement.where(Payment.payment_date <= end_dt)
-
-        # Newest first, id as tie-break (see list_invoices).
+        statement = self._filtered(
+            select(Payment).options(selectinload(Payment.patient)),
+            invoice_id=invoice_id, patient_id=patient_id, start_date=start_date, end_date=end_date,
+            search=search, method=method, status=status, join_patient=PAYMENT_SORT.needs(sort) == "patient",
+        )
         statement = (
             self._apply_clinic_scope(statement, clinic_id)
-            .order_by(Payment.payment_date.desc(), Payment.id.desc())
+            .order_by(*clauses)
             .offset(offset)
             .limit(effective_limit)
         )

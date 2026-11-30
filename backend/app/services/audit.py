@@ -167,6 +167,8 @@ class AuditLogService:
         start_date: datetime | None = None,
         end_date: datetime | None = None,
         search: str | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> tuple[list[AuditLog], int]:
@@ -180,6 +182,8 @@ class AuditLogService:
             start_date=start_date,
             end_date=end_date,
             search=search,
+            sort=sort,
+            order=order,
             offset=offset,
             limit=limit,
         )

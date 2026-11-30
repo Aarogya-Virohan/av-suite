@@ -14,7 +14,7 @@ from app.services.invoice_pdf import (
     document_number,
     render_invoice_pdf,
 )
-from app.enums.billing import InvoiceStatus, PaymentStatus
+from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.billing import Invoice, Package, PatientPackage, Payment
 from app.services.document_numbers import INV, RCP, next_financial_number
@@ -456,6 +456,8 @@ class BillingService:
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Invoice]:
@@ -468,6 +470,8 @@ class BillingService:
             start_date=start_date,
             end_date=end_date,
             search=search,
+            sort=sort,
+            order=order,
             offset=offset,
             limit=limit,
         )
@@ -660,6 +664,10 @@ class BillingService:
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
+        method: PaymentMethod | None = None,
+        status: PaymentStatus | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Payment]:
@@ -672,6 +680,10 @@ class BillingService:
             start_date=start_date,
             end_date=end_date,
             search=search,
+            method=method,
+            status=status,
+            sort=sort,
+            order=order,
             offset=offset,
             limit=limit,
         )
