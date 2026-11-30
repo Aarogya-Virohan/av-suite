@@ -27,7 +27,7 @@ class LeadRepository(BaseRepository[Lead]):
         if source is not None: statement = statement.where(Lead.source == source)
         if search:
             pattern = f"%{search.strip()}%"
-            statement = statement.where(or_(Lead.name.ilike(pattern), Lead.phone.ilike(pattern)))
+            statement = statement.where(or_(Lead.name.ilike(pattern), Lead.phone.ilike(pattern), Lead.email.ilike(pattern)))
         statement = self._apply_soft_delete_filter(statement)
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
@@ -63,10 +63,17 @@ class LeadRepository(BaseRepository[Lead]):
                 or_(
                     Lead.name.ilike(search_pattern),
                     Lead.phone.ilike(search_pattern),
+                    Lead.email.ilike(search_pattern),
                 )
             )
 
         statement = self._apply_soft_delete_filter(statement)
-        statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
+        # Newest first, id as tie-break, so OFFSET pages never repeat or skip a lead.
+        statement = (
+            self._apply_clinic_scope(statement, clinic_id)
+            .order_by(Lead.created_at.desc(), Lead.id.desc())
+            .offset(offset)
+            .limit(effective_limit)
+        )
         result = await self.session.scalars(statement)
         return list(result.all())

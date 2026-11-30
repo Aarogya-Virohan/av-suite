@@ -1,27 +1,29 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
+import { fetchAllPages, fetchPage, Page } from '../../lib/paged';
 import { Lead, LeadStage } from '../../types/api';
 import { LeadFormValues } from '../../lib/schemas';
 
 export const LEADS_QUERY_KEY = ['leads'];
 
+/** Every lead (all pages), for the board, the stage counts, the monthly table and the CSV. */
 export function useLeads(stage?: LeadStage, enabled = true) {
   return useQuery<Lead[]>({
-    queryKey: [...LEADS_QUERY_KEY, { stage }],
-    queryFn: async () => {
-      const res = await apiClient.get('/leads', {
-        // Without a limit the API returns its default of 100, so later leads
-        // never showed. 500 is the backend maximum (Decisions.md L-40).
-        params: { limit: 500, ...(stage ? { stage } : {}) },
-      });
-      if (Array.isArray(res.data)) return res.data;
-      if (res.data?.items && Array.isArray(res.data.items)) return res.data.items;
-      if (res.data?.data) {
-        if (Array.isArray(res.data.data)) return res.data.data;
-        if (Array.isArray(res.data.data.items)) return res.data.data.items;
-      }
-      return [];
-    },
+    queryKey: [...LEADS_QUERY_KEY, 'all', { stage }],
+    queryFn: () => fetchAllPages<Lead>('/leads', { stage }),
+    enabled,
+  });
+}
+
+/** One page of leads, newest first, with the server's total. Search runs on the server. */
+export function useLeadsPage(
+  { page, pageSize, search }: { page: number; pageSize: number; search?: string },
+  enabled = true,
+) {
+  return useQuery<Page<Lead>>({
+    queryKey: [...LEADS_QUERY_KEY, 'page', { page, pageSize, search: search || '' }],
+    queryFn: () => fetchPage<Lead>('/leads', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
