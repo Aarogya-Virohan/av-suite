@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
-import { useLeads, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
 import { LostReasonSlideOver } from '../../../features/leads/components/LostReasonSlideOver';
 import { lostReasonLabel } from '../../../features/leads/lostReasons';
@@ -13,6 +13,7 @@ import { localToday } from '../../../lib/datetime';
 import { toast } from 'sonner';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
+import { PaginationBar } from '../../../components/ui/PaginationBar';
 import {
   Avatar,
   Badge,
@@ -69,6 +70,29 @@ export default function LeadsPage() {
   const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list');
   const [searchQuery, setSearchQuery] = useState('');
   const [showMonthly, setShowMonthly] = useState(false);
+  // The list view is server-paged (newest first) and searches on the server, so
+  // it reaches every lead. The board, stage counts, monthly table and CSV need
+  // the whole set and use `leads` above, which now reads every page.
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(25);
+  const [serverSearch, setServerSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setServerSearch((prev) => {
+        const next = searchQuery.trim();
+        return prev === next ? prev : next;
+      });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+  useEffect(() => {
+    setListPage(1);
+  }, [serverSearch]);
+  const pageQuery = useLeadsPage(
+    { page: listPage, pageSize: listPageSize, search: serverSearch },
+    hasAccess && viewMode === 'list',
+  );
+  const pageLeads = pageQuery.data?.items ?? [];
   // Lead waiting for a lost reason before its stage changes (D-026).
   const [lostLead, setLostLead] = useState<Lead | null>(null);
 
@@ -296,7 +320,7 @@ export default function LeadsPage() {
           </Card>
         )}
 
-        {isLoading ? (
+        {(viewMode === 'list' ? pageQuery.isLoading : isLoading) ? (
           <Card className="flex h-64 items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-grove" aria-label="Loading leads" />
           </Card>
@@ -318,14 +342,14 @@ export default function LeadsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line-soft dark:divide-slate-800">
-                  {filteredLeads.length === 0 ? (
+                  {pageLeads.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-5 py-12 text-center text-sm text-muted">
                         No leads found matching your search.
                       </td>
                     </tr>
                   ) : (
-                    filteredLeads.map((lead) => (
+                    pageLeads.map((lead) => (
                       <tr key={lead.id}>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
@@ -381,6 +405,16 @@ export default function LeadsPage() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={listPage}
+              pageSize={listPageSize}
+              total={pageQuery.data?.total ?? 0}
+              onPageChange={setListPage}
+              onPageSizeChange={(n) => {
+                setListPageSize(n);
+                setListPage(1);
+              }}
+            />
           </Card>
         ) : (
           /* Kanban View */

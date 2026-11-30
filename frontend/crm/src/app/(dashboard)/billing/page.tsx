@@ -6,9 +6,10 @@ import { DataTable, Column } from '../../../components/ui/DataTable';
 import {
   cancelBlockReason,
   useCancelInvoice,
-  useInvoices,
   usePackages,
-  usePayments,
+  usePaymentsPage,
+  useInvoicesPage,
+  useBillingTotal,
   useVoidPayment,
   VOID_REASON_MIN,
 } from '../../../features/billing/api';
@@ -117,8 +118,38 @@ export default function BillingPage() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const { data: invoices = [], isLoading: isLoadingInvoices } = useInvoices(canViewInvoices);
-  const { data: payments = [], isLoading: isLoadingPayments } = usePayments(canViewPayments);
+  // Invoices and payments are server-paged (newest first); search runs on the
+  // server too, so it covers every row and not just the loaded page.
+  const [invPage, setInvPage] = useState(1);
+  const [invPageSize, setInvPageSize] = useState(10);
+  const [invSearch, setInvSearch] = useState('');
+  const [payPage, setPayPage] = useState(1);
+  const [payPageSize, setPayPageSize] = useState(10);
+  const [paySearch, setPaySearch] = useState('');
+  const lastInvSearch = React.useRef('');
+  const lastPaySearch = React.useRef('');
+  // Stable callbacks (the table re-arms its debounce when the function changes);
+  // a changed term goes back to page 1.
+  const onInvSearch = React.useCallback((term: string) => {
+    if (term === lastInvSearch.current) return;
+    lastInvSearch.current = term;
+    setInvSearch(term);
+    setInvPage(1);
+  }, []);
+  const onPaySearch = React.useCallback((term: string) => {
+    if (term === lastPaySearch.current) return;
+    lastPaySearch.current = term;
+    setPaySearch(term);
+    setPayPage(1);
+  }, []);
+  const invoicesQuery = useInvoicesPage({ page: invPage, pageSize: invPageSize, search: invSearch }, canViewInvoices);
+  const paymentsQuery = usePaymentsPage({ page: payPage, pageSize: payPageSize, search: paySearch }, canViewPayments);
+  const invoices = invoicesQuery.data?.items ?? [];
+  const payments = paymentsQuery.data?.items ?? [];
+  const isLoadingInvoices = invoicesQuery.isLoading;
+  const isLoadingPayments = paymentsQuery.isLoading;
+  const { data: invoiceTotal = 0 } = useBillingTotal('invoices', canViewInvoices);
+  const { data: paymentTotal = 0 } = useBillingTotal('payments', canViewPayments);
   const { data: packages = [], isLoading: isLoadingPackages } = usePackages(canViewPackages);
   // Names come with each invoice and payment from the API, so every row has
   // one (this replaced the first-100-patients lookup, Decisions.md L-8).
@@ -126,8 +157,8 @@ export default function BillingPage() {
     row.patient_name?.trim() || `Patient #${row.patient_id.slice(0, 8).toUpperCase()}`;
 
   const counts: Record<TabKey, number> = {
-    invoices: invoices.length,
-    payments: payments.length,
+    invoices: invoiceTotal,
+    payments: paymentTotal,
     packages: packages.length,
   };
 
@@ -346,8 +377,16 @@ export default function BillingPage() {
             columns={invoiceColumns}
             data={invoices}
             isLoading={isLoadingInvoices}
-            searchField={(inv) => `${inv.invoice_number} ${getPatientName(inv)}`}
             searchPlaceholder="Search invoices by number or patient name..."
+            onSearchChange={onInvSearch}
+            totalItems={invoicesQuery.data?.total ?? 0}
+            currentPage={invPage}
+            pageSize={invPageSize}
+            onPageChange={setInvPage}
+            onPageSizeChange={(n) => {
+              setInvPageSize(n);
+              setInvPage(1);
+            }}
           />
         )}
 
@@ -356,8 +395,16 @@ export default function BillingPage() {
             columns={paymentColumns}
             data={payments}
             isLoading={isLoadingPayments}
-            searchField={(p) => getPatientName(p)}
-            searchPlaceholder="Search payments by patient name..."
+            searchPlaceholder="Search payments by patient or receipt number..."
+            onSearchChange={onPaySearch}
+            totalItems={paymentsQuery.data?.total ?? 0}
+            currentPage={payPage}
+            pageSize={payPageSize}
+            onPageChange={setPayPage}
+            onPageSizeChange={(n) => {
+              setPayPageSize(n);
+              setPayPage(1);
+            }}
           />
         )}
 
