@@ -93,7 +93,8 @@ async def list_appointments(
     therapist_id: Annotated[UUID | None, Query(alias="therapist")] = None,
     patient_id: Annotated[UUID | None, Query(alias="patient")] = None,
     status_filter: Annotated[AppointmentStatus | None, Query(alias="status")] = None,
-    order: Annotated[Literal["asc", "desc"], Query()] = "asc",
+    sort: Annotated[str | None, Query(max_length=30, description="scheduled_at, created, modified, status, patient, therapist")] = None,
+    order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     scope: CapabilityScope = Depends(require_capability("appointments.view")),
 ) -> AppointmentListResponse:
     """List appointments for the authenticated clinic with filtering by date, therapist, or patient.
@@ -121,6 +122,8 @@ async def list_appointments(
         offset=offset,
         limit=limit,
         descending=order == "desc",
+        sort=sort,
+        order=order,
     )
 
     items = [AppointmentResponse.model_validate(a) for a in appointments]

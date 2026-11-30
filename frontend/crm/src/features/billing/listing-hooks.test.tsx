@@ -37,6 +37,40 @@ describe('paged list hooks', () => {
     expect(result.current.data?.items).toHaveLength(10);
   });
 
+  it('sort, direction and filters go to the server with the page, nothing else from the client', async () => {
+    serve(30);
+    const { result } = renderHook(
+      () => useInvoicesPage({ page: 2, pageSize: 10, sort: 'amount', order: 'desc', filters: { status: 'unpaid', start_date: '2026-10-01', end_date: undefined } }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    expect(get.mock.calls[0][1].params).toEqual({
+      sort: 'amount', order: 'desc', status: 'unpaid', start_date: '2026-10-01', end_date: undefined, offset: 10, limit: 10,
+    });
+  });
+
+  it('a changed sort is a new query (the old page is not reused)', async () => {
+    serve(30);
+    const { result, rerender } = renderHook(({ sort }: { sort: string }) => usePaymentsPage({ page: 1, pageSize: 10, sort, order: 'asc' }), {
+      wrapper: wrapper(),
+      initialProps: { sort: 'amount' },
+    });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    rerender({ sort: 'method' });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(get.mock.calls[1][1].params.sort).toBe('method');
+  });
+
+  it('lead list sends its sort and filters too', async () => {
+    serve(5);
+    const { result } = renderHook(
+      () => useLeadsPage({ page: 1, pageSize: 25, sort: 'stage', order: 'asc', filters: { stage: 'new', source: 'walk_in' } }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    expect(get.mock.calls[0][1].params).toMatchObject({ sort: 'stage', order: 'asc', stage: 'new', source: 'walk_in', offset: 0, limit: 25 });
+  });
+
   it('payments page has no search param when the box is empty', async () => {
     serve(5);
     const { result } = renderHook(() => usePaymentsPage({ page: 1, pageSize: 25, search: '' }), { wrapper: wrapper() });

@@ -20,7 +20,8 @@ All responses ResponseEnvelope mein wrapped hote hain with pagination metadata.
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
+from datetime import date
+from typing import List, Literal, Optional
 import uuid
 import logging
 from app.enums.user import UserRole
@@ -55,6 +56,11 @@ async def list_patients(
     request: Request,
     search: Optional[str] = None,
     status_filter: Optional[PatientStatus] = Query(default=None, alias="status"),
+    sort: Optional[str] = Query(default=None, max_length=30, description="display_number, name, created, modified, status, age"),
+    order: Optional[Literal["asc", "desc"]] = Query(default=None),
+    therapist: Optional[uuid.UUID] = Query(default=None, description="Patients seen by this therapist (appointment or treatment)"),
+    start_date: Optional[date] = Query(default=None, description="Registered on or after (India day)"),
+    end_date: Optional[date] = Query(default=None, description="Registered on or before (India day)"),
     pagination: PaginationParams = Depends(get_pagination_params),
     db: AsyncSession = Depends(get_db),
     scope: CapabilityScope = Depends(require_capability("patients.view"))
@@ -137,9 +143,9 @@ async def list_patients(
         user_id = request.state.user_id if hasattr(request.state, "user_id") else None
         
         if search:
-            patients, total = await patient_service.search_patients(db, clinic_id, search, pagination, scope=scope, user_id=user_id, status=status_filter)
+            patients, total = await patient_service.search_patients(db, clinic_id, search, pagination, scope=scope, user_id=user_id, status=status_filter, sort=sort, order=order, therapist_id=therapist, start_date=start_date, end_date=end_date)
         else:
-            patients, total = await patient_service.get_patients(db, clinic_id, pagination, scope=scope, user_id=user_id, status=status_filter)
+            patients, total = await patient_service.get_patients(db, clinic_id, pagination, scope=scope, user_id=user_id, status=status_filter, sort=sort, order=order, therapist_id=therapist, start_date=start_date, end_date=end_date)
         
         # Pagination metadata prepare karte hain
         # Frontend pagination UI ke liye total aur current page info

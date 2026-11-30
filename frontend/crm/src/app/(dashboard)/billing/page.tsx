@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import {
@@ -25,6 +26,8 @@ import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { cn } from '../../../lib/cn';
+import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 
 type TabKey = 'invoices' | 'payments' | 'packages';
 
@@ -58,7 +61,95 @@ function formatPaymentDate(value: string | null | undefined) {
 const SMALL_ACTION =
   'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors';
 
+const PAGE_SIZES = [5, 10, 25, 50, 75] as const;
+
+const INVOICE_LIST: ListStateConfig = {
+  prefix: 'inv',
+  sorts: ['issue_date', 'created', 'modified', 'invoice_number', 'patient', 'amount', 'paid', 'status'],
+  defaultSort: 'issue_date',
+  defaultOrder: 'desc',
+  orderFor: { issue_date: 'desc', created: 'desc', modified: 'desc', invoice_number: 'desc', patient: 'asc', amount: 'desc', paid: 'desc', status: 'asc' },
+  filters: {
+    status: ['draft', 'issued', 'unpaid', 'partial', 'paid', 'overdue', 'cancelled'],
+    start_date: null,
+    end_date: null,
+  },
+  pageSizes: PAGE_SIZES,
+  defaultSize: 10,
+};
+const INVOICE_SORT_OPTIONS = [
+  { value: 'issue_date', label: 'Issue date' },
+  { value: 'created', label: 'Date created' },
+  { value: 'modified', label: 'Date modified' },
+  { value: 'invoice_number', label: 'Invoice number' },
+  { value: 'patient', label: 'Patient name' },
+  { value: 'amount', label: 'Amount' },
+  { value: 'paid', label: 'Amount paid' },
+  { value: 'status', label: 'Status' },
+];
+const INVOICE_STATUS_OPTIONS = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'issued', label: 'Issued' },
+  { value: 'unpaid', label: 'Unpaid' },
+  { value: 'partial', label: 'Partly paid' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+const PAYMENT_LIST: ListStateConfig = {
+  prefix: 'pay',
+  sorts: ['payment_date', 'created', 'modified', 'receipt_number', 'patient', 'amount', 'method', 'status'],
+  defaultSort: 'payment_date',
+  defaultOrder: 'desc',
+  orderFor: { payment_date: 'desc', created: 'desc', modified: 'desc', receipt_number: 'desc', patient: 'asc', amount: 'desc', method: 'asc', status: 'asc' },
+  filters: {
+    method: ['cash', 'upi', 'card', 'bank_transfer', 'insurance', 'other'],
+    status: ['pending', 'completed', 'voided', 'refunded'],
+    start_date: null,
+    end_date: null,
+  },
+  pageSizes: PAGE_SIZES,
+  defaultSize: 10,
+};
+const PAYMENT_SORT_OPTIONS = [
+  { value: 'payment_date', label: 'Payment date' },
+  { value: 'created', label: 'Date created' },
+  { value: 'modified', label: 'Date modified' },
+  { value: 'receipt_number', label: 'Receipt number' },
+  { value: 'patient', label: 'Patient name' },
+  { value: 'amount', label: 'Amount' },
+  { value: 'method', label: 'Method' },
+  { value: 'status', label: 'Status' },
+];
+const PAYMENT_METHOD_OPTIONS = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'upi', label: 'UPI' },
+  { value: 'card', label: 'Card' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'insurance', label: 'Insurance' },
+  { value: 'other', label: 'Other' },
+];
+const PAYMENT_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'voided', label: 'Voided' },
+  { value: 'refunded', label: 'Refunded' },
+];
+
+const TAB_KEYS = ['invoices', 'payments', 'packages'] as const;
+
+// useSearchParams (sort, filters and tab live in the URL) needs a Suspense
+// boundary for the production build.
 export default function BillingPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <BillingPageContent />
+    </React.Suspense>
+  );
+}
+
+function BillingPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const isAllowed = canAccessModule('billing');
   const canViewInvoices = hasCapability('invoices.view');
@@ -85,7 +176,17 @@ export default function BillingPage() {
     { key: 'packages', label: 'Package Catalog', icon: PackageIcon, visible: canViewPackages },
   ];
   const visibleTabs = tabs.filter((t) => t.visible);
-  const [selectedTab, setSelectedTab] = useState<TabKey | null>(null);
+  // The tab is in the URL too (?tab=payments), next to each list's own sort and filters.
+  const router = useRouter();
+  const pathname = usePathname();
+  const urlParams = useSearchParams();
+  const tabParam = urlParams.get('tab');
+  const selectedTab: TabKey | null = (TAB_KEYS as readonly string[]).includes(tabParam ?? '') ? (tabParam as TabKey) : null;
+  const setSelectedTab = (key: TabKey) => {
+    const next = new URLSearchParams(urlParams.toString());
+    next.set('tab', key);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  };
   const activeTab: TabKey | null =
     selectedTab && visibleTabs.some((t) => t.key === selectedTab) ? selectedTab : visibleTabs[0]?.key ?? null;
 
@@ -118,32 +219,33 @@ export default function BillingPage() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Invoices and payments are server-paged (newest first); search runs on the
-  // server too, so it covers every row and not just the loaded page.
-  const [invPage, setInvPage] = useState(1);
-  const [invPageSize, setInvPageSize] = useState(10);
-  const [invSearch, setInvSearch] = useState('');
-  const [payPage, setPayPage] = useState(1);
-  const [payPageSize, setPayPageSize] = useState(10);
-  const [paySearch, setPaySearch] = useState('');
-  const lastInvSearch = React.useRef('');
-  const lastPaySearch = React.useRef('');
-  // Stable callbacks (the table re-arms its debounce when the function changes);
-  // a changed term goes back to page 1.
-  const onInvSearch = React.useCallback((term: string) => {
-    if (term === lastInvSearch.current) return;
-    lastInvSearch.current = term;
-    setInvSearch(term);
-    setInvPage(1);
-  }, []);
-  const onPaySearch = React.useCallback((term: string) => {
-    if (term === lastPaySearch.current) return;
-    lastPaySearch.current = term;
-    setPaySearch(term);
-    setPayPage(1);
-  }, []);
-  const invoicesQuery = useInvoicesPage({ page: invPage, pageSize: invPageSize, search: invSearch }, canViewInvoices);
-  const paymentsQuery = usePaymentsPage({ page: payPage, pageSize: payPageSize, search: paySearch }, canViewPayments);
+  // Invoices and payments are server-paged. Sort, filters, search and page are
+  // in the URL (inv_* / pay_*), and the server sorts and filters every row, not
+  // just the loaded page.
+  const invList = useListState(INVOICE_LIST);
+  const payList = useListState(PAYMENT_LIST);
+  const invoicesQuery = useInvoicesPage(
+    {
+      page: invList.state.page,
+      pageSize: invList.state.size,
+      search: invList.state.q,
+      sort: invList.state.sort,
+      order: invList.state.order,
+      filters: invList.state.filters,
+    },
+    canViewInvoices,
+  );
+  const paymentsQuery = usePaymentsPage(
+    {
+      page: payList.state.page,
+      pageSize: payList.state.size,
+      search: payList.state.q,
+      sort: payList.state.sort,
+      order: payList.state.order,
+      filters: payList.state.filters,
+    },
+    canViewPayments,
+  );
   const invoices = invoicesQuery.data?.items ?? [];
   const payments = paymentsQuery.data?.items ?? [];
   const isLoadingInvoices = invoicesQuery.isLoading;
@@ -170,11 +272,13 @@ export default function BillingPage() {
     {
       key: 'invoice_number',
       header: 'Invoice',
+      sortKey: 'invoice_number',
       render: (inv) => <span className="whitespace-nowrap font-semibold text-ink">{inv.invoice_number}</span>,
     },
     {
       key: 'patient',
       header: 'Patient',
+      sortKey: 'patient',
       render: (inv) => {
         const name = getPatientName(inv);
         return (
@@ -188,16 +292,19 @@ export default function BillingPage() {
     {
       key: 'total_amount',
       header: 'Total',
+      sortKey: 'amount',
       render: (inv) => <span className="whitespace-nowrap tabular-nums">{money(inv.total_amount)}</span>,
     },
     {
       key: 'paid_amount',
       header: 'Paid',
+      sortKey: 'paid',
       render: (inv) => <span className="whitespace-nowrap font-semibold tabular-nums text-ink">{money(inv.paid_amount)}</span>,
     },
     {
       key: 'status',
       header: 'Status',
+      sortKey: 'status',
       render: (inv) => (
         <Badge tone={INVOICE_TONE[inv.status] ?? 'neutral'} className={cn('capitalize', inv.status === 'cancelled' && 'line-through')}>
           {inv.status}
@@ -249,6 +356,7 @@ export default function BillingPage() {
     {
       key: 'id',
       header: 'Reference',
+      sortKey: 'receipt_number',
       render: (p) => (
         <span title={p.id} className="font-mono text-xs font-semibold text-ink-2">
           #{p.id.slice(0, 8).toUpperCase()}
@@ -258,6 +366,7 @@ export default function BillingPage() {
     {
       key: 'patient',
       header: 'Patient',
+      sortKey: 'patient',
       render: (p) => {
         const name = getPatientName(p);
         return (
@@ -271,11 +380,13 @@ export default function BillingPage() {
     {
       key: 'amount',
       header: 'Amount',
+      sortKey: 'amount',
       render: (p) => <span className="whitespace-nowrap font-semibold tabular-nums text-ink">{money(p.amount)}</span>,
     },
     {
       key: 'payment_method',
       header: 'Method',
+      sortKey: 'method',
       render: (p) => (
         <Badge tone="active" className="uppercase">
           {p.payment_method}
@@ -285,11 +396,13 @@ export default function BillingPage() {
     {
       key: 'payment_date',
       header: 'Date',
+      sortKey: 'payment_date',
       render: (p) => <span className="whitespace-nowrap tabular-nums">{formatPaymentDate(p.payment_date)}</span>,
     },
     {
       key: 'status',
       header: 'Status',
+      sortKey: 'status',
       render: (p) =>
         p.status === 'voided' ? (
           <span title={p.void_reason ?? undefined}>
@@ -373,39 +486,108 @@ export default function BillingPage() {
 
         {/* Tab Content */}
         {activeTab === 'invoices' && (
-          <DataTable
-            columns={invoiceColumns}
-            data={invoices}
-            isLoading={isLoadingInvoices}
-            searchPlaceholder="Search invoices by number or patient name..."
-            onSearchChange={onInvSearch}
-            totalItems={invoicesQuery.data?.total ?? 0}
-            currentPage={invPage}
-            pageSize={invPageSize}
-            onPageChange={setInvPage}
-            onPageSizeChange={(n) => {
-              setInvPageSize(n);
-              setInvPage(1);
-            }}
-          />
+          <div className="space-y-3">
+            <ListToolbar active={invList.active} onClear={invList.clear}>
+              <SortControl
+                options={INVOICE_SORT_OPTIONS}
+                sort={invList.state.sort}
+                order={invList.state.order}
+                onChange={(sort, order) =>
+                  invList.update({ sort, order: sort === invList.state.sort ? order : orderForSort(INVOICE_LIST, sort) })
+                }
+              />
+              <FilterSelect
+                label="Status"
+                value={invList.state.filters.status ?? ''}
+                options={INVOICE_STATUS_OPTIONS}
+                allLabel="All statuses"
+                onChange={(v) => invList.update({ filters: { status: v } })}
+              />
+              <DateRangeFilter
+                label="Issued"
+                from={invList.state.filters.start_date ?? ''}
+                to={invList.state.filters.end_date ?? ''}
+                onChange={(r) => invList.update({ filters: { start_date: r.from, end_date: r.to } })}
+              />
+            </ListToolbar>
+            <DataTable
+              columns={invoiceColumns}
+              data={invoices}
+              isLoading={isLoadingInvoices}
+              searchPlaceholder="Search invoices by number or patient name..."
+              searchValue={invList.state.q}
+              onSearchChange={(q) => invList.update({ q })}
+              sort={{ key: invList.state.sort, order: invList.state.order }}
+              onSortChange={(key) =>
+                invList.update(
+                  key === invList.state.sort
+                    ? { order: invList.state.order === 'asc' ? 'desc' : 'asc' }
+                    : { sort: key, order: orderForSort(INVOICE_LIST, key) },
+                )
+              }
+              totalItems={invoicesQuery.data?.total ?? 0}
+              currentPage={invList.state.page}
+              pageSize={invList.state.size}
+              onPageChange={(page) => invList.update({ page })}
+              onPageSizeChange={(size) => invList.update({ size })}
+            />
+          </div>
         )}
 
         {activeTab === 'payments' && (
-          <DataTable
-            columns={paymentColumns}
-            data={payments}
-            isLoading={isLoadingPayments}
-            searchPlaceholder="Search payments by patient or receipt number..."
-            onSearchChange={onPaySearch}
-            totalItems={paymentsQuery.data?.total ?? 0}
-            currentPage={payPage}
-            pageSize={payPageSize}
-            onPageChange={setPayPage}
-            onPageSizeChange={(n) => {
-              setPayPageSize(n);
-              setPayPage(1);
-            }}
-          />
+          <div className="space-y-3">
+            <ListToolbar active={payList.active} onClear={payList.clear}>
+              <SortControl
+                options={PAYMENT_SORT_OPTIONS}
+                sort={payList.state.sort}
+                order={payList.state.order}
+                onChange={(sort, order) =>
+                  payList.update({ sort, order: sort === payList.state.sort ? order : orderForSort(PAYMENT_LIST, sort) })
+                }
+              />
+              <FilterSelect
+                label="Method"
+                value={payList.state.filters.method ?? ''}
+                options={PAYMENT_METHOD_OPTIONS}
+                allLabel="All methods"
+                onChange={(v) => payList.update({ filters: { method: v } })}
+              />
+              <FilterSelect
+                label="Status"
+                value={payList.state.filters.status ?? ''}
+                options={PAYMENT_STATUS_OPTIONS}
+                allLabel="All statuses"
+                onChange={(v) => payList.update({ filters: { status: v } })}
+              />
+              <DateRangeFilter
+                label="Paid"
+                from={payList.state.filters.start_date ?? ''}
+                to={payList.state.filters.end_date ?? ''}
+                onChange={(r) => payList.update({ filters: { start_date: r.from, end_date: r.to } })}
+              />
+            </ListToolbar>
+            <DataTable
+              columns={paymentColumns}
+              data={payments}
+              isLoading={isLoadingPayments}
+              searchPlaceholder="Search payments by patient or receipt number..."
+              searchValue={payList.state.q}
+              onSearchChange={(q) => payList.update({ q })}
+              sort={{ key: payList.state.sort, order: payList.state.order }}
+              onSortChange={(key) =>
+                payList.update(
+                  key === payList.state.sort
+                    ? { order: payList.state.order === 'asc' ? 'desc' : 'asc' }
+                    : { sort: key, order: orderForSort(PAYMENT_LIST, key) },
+                )
+              }
+              totalItems={paymentsQuery.data?.total ?? 0}
+              currentPage={payList.state.page}
+              pageSize={payList.state.size}
+              onPageChange={(page) => payList.update({ page })}
+              onPageSizeChange={(size) => payList.update({ size })}
+            />
+          </div>
         )}
 
         {activeTab === 'packages' && (

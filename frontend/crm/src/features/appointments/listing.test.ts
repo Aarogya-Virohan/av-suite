@@ -30,6 +30,19 @@ describe('appointment list query (D-028)', () => {
   });
 });
 
+describe('appointment list query with a picked sort (N1)', () => {
+  it('a picked sort and therapist reach the query; the view keeps its own date window', () => {
+    expect(
+      appointmentListQuery({ view: 'upcoming', today: '2026-11-01', status: 'scheduled', page: 1, sort: 'patient', order: 'desc', therapist: 't9' }),
+    ).toEqual({ start_date: '2026-11-01', status: 'scheduled', sort: 'patient', therapist: 't9', order: 'desc', offset: 0, limit: 50 });
+  });
+  it('without a pick, past stays newest first and no sort is sent', () => {
+    const q = appointmentListQuery({ view: 'past', today: '2026-11-01', status: 'all', page: 1 });
+    expect(q.order).toBe('desc');
+    expect(q.sort).toBeUndefined();
+  });
+});
+
 describe('addDays and pageInfo', () => {
   it('crosses months, years and leap days', () => {
     expect(addDays('2026-01-01', -1)).toBe('2025-12-31');

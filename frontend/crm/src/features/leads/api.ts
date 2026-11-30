@@ -16,14 +16,31 @@ export function useLeads(stage?: LeadStage, enabled = true) {
   });
 }
 
-/** One page of leads, newest first, with the server's total. Search runs on the server. */
+/** One page of leads (newest first unless sorted), with the server's total. Search runs on the server. */
 export function useLeadsPage(
-  { page, pageSize, search }: { page: number; pageSize: number; search?: string },
+  {
+    page,
+    pageSize,
+    search,
+    sort,
+    order,
+    filters,
+  }: {
+    page: number;
+    pageSize: number;
+    search?: string;
+    /** Allowlisted key: created, modified, name, stage, source, assignee. */
+    sort?: string;
+    order?: 'asc' | 'desc';
+    /** stage, source, assigned_to, start_date, end_date. */
+    filters?: Record<string, string | undefined>;
+  },
   enabled = true,
 ) {
   return useQuery<Page<Lead>>({
-    queryKey: [...LEADS_QUERY_KEY, 'page', { page, pageSize, search: search || '' }],
-    queryFn: () => fetchPage<Lead>('/leads', { search: search?.trim() }, (page - 1) * pageSize, pageSize),
+    queryKey: [...LEADS_QUERY_KEY, 'page', { page, pageSize, search: search || '', sort, order, filters: filters ?? {} }],
+    queryFn: () =>
+      fetchPage<Lead>('/leads', { search: search?.trim(), sort, order, ...(filters ?? {}) }, (page - 1) * pageSize, pageSize),
     placeholderData: keepPreviousData,
     enabled,
   });
