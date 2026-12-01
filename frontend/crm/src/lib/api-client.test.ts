@@ -43,3 +43,36 @@ describe('api-client error messages', () => {
     expect(err.message).toBe("Input should be 'active', 'inactive' or 'discharged'");
   });
 });
+
+describe('temporary password (D-045)', () => {
+  it('403 PASSWORD_CHANGE_REQUIRED keeps the session and switches the forced screen on', async () => {
+    const { useAuthStore } = await import('../store');
+    window.localStorage.setItem('token', 'keep-me');
+    useAuthStore.getState().setMustChangePassword(false);
+    failWith(403, { detail: { code: 'PASSWORD_CHANGE_REQUIRED', message: 'Change your temporary password first.' } });
+    const err = await apiClient.get('/patients').catch((e) => e);
+    expect(apiErrorCode(err)).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect(useAuthStore.getState().mustChangePassword).toBe(true);
+    expect(window.localStorage.getItem('token')).toBe('keep-me');
+    useAuthStore.getState().setMustChangePassword(false);
+    window.localStorage.removeItem('token');
+  });
+
+  it('reads the code from the envelope shape too', async () => {
+    const { useAuthStore } = await import('../store');
+    useAuthStore.getState().setMustChangePassword(false);
+    failWith(403, { data: null, meta: { error: { code: 'PASSWORD_CHANGE_REQUIRED', message: 'Change it.' } } });
+    await apiClient.get('/appointments').catch(() => null);
+    expect(useAuthStore.getState().mustChangePassword).toBe(true);
+    useAuthStore.getState().setMustChangePassword(false);
+  });
+
+  it('a 401 from change-password (wrong current password) does not sign the user out', async () => {
+    window.localStorage.setItem('token', 'keep-me');
+    failWith(401, { detail: 'Current password is incorrect' });
+    const err = await apiClient.post('/auth/change-password', {}).catch((e) => e);
+    expect(err.message).toBe('Current password is incorrect');
+    expect(window.localStorage.getItem('token')).toBe('keep-me');
+    window.localStorage.removeItem('token');
+  });
+});

@@ -20,6 +20,7 @@ import {
   PersonStanding,
   ClipboardList,
   Lock,
+  UserCircle,
 } from 'lucide-react';
 import { useAuthStore, useUiStore } from '../../store';
 import { canAccessModule, hasCapability, ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
@@ -40,6 +41,8 @@ interface NavItem {
   href: string;
   moduleKey: keyof ModuleVisibility;
   icon: React.ElementType;
+  /** Path prefix that marks the item active, when href carries a query. */
+  activePath?: string;
 }
 
 interface NavSection {
@@ -97,6 +100,13 @@ export function SidebarNavigation() {
     ...section,
     items: section.items.filter((item) => canAccessModule(item.moduleKey)),
   })).filter((section) => section.items.length > 0);
+  // D-045: staff without Settings access still reach My account (change password).
+  if (!canAccessModule('settings')) {
+    const mine: NavItem = { label: 'My account', href: '/settings?tab=account', activePath: '/settings', moduleKey: 'settings', icon: UserCircle };
+    const manage = sections.find((section) => section.label === 'Manage');
+    if (manage) manage.items.push(mine);
+    else sections.push({ label: 'Manage', items: [mine] });
+  }
 
   return (
     <aside
@@ -151,7 +161,7 @@ export function SidebarNavigation() {
             <div className="space-y-0.5">
               {section.items.map((item) => {
                 const Icon = item.icon;
-                const isActive = pathname.startsWith(item.href);
+                const isActive = pathname.startsWith(item.activePath ?? item.href);
 
                 return (
                   <Link
