@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { platformApi } from '@/lib/platform-api';
 import { refreshAfterWrite } from '@/lib/refresh-after-write';
-import type { EntitlementUpdate } from '@/lib/platform-api/types';
+import type { ClinicCodeChangeRequest, ClinicOnboardRequest, EntitlementUpdate } from '@/lib/platform-api/types';
 
 export const clinicKeys = {
   all: ['clinics'] as const,
@@ -36,6 +36,37 @@ export function useSetEntitlement(clinicId: string) {
   return useMutation({
     mutationFn: async ({ productKey, body }: { productKey: string; body: EntitlementUpdate }) =>
       (await platformApi().setClinicProduct(clinicId, productKey, body)).data,
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Onboarding and owner reset answer with a temporary password that may be shown
+ * once. `gcTime: 0` removes the finished mutation (and its data) from the cache
+ * at once, so the password is not kept in query state after the screen takes it.
+ */
+export function useOnboardClinic() {
+  const invalidate = useInvalidateAfterChange();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (body: ClinicOnboardRequest) => (await platformApi().onboardClinic(body)).data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useResetOwnerPassword(clinicId: string) {
+  const invalidate = useInvalidateAfterChange();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async () => (await platformApi().resetOwnerPassword(clinicId)).data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useChangeClinicCode(clinicId: string) {
+  const invalidate = useInvalidateAfterChange();
+  return useMutation({
+    mutationFn: async (body: ClinicCodeChangeRequest) => (await platformApi().changeClinicCode(clinicId, body)).data,
     onSuccess: invalidate,
   });
 }

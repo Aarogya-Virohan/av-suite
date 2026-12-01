@@ -70,6 +70,10 @@ export interface SeedClinic {
   organization_id: string;
   name: string;
   slug: string;
+  /** Patient ID prefix. Filled by the mock backend for seeded clinics. */
+  code?: string | null;
+  /** Mock only: login email of the clinic owner created at onboarding. */
+  owner_email?: string | null;
   type: ClinicType;
   status: AccountStatus;
   staff_count: number;
