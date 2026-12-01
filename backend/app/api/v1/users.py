@@ -138,6 +138,8 @@ async def create_user(
             phone=payload.phone,
             role=payload.role,
             is_active=payload.is_active,
+            # D-049: the admin chose this password, so the staff member must replace it.
+            must_change_password=True,
         )
         db.add(new_user)
         await db.flush()

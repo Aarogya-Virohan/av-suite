@@ -107,7 +107,14 @@ async def _staff(client, admin_headers, email, role, perms):
     assert granted.status_code == 200, granted.text
     login = await client.post(f"{API}/auth/login", json={"email": email, "password": "Password123!"})
     assert login.status_code == 200, login.text
-    return user_id, {"Authorization": f"Bearer {login.json()['data']['access_token']}"}
+    # D-049: admin-created staff must pick their own password before using the CRM.
+    changed = await client.post(
+        f"{API}/auth/change-password",
+        json={"current_password": "Password123!", "new_password": "Staff-Own-Pass-77"},
+        headers={"Authorization": f"Bearer {login.json()['data']['access_token']}"},
+    )
+    assert changed.status_code == 200, changed.text
+    return user_id, {"Authorization": f"Bearer {changed.json()['data']['access_token']}"}
 
 
 @pytest.mark.asyncio

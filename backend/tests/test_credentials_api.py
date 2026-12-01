@@ -427,7 +427,7 @@ async def test_admin_resets_staff_password(client, platform, db_session):
     staff = await _add_staff(client, owner)
     staff_login = await _login(client, staff["email"], staff["password"])
     old_token = staff_login.json()["data"]["access_token"]
-    assert staff_login.json()["data"]["must_change_password"] is False
+    assert staff_login.json()["data"]["must_change_password"] is True  # D-049
 
     res = await client.post(f"{API}/users/{staff['id']}/reset-password", headers=owner["headers"])
     assert res.status_code == 200, res.text
@@ -468,7 +468,7 @@ async def test_reset_is_same_clinic_only_and_admin_only(client, platform, db_ses
         assert res.status_code == 404, (target, res.text)
     after = await _fresh(db_session, User, staff_b["id"])
     assert after.password_hash == hash_before and after.token_version == version_before
-    assert after.must_change_password is False
+    assert after.must_change_password is True  # unchanged by the refused reset (D-049)
     assert (await _login(client, staff_b["email"], staff_b["password"])).status_code == 200
 
     # A therapist (not an admin) cannot reset anybody, even a colleague.
@@ -492,11 +492,18 @@ async def test_reset_refuses_self_multi_workspace_and_owner(client, platform, db
     await db_session.commit()
     res = await client.post(f"{API}/users/{shared['id']}/reset-password", headers=owner["headers"])
     assert res.status_code == 409 and res.json()["detail"]["code"] == "MULTI_WORKSPACE_USER"
-    assert (await _fresh(db_session, User, shared["id"])).must_change_password is False
+    assert (await _fresh(db_session, User, shared["id"])).must_change_password is True  # unchanged (D-049)
 
     # A second admin cannot take over the organization owner's account.
     co_admin = await _add_staff(client, owner, "admin")
-    co_token = (await _login(client, co_admin["email"], co_admin["password"])).json()["data"]["access_token"]
+    co_login = (await _login(client, co_admin["email"], co_admin["password"])).json()["data"]["access_token"]
+    co_changed = await client.post(
+        f"{API}/auth/change-password",
+        json={"current_password": co_admin["password"], "new_password": GOOD_PASSWORD},
+        headers=_bearer(co_login),
+    )
+    assert co_changed.status_code == 200, co_changed.text
+    co_token = co_changed.json()["data"]["access_token"]
     res = await client.post(f"{API}/users/{owner['owner_id']}/reset-password", headers=_bearer(co_token))
     assert res.status_code == 403 and res.json()["detail"]["code"] == "OWNER_RESET_PLATFORM_ONLY"
     # The owner can reset that admin.
@@ -747,3 +754,25 @@ async def test_create_access_token_carries_the_version():
     assert jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])["tv"] == 3
     default = create_access_token(subject="u", clinic_id="c", role="admin")
     assert jwt.decode(default, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])["tv"] == 0
+
+
+async def test_staff_created_by_admin_must_change_password(client, platform, db_session):
+    """D-049: POST /users sets the flag; the admin-entered password still works to sign in."""
+    owner = await _owner_session(client, platform)
+    staff = await _add_staff(client, owner)
+    row = await _fresh(db_session, User, staff["id"])
+    assert row.must_change_password is True
+    login = await _login(client, staff["email"], staff["password"])
+    assert login.status_code == 200, login.text
+    assert login.json()["data"]["must_change_password"] is True
+    token = login.json()["data"]["access_token"]
+    blocked = await client.get(f"{API}/patients", headers=_bearer(token))
+    assert blocked.status_code == 403
+    assert _error_code(blocked) == "PASSWORD_CHANGE_REQUIRED"
+    changed = await client.post(
+        f"{API}/auth/change-password",
+        json={"current_password": staff["password"], "new_password": GOOD_PASSWORD},
+        headers=_bearer(token),
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["data"]["must_change_password"] is False
