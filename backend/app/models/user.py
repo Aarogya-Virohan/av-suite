@@ -1,6 +1,6 @@
 import uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Enum, ForeignKey, Boolean
+from sqlalchemy import String, Enum, ForeignKey, Boolean, Integer, text
 from app.enums.user import UserRole
 from app.models.base import Base, TimestampMixin
 
@@ -30,6 +30,17 @@ class User(Base, TimestampMixin):
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # D-045: true after a temporary password was set (new clinic owner, reset by
+    # staff / AV support). The CRM answers 403 PASSWORD_CHANGE_REQUIRED on every
+    # route except change-password until the person picks their own password.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Bumped by a password change or reset. Access tokens carry it ("tv") and a
+    # token with an older value is refused, so every other session signs out.
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
 
     clinic = relationship("Clinic", back_populates="users", foreign_keys=[clinic_id])
     memberships = relationship(

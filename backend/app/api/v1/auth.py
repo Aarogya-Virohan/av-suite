@@ -26,6 +26,7 @@ from app.core.rbac import CAPABILITY_REGISTRY
 from app.schemas.auth import (
     RegisterRequest,
     LoginRequest,
+    ChangePasswordRequest,
     WorkspaceSwitchRequest,
     TokenResponse,
     AuthMeResponse,
@@ -35,7 +36,15 @@ from app.schemas.auth import (
 from app.schemas.envelope import ResponseEnvelope
 from app.services import auth_service
 from app.services.clinic_status import ensure_clinic_active
-from app.services.login_guard import client_ip, enforce_login_limit
+from app.services.login_guard import (
+    client_ip,
+    enforce_login_limit,
+    enforce_password_change_limit,
+    record_failed_password_change,
+)
+from app.services.credentials import add_audit, check_not_same_password, check_password_policy
+from app.core.security import get_password_hash_async, verify_password_async
+from app.models.user import User
 from app.models.membership import Membership
 import logging
 from app.core.config import settings
@@ -73,6 +82,7 @@ async def get_me(
         last_name=perm_ctx.user.last_name,
         role=str(active_role),
         is_active=perm_ctx.user.is_active,
+        must_change_password=bool(perm_ctx.user.must_change_password),
     )
 
     clinic_info = {
@@ -257,10 +267,11 @@ async def login(
       -H "Authorization: Bearer eyJhbGc..."
     """
 
-    logger.info(f"Login request received for email: {request.email}")
-
     # Shared limiter first: before any password work (429 with a clear message).
-    await enforce_login_limit(request.email, client_ip(http_request))
+    ip = client_ip(http_request)
+    # The resolved IP is logged (not stored) so a deploy can be checked in the logs.
+    logger.info(f"Login request received for email: {request.email}, client ip: {ip}")
+    await enforce_login_limit(request.email, ip)
 
     try:
         # Service layer ko call karte hain authentication logic ke liye
@@ -302,5 +313,82 @@ async def switch_workspace(
         subject=auth_context.user.id,
         clinic_id=str(membership.clinic_id),
         role=membership.role.value,
+        token_version=auth_context.user.token_version,
     )
     return ResponseEnvelope(data=TokenResponse(access_token=token))
+
+
+@router.post(
+    "/change-password",
+    response_model=ResponseEnvelope[TokenResponse],
+    tags=["Authentication"],
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    http_request: Request,
+    auth_context: AuthenticatedContextDep,
+    db: SessionDep,
+) -> ResponseEnvelope[TokenResponse]:
+    """D-045: the signed-in person replaces their own password.
+
+    Needs the current password (the temporary one at first sign-in). The new
+    password must be at least 10 characters, not the email and not the old
+    password (422 PASSWORD_POLICY). On success must_change_password is cleared,
+    token_version is raised (every other session of this account ends) and
+    fresh tokens for this session come back.
+    """
+    # Policy errors first and without counting: fixing a rejected password is not an attack.
+    check_password_policy(new_password=payload.new_password, email=auth_context.user.email)
+
+    ip = client_ip(http_request)
+    await enforce_password_change_limit(auth_context.user.id, ip)
+
+    # Lock the row so two calls at once cannot both pass the current-password
+    # check. NO KEY UPDATE (key_share=True): the failed-attempt audit below is
+    # written from a second session whose foreign key to users must not wait on us.
+    user = await db.scalar(
+        select(User)
+        .where(User.id == auth_context.user.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User is None")
+
+    if not await verify_password_async(payload.current_password, user.password_hash):
+        await record_failed_password_change(user.id, auth_context.clinic.id)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "CURRENT_PASSWORD_INCORRECT",
+                "message": "The current password is not correct.",
+            },
+        )
+
+    check_not_same_password(
+        new_password=payload.new_password, current_password=payload.current_password
+    )
+
+    forced = bool(user.must_change_password)
+    user.password_hash = await get_password_hash_async(payload.new_password)
+    user.must_change_password = False
+    user.token_version = int(user.token_version or 0) + 1
+    add_audit(
+        db,
+        clinic_id=auth_context.clinic.id,
+        user_id=user.id,
+        action="password_change",
+        entity_id=user.id,
+        details={"forced_first_change": forced},
+    )
+    await db.commit()
+
+    token = create_access_token(
+        subject=user.id,
+        clinic_id=str(auth_context.clinic.id),
+        role=auth_context.membership.role.value,
+        token_version=user.token_version,
+    )
+    return ResponseEnvelope(
+        data=TokenResponse(access_token=token, must_change_password=False)
+    )

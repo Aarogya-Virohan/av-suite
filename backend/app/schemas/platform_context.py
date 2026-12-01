@@ -15,6 +15,7 @@ class PlatformUserContext(BaseModel):
     email: EmailStr
     name: str
     role: UserRole
+    must_change_password: bool = False
 
 
 class WorkspaceContext(BaseModel):

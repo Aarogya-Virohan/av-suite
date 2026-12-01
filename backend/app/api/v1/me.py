@@ -94,6 +94,7 @@ async def get_platform_context(
         email=auth_context.user.email,
         name=f"{auth_context.user.first_name} {auth_context.user.last_name}".strip(),
         role=auth_context.membership_role,
+        must_change_password=bool(auth_context.user.must_change_password),
     )
     return ResponseEnvelope(
         data=PlatformContextResponse(

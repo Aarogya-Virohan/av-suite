@@ -34,9 +34,23 @@ class LoginRequest(BaseModel):
 class WorkspaceSwitchRequest(BaseModel):
     clinic_id: UUID
 
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("current_password", "new_password")
+    @classmethod
+    def fits_bcrypt(cls, value: str) -> str:
+        # A 73+ byte value could never be a stored password; refuse it before bcrypt does.
+        return check_password_byte_length(value)
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    # D-045: true while the account still has a temporary password; the CRM then
+    # shows the forced change screen and every other route answers 403.
+    must_change_password: bool = False
 
 
 from uuid import UUID
@@ -50,6 +64,7 @@ class UserInfoResponse(BaseModel):
     last_name: str
     role: str
     is_active: bool
+    must_change_password: bool = False
 
 class ClinicInfoResponse(BaseModel):
     id: UUID

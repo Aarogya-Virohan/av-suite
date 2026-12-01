@@ -97,6 +97,8 @@ class UserRead(UserBase):
     last_name: str | None = None
     # BE-1: tool checkbox state per tool key (effective, role template included).
     tools: dict[str, bool] | None = None
+    # D-045: true until the person has replaced the temporary password.
+    must_change_password: bool = False
     created_at: datetime
     updated_at: datetime
 

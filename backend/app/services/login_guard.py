@@ -4,7 +4,7 @@ Two shared counters, kept in the database so they stay correct with several
 uvicorn workers or replicas (same table and pattern as the platform login):
 
 - per account (lower-cased email): 8 attempts per 5 minutes
-- per client IP: 80 attempts per 5 minutes
+- per client IP: 80 attempts per 5 minutes (real client IP, see app/core/client_ip.py)
 
 Every attempt counts, successful or not, because each one costs a bcrypt
 check. Failed password checks also leave an audit row in the clinic's audit
@@ -20,6 +20,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, status
 
+from app.core.client_ip import trusted_client_ip
 from app.core.database import AsyncSessionLocal
 from app.services.audit import log_event_safely
 from app.services.platform_rate_limit import consume_limits
@@ -29,12 +30,17 @@ logger = logging.getLogger(__name__)
 LOGIN_WINDOW = timedelta(minutes=5)
 LOGIN_ACCOUNT_LIMIT = 8
 LOGIN_IP_LIMIT = 80
+# Change-password asks for the current password, so a stolen token could be used
+# to guess it. Every call counts (like sign-in): 6 per account and 60 per IP in 10 minutes.
+PASSWORD_CHANGE_WINDOW = timedelta(minutes=10)
+PASSWORD_CHANGE_ACCOUNT_LIMIT = 6
+PASSWORD_CHANGE_IP_LIMIT = 60
 
 
 def client_ip(request: Request) -> str:
-    """Caller IP. uvicorn --proxy-headers sets request.client from the edge's
-    X-Forwarded-For; headers are never read here (same as the platform login)."""
-    return request.client.host if request.client and request.client.host else "unknown"
+    """Caller IP for the limiter: see app/core/client_ip.py (a client-sent
+    X-Forwarded-For is never believed, unlike uvicorn's --proxy-headers)."""
+    return trusted_client_ip(request)
 
 
 def _too_many(retry_after: float) -> HTTPException:
@@ -61,6 +67,31 @@ async def enforce_login_limit(email: str, ip: str) -> None:
     )
     if not result.allowed:
         raise _too_many(result.retry_after)
+
+
+async def enforce_password_change_limit(user_id: UUID, ip: str) -> None:
+    """Count this change-password attempt; raise 429 when over the limit."""
+    result = await consume_limits(
+        [
+            ("crm-chpw-account", str(user_id), PASSWORD_CHANGE_ACCOUNT_LIMIT, PASSWORD_CHANGE_WINDOW),
+            ("crm-chpw-ip", ip, PASSWORD_CHANGE_IP_LIMIT, PASSWORD_CHANGE_WINDOW),
+        ]
+    )
+    if not result.allowed:
+        raise _too_many(result.retry_after)
+
+
+async def record_failed_password_change(user_id: UUID, clinic_id: UUID) -> None:
+    """Audit a wrong current password on change-password, in its own session
+    (the request session is rolled back when the answer is an error)."""
+    try:
+        async with AsyncSessionLocal() as session:
+            await log_event_safely(
+                session, clinic_id, user_id, "password_change_failed", "user", user_id,
+                {"reason": "bad_current_password"},
+            )
+    except Exception as exc:  # never let auditing change the answer
+        logger.warning("Could not audit failed password change: %s", exc)
 
 
 async def record_failed_login(user_id: UUID, email: str, clinic_ids: list[UUID]) -> None:

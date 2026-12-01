@@ -74,3 +74,14 @@ class ConflictError(BaseAppException):
 
     def __init__(self, message: str):
         super().__init__(message=message, code="CONFLICT", status_code=409)
+
+
+class PasswordChangeRequiredError(BaseAppException):
+    """The signed-in user still has a temporary password (D-045)."""
+
+    def __init__(self):
+        super().__init__(
+            message="You must choose a new password before you can continue.",
+            code="PASSWORD_CHANGE_REQUIRED",
+            status_code=403,
+        )

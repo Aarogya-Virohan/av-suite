@@ -17,6 +17,7 @@ Security Considerations:
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func
 from sqlalchemy.future import select
 from fastapi import HTTPException, status
 from app.models.clinic import Clinic
@@ -227,7 +228,15 @@ async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
 
         # Email se user fetch karte hain
         # Database query execute karte hain email match par
-        result = await db.execute(select(User).where(User.email == request.email))
+        # D-045: the login ID is the person's email, lower-cased when an owner is
+        # created, so a phone that capitalises the first letter must still match.
+        # An exact-case match wins if two old accounts differ only by case.
+        typed_email = str(request.email).strip()
+        result = await db.execute(
+            select(User)
+            .where(func.lower(User.email) == typed_email.lower())
+            .order_by((User.email == typed_email).desc(), User.created_at, User.id)
+        )
         user = result.scalars().first()
 
         # Password verification aur user existence check
@@ -298,13 +307,17 @@ async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
             subject=user.id,
             clinic_id=str(active_membership.clinic_id),
             role=active_membership.role.value,
+            token_version=user.token_version,
         )
 
         clinic = await db.get(Clinic, active_membership.clinic_id)
         if clinic is not None:
             await record_usage(db, clinic, user.id, "platform", "login")
         logger.info(f"Successful login for user: {user.id}")
-        return TokenResponse(access_token=access_token)
+        return TokenResponse(
+            access_token=access_token,
+            must_change_password=bool(user.must_change_password),
+        )
 
     except HTTPException:
         # Already processed exceptions ko re-raise karte hain
