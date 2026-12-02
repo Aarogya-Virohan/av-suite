@@ -230,7 +230,14 @@ async def test_tools_need_permissions_edit(client: AsyncClient, db_session: Asyn
                            json=[{"capability_key": "users.create", "scope": "all"}], headers=headers)
     assert put.status_code == 200, put.text
     token = (await login(client, fd_email)).json()["data"]["access_token"]
-    fd_headers = {"Authorization": f"Bearer {token}"}
+    # D-049: admin-created staff must set their own password first.
+    changed = await client.post(
+        f"{API}/auth/change-password",
+        json={"current_password": "Password123!", "new_password": "Staff-Own-Pass-77"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert changed.status_code == 200, changed.text
+    fd_headers = {"Authorization": f"Bearer {changed.json()['data']['access_token']}"}
     assert (await staff(client, fd_headers, tools=["posture-tool"])).status_code == 403
     assert (await staff(client, fd_headers)).status_code == 201
     assert (await client.put(f"{API}/users/{fd_id}/tools", json={"tools": []}, headers=fd_headers)).status_code == 403

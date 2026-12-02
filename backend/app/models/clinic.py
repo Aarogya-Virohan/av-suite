@@ -2,7 +2,7 @@ import uuid
 import re
 import unicodedata
 from sqlalchemy.orm import Mapped, mapped_column, relationship, object_session
-from sqlalchemy import String, Enum, Boolean, Text, event, CheckConstraint, ForeignKey, Index, UniqueConstraint, select
+from sqlalchemy import String, Enum, Boolean, Text, event, CheckConstraint, ForeignKey, Index, UniqueConstraint, select, text
 from app.enums.clinic import ClinicPlanTier, ClinicType
 from app.enums.organization import ClinicStatus
 from app.models.base import Base, TimestampMixin
@@ -18,6 +18,8 @@ class Clinic(Base, TimestampMixin):
             "logo_bg_mode IN ('as_is', 'white', 'transparent')", name="ck_clinics_logo_bg_mode"
         ),
         UniqueConstraint("code", name="uq_clinics_code"),
+        # D-047: globally unique whatever the letter case (ADP and adp are one code).
+        Index("uq_clinics_code_lower", text("lower(code)"), unique=True),
         Index("ix_clinics_organization_id", "organization_id"),
     )
 

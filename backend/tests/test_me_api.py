@@ -95,6 +95,7 @@ async def test_me_returns_user_workspace_products_and_authorized_capabilities(
         "email": user.email,
         "name": "Platform User",
         "role": "admin",
+        "must_change_password": False,
     }
     assert data["user"].get("password_hash") is None
     assert data["workspaces"] == [

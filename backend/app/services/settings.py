@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy.exc import IntegrityError
 
 from app.models.clinic import Clinic
 from app.repositories.clinic import ClinicRepository
@@ -10,11 +9,17 @@ from app.schemas.settings import ClinicSettingsUpdate
 from app.services.audit import AuditLogService
 
 
-CODE_TAKEN_MESSAGE = "This clinic code is already used by another clinic. Choose a different one."
+CODE_READ_ONLY_MESSAGE = (
+    "The clinic code can only be changed by AV support, and only before the clinic's first document."
+)
 
 
 class SettingsValidationError(Exception):
     """Raised when validation fails for clinic settings updates."""
+
+
+class SettingsCodeReadOnlyError(SettingsValidationError):
+    """A clinic user tried to change the clinic code (D-047: read-only for clinics)."""
 
 
 class SettingsNotFoundError(Exception):
@@ -59,23 +64,16 @@ class ClinicSettingsService:
         if not update_data:
             return clinic
 
-        new_code = update_data.get("code")
-        if new_code is not None and new_code != clinic.code:
-            if await self.clinic_repository.code_in_use(new_code, exclude_id=clinic.id):
-                raise SettingsValidationError(CODE_TAKEN_MESSAGE)
-        elif new_code is not None:
-            update_data.pop("code")
+        # D-047: the code is set by AV support (Control Center). A form that sends
+        # back the code it already has is harmless and ignored; a different code is refused.
+        if "code" in update_data:
+            new_code = update_data.pop("code")
+            if new_code is not None and new_code.casefold() != (clinic.code or "").casefold():
+                raise SettingsCodeReadOnlyError(CODE_READ_ONLY_MESSAGE)
             if not update_data:
                 return clinic
 
-        try:
-            updated_clinic = await self.clinic_repository.update(clinic, update_data)
-        except IntegrityError as exc:
-            # Two clinics saving the same new code at the same moment.
-            if "uq_clinics_code" in str(exc.orig):
-                await self.clinic_repository.session.rollback()
-                raise SettingsValidationError(CODE_TAKEN_MESSAGE) from exc
-            raise
+        updated_clinic = await self.clinic_repository.update(clinic, update_data)
 
         # Record audit log event safely
         await self.audit_service.log_event(

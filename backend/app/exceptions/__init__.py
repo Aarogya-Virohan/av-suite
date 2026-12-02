@@ -6,6 +6,7 @@ from app.exceptions.base import (
     ProductNotEntitledError,
     ConflictError,
     WorkspaceSuspendedError,
+    PasswordChangeRequiredError,
 )
 from app.exceptions.handlers import app_exception_handler
 
@@ -17,5 +18,6 @@ __all__ = [
     "ProductNotEntitledError",
     "ConflictError",
     "WorkspaceSuspendedError",
+    "PasswordChangeRequiredError",
     "app_exception_handler",
 ]

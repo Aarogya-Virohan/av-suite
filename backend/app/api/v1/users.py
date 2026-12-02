@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
@@ -11,6 +11,7 @@ from app.core.dependencies import (
     AuthenticatedContextDep,
     PermissionContextDep,
     get_current_user,
+    require_admin,
     require_capability,
 )
 from app.enums.permission import CapabilityScope
@@ -29,7 +30,10 @@ from app.core.security import get_password_hash_async
 from app.schemas.envelope import ResponseEnvelope
 from app.repositories.user_permission import UserPermissionRepository
 from app.schemas.user_permission import UserPermissionRead, UserPermissionCreate
+from app.enums.organization import OrganizationRole
 from app.enums.user import UserRole
+from app.models.organization import OrganizationMembership
+from app.services.credentials import NO_STORE, add_audit, apply_temp_password
 from app.repositories.audit import AuditLogRepository
 from app.services.audit import AuditLogService
 from app.screening.access import check_clinical_grant
@@ -78,6 +82,7 @@ async def list_users(
             "role": role,
             "is_active": user.is_active,
             "tools": tools_state(role, overrides.get(user.id, {})),
+            "must_change_password": bool(user.must_change_password),
             "created_at": user.created_at,
             "updated_at": user.updated_at,
         }
@@ -133,6 +138,8 @@ async def create_user(
             phone=payload.phone,
             role=payload.role,
             is_active=payload.is_active,
+            # D-049: the admin chose this password, so the staff member must replace it.
+            must_change_password=True,
         )
         db.add(new_user)
         await db.flush()
@@ -472,3 +479,104 @@ async def delete_user(
     
     await db.commit()
     return ResponseEnvelope(data=None)
+
+
+@router.post(
+    "/{user_id}/reset-password",
+    response_model=ResponseEnvelope[dict],
+    tags=["Users"],
+)
+async def reset_user_password(
+    user_id: UUID,
+    response: Response,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin),
+    scope: CapabilityScope = Depends(require_capability("users.edit")),
+):
+    """D-045: a clinic admin gives a colleague of the SAME clinic a new temporary
+    password. It is shown once in this response, only its hash is stored, the
+    person must replace it at the next sign-in and every session they have ends.
+
+    Refused: yourself (use change password), someone who is not a staff member
+    of this clinic (404, no detail), an account that also works in another
+    workspace (409, a clinic must not be able to change a login used elsewhere)
+    and the organization owner (403, that is a Control Center action).
+    """
+    clinic = auth_context.clinic
+    actor = auth_context.user
+    if user_id == actor.id:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "USE_CHANGE_PASSWORD",
+                "message": "To change your own password use My account > Change password.",
+            },
+        )
+
+    target_role = await db.scalar(
+        select(Membership.role).where(
+            Membership.user_id == user_id, Membership.clinic_id == clinic.id
+        )
+    )
+    if target_role is None or target_role == UserRole.PATIENT:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    other_workspaces = await db.scalar(
+        select(func.count(Membership.id)).where(
+            Membership.user_id == user_id, Membership.clinic_id != clinic.id
+        )
+    )
+    if other_workspaces:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "MULTI_WORKSPACE_USER",
+                "message": "This account also works in another workspace. Ask AV support to reset it.",
+            },
+        )
+
+    async def _is_org_owner(candidate: UUID) -> bool:
+        return bool(
+            await db.scalar(
+                select(OrganizationMembership.id).where(
+                    OrganizationMembership.user_id == candidate,
+                    OrganizationMembership.organization_id == clinic.organization_id,
+                    OrganizationMembership.role == OrganizationRole.ORG_OWNER,
+                )
+            )
+        )
+
+    if await _is_org_owner(user_id) and not await _is_org_owner(actor.id):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "OWNER_RESET_PLATFORM_ONLY",
+                "message": "The owner's password can only be reset by AV support.",
+            },
+        )
+
+    target = await db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    temp_password = await apply_temp_password(target)
+    add_audit(
+        db,
+        clinic_id=clinic.id,
+        user_id=actor.id,
+        action="password_reset",
+        entity_id=target.id,
+        details={"target_email": target.email, "target_role": target_role.value},
+    )
+    await db.commit()
+
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(
+        data={"user_id": str(target.id), "email": target.email, "temp_password": temp_password}
+    )

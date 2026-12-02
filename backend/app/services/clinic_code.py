@@ -39,6 +39,19 @@ def normalize_clinic_code(value: str) -> str:
     return code
 
 
+NEW_CODE_PATTERN = re.compile(r"^[A-Z0-9]{2,6}$")
+
+
+def normalize_new_clinic_code(value: str) -> str:
+    """Code typed by AV support when a clinic is created or its code changed
+    (D-047): 2 to 6 letters or digits, stored upper-case. (normalize_clinic_code
+    above still accepts 1 character because older clinics may have one.)"""
+    code = (value or "").strip().upper()
+    if not NEW_CODE_PATTERN.fullmatch(code):
+        raise ValueError("Clinic code must be 2 to 6 letters or digits (A-Z, 0-9).")
+    return code
+
+
 def next_free_code(base: str, taken: set[str]) -> str:
     """base, else base2, base3, ... that is not in taken (kept within 6 characters)."""
     if base not in taken:

@@ -112,6 +112,19 @@ class Settings(BaseSettings):
     # X-Forwarded-For because the Dockerfile runs it with --proxy-headers.
     SCREENER_CLIENT_IP_HEADER: str | None = None
 
+    # CRM sign-in limiter: where the real client IP comes from (app/core/client_ip.py).
+    # 1) CLIENT_IP_HEADER (falls back to SCREENER_CLIENT_IP_HEADER): a header the
+    #    edge always overwrites, e.g. X-Real-IP on Railway.
+    # 2) X-Forwarded-For, read from the right: with TRUSTED_PROXY_HOPS = 1 the
+    #    last entry is the address the Railway proxy itself saw, so entries a
+    #    client prepends cannot change it. Used only when TRUST_FORWARDED_FOR is
+    #    true, or when it is unset and the process runs on Railway
+    #    (RAILWAY_ENVIRONMENT_NAME / RAILWAY_ENVIRONMENT is set).
+    # 3) Otherwise the socket peer (request.client.host).
+    CLIENT_IP_HEADER: str | None = None
+    TRUST_FORWARDED_FOR: bool | None = None
+    TRUSTED_PROXY_HOPS: int = 1
+
     # Database Configuration
     # DATABASE_URL: PostgreSQL async connection string
     # Format: postgresql+asyncpg://user.project:password@host:port/database

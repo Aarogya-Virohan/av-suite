@@ -173,7 +173,7 @@ async def test_numbers_backfilled_in_order_and_round_trip(test_database_url_safe
             await conn.close()
 
         _alembic(database_url, "upgrade", "head")
-        assert REVISION in _alembic(database_url, "current")
+        assert "(head)" in _alembic(database_url, "current")
         conn = await asyncpg.connect(dsn)
         try:
             assert await conn.fetchval("SELECT number FROM prescriptions WHERE id = $1", rx[30]) == "SPC-RX-000003"

@@ -41,7 +41,12 @@ from app.core.rbac import resolve_capability_scope
 from app.core.security import decode_token
 from app.enums.permission import CapabilityScope
 from app.enums.organization import ClinicStatus, OrganizationStatus
-from app.exceptions import ProductNotEntitledError, WorkspaceSuspendedError
+from app.core.config import settings as _settings
+from app.exceptions import (
+    PasswordChangeRequiredError,
+    ProductNotEntitledError,
+    WorkspaceSuspendedError,
+)
 from app.models.clinic import Clinic
 from app.enums.user import UserRole
 from app.models.membership import Membership
@@ -118,8 +123,28 @@ def _require_user_roles(
     return current_user
 
 
+# D-045: while users.must_change_password is true these are the only CRM routes
+# the account may call. (logout / refresh do not exist yet; listed so they stay
+# open when they are added.) /me is the platform context route, /auth/me the CRM one.
+_API = _settings.API_V1_PREFIX
+PASSWORD_CHANGE_ALLOWED_PATHS = frozenset(
+    f"{_API}{suffix}"
+    for suffix in (
+        "/auth/me",
+        "/me",
+        "/auth/change-password",
+        "/auth/logout",
+        "/auth/refresh",
+    )
+)
+
+
+def _password_change_allowed(path: str) -> bool:
+    return path.rstrip("/") in PASSWORD_CHANGE_ALLOWED_PATHS
+
+
 async def get_authenticated_context(
-    token: TokenDep, session: SessionDep
+    token: TokenDep, session: SessionDep, request: Request = None  # type: ignore[assignment]
 ) -> AuthenticatedContext:
     """Resolve the authenticated user and active workspace membership from an access token."""
 
@@ -151,6 +176,21 @@ async def get_authenticated_context(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # D-045: a password change or reset raised users.token_version; a token
+    # issued before that (or a token without the claim once the version is
+    # above 0) is no longer valid. Tokens from before this release have no
+    # claim and count as version 0, which every existing user still has.
+    try:
+        token_version = int(claims.get("tv", 0) or 0)
+    except (TypeError, ValueError):
+        token_version = -1
+    if token_version != int(user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session ended. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     clinic = await session.get(Clinic, clinic_id)
     if clinic is None:
         raise HTTPException(
@@ -178,6 +218,11 @@ async def get_authenticated_context(
     organization = await session.get(Organization, clinic.organization_id)
     if organization is None or organization.status != OrganizationStatus.ACTIVE:
         raise WorkspaceSuspendedError("organization")
+
+    # FastAPI always passes the request; a direct call without one gets no exemption.
+    path = request.url.path if request is not None else ""
+    if user.must_change_password and not _password_change_allowed(path):
+        raise PasswordChangeRequiredError()
 
     return AuthenticatedContext(user=user, clinic=clinic, membership=membership)
 

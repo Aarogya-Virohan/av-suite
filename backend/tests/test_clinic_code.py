@@ -118,49 +118,37 @@ async def test_settings_and_me_return_the_code(client, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_admin_edits_code_validation_and_uniqueness(client, auth_headers, therapist_auth_headers, db_session):
-    original = (await client.get(f"{API}/settings/clinic", headers=auth_headers)).json()["code"]
-    other = Clinic(name="Other Clinic For Code Test", code="TAKEN1")
-    db_session.add(other)
-    await db_session.commit()
+async def test_clinic_code_is_read_only_for_clinic_users(client, auth_headers, therapist_auth_headers, db_session):
+    """D-047 (1 Dec 2026): only AV support sets the code (Control Center). A form
+    that sends the current code back still saves; any other value is refused."""
     url = f"{API}/settings/clinic"
-    try:
-        # lower case and spaces are tidied
-        ok = await client.patch(url, json={"code": " abc12 "}, headers=auth_headers)
-        assert ok.status_code == 200, ok.text
-        assert ok.json()["code"] == "ABC12"
-        assert (await client.get(f"{API}/auth/me", headers=auth_headers)).json()["data"]["clinic"]["code"] == "ABC12"
+    original = (await client.get(url, headers=auth_headers)).json()["code"]
 
-        # the same code again is not a conflict with itself
-        again = await client.patch(url, json={"code": "ABC12"}, headers=auth_headers)
-        assert again.status_code == 200
+    # the unchanged code (any letter case, spaces) is ignored, the rest saves
+    echo = await client.patch(url, json={"code": f" {original.lower()} ", "city": "Noida"}, headers=auth_headers)
+    assert echo.status_code == 200, echo.text
+    assert echo.json()["code"] == original and echo.json()["city"] == "Noida"
 
-        for bad in ("", "   ", "ABCDEFG", "AB-1", "AB 1", None, 5):
-            res = await client.patch(url, json={"code": bad}, headers=auth_headers)
-            assert res.status_code == 422, (bad, res.text)
+    # a different valid code is refused with 422 and nothing in the request is saved
+    refused = await client.patch(url, json={"code": "ABC12", "city": "Delhi"}, headers=auth_headers)
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "CLINIC_CODE_READ_ONLY"
+    after = (await client.get(url, headers=auth_headers)).json()
+    assert after["code"] == original and after["city"] == "Noida"
 
-        taken = await client.patch(url, json={"code": "taken1"}, headers=auth_headers)
-        assert taken.status_code == 400
-        assert "already used" in taken.text
-        # nothing changed by the failed attempts
-        assert (await client.get(url, headers=auth_headers)).json()["code"] == "ABC12"
+    # malformed codes are still rejected by validation
+    for bad in ("", "   ", "ABCDEFG", "AB-1", "AB 1", None, 5):
+        res = await client.patch(url, json={"code": bad}, headers=auth_headers)
+        assert res.status_code == 422, (bad, res.text)
 
-        # other fields alone leave the code untouched
-        other_field = await client.patch(url, json={"city": "Noida"}, headers=auth_headers)
-        assert other_field.json()["code"] == "ABC12"
+    # other fields alone leave the code untouched
+    other_field = await client.patch(url, json={"city": "Noida"}, headers=auth_headers)
+    assert other_field.json()["code"] == original
 
-        # a therapist cannot edit
-        denied = await client.patch(url, json={"code": "NOPE"}, headers=therapist_auth_headers)
-        assert denied.status_code == 403
-
-        audit = await db_session.scalars(
-            select(AuditLog).where(AuditLog.entity_type == "clinic", AuditLog.action == "update")
-        )
-        assert any((a.details or {}).get("code") == "ABC12" for a in audit)
-    finally:
-        await client.patch(url, json={"code": original}, headers=auth_headers)
-        await db_session.delete(other)
-        await db_session.commit()
+    # a therapist cannot edit settings at all
+    denied = await client.patch(url, json={"code": "NOPE"}, headers=therapist_auth_headers)
+    assert denied.status_code == 403
+    assert (await client.get(f"{API}/auth/me", headers=auth_headers)).json()["data"]["clinic"]["code"] == original
 
 
 @pytest.mark.asyncio
