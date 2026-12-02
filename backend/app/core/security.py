@@ -173,7 +173,8 @@ def create_access_token(
     subject: Union[str, Any],
     clinic_id: str,
     role: str,
-    expires_delta: timedelta = None
+    expires_delta: timedelta = None,
+    token_version: int = 0,
 ) -> str:
     """
     Function ka purpose: JWT access token generate karna
@@ -235,6 +236,9 @@ def create_access_token(
             "role": role,                           # Authorization role
             "exp": expire,                          # Expiration time
             "iat": datetime.now(timezone.utc),      # Issued at (freshness)
+            # D-045: users.token_version at issue time. A password change or
+            # reset raises the stored value and this token stops working.
+            "tv": int(token_version or 0),
         }
         
         # JWT token encode karte hain SECRET_KEY aur algorithm se

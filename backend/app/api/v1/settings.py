@@ -43,6 +43,7 @@ from app.services.report_letterhead import (
 from app.services.audit import AuditLogService, changed_fields, log_event_safely
 from app.services.settings import (
     ClinicSettingsService,
+    SettingsCodeReadOnlyError,
     SettingsNotFoundError,
     SettingsValidationError,
 )
@@ -268,6 +269,11 @@ async def update_clinic_settings(
     except SettingsNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except SettingsCodeReadOnlyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "CLINIC_CODE_READ_ONLY", "message": str(exc)},
         ) from exc
     except SettingsValidationError as exc:
         raise HTTPException(

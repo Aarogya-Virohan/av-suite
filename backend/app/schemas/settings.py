@@ -86,7 +86,7 @@ class ClinicSettingsUpdate(BaseModel):
     client_type: Literal["clinic", "hospital", "home_care"] = "clinic"
     code: str | None = Field(
         default=None,
-        description="Prefix of the Patient ID: 1 to 6 capital letters or digits. Must be unused by other clinics.",
+        description="Read-only for clinics (D-047): a value equal to the current code is ignored, any other value is refused with 422 CLINIC_CODE_READ_ONLY. AV support changes it in the Control Center.",
     )
     branding_color: str | None = Field(default=None, max_length=32, description="Updated branding color hex string.")
     is_documents_enabled: bool | None = Field(default=None, description="Toggle document storage bucket on/off.")
