@@ -24,11 +24,15 @@ import {
   fetchPatient,
   fetchSavedReport,
   generateReport,
+  userMessage,
   type PickerPatient,
 } from "@/lib/api"
 
 import type { DetectionResult, LandmarkReviewSubmission, PostureReport } from "@/types/posture"
-import { asset, toolUrl } from "@/lib/hub"
+import { asset } from "@/lib/hub"
+import { toast } from "sonner"
+import { BackToCrm } from "@/components/BackToCrm"
+import { TOOL_NAMES } from "@/lib/tool-names"
 
 // "review" is the founders' landmark check (Q6, 10 October 2026): no report
 // exists until the clinician has confirmed the points.
@@ -48,7 +52,6 @@ const STEP_ORDER: { key: Step; label: string }[] = [
 function Header({ step }: { step: Step }) {
   const current = STEP_ORDER.findIndex((s) => s.key === step)
   const { me, signOut } = useSession()
-  const crmUrl = toolUrl("crm")
   const leave = () => {
     if (step !== "upload" && !window.confirm("Sign out? This assessment will be lost.")) return
     signOut()
@@ -56,21 +59,17 @@ function Header({ step }: { step: Step }) {
   return (
     <header className="bg-[linear-gradient(115deg,#0B1238_0%,#121F4A_60%,#1B4A54_100%)] text-white">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5">
+        <BackToCrm tone="onDark" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={asset("/brand/av_logo_wordmark_white.png")} alt="Aarogya Virohan" className="h-6 w-auto" />
         <span className="rounded-full bg-[#C1FF72] px-2.5 py-0.5 text-[11.5px] font-bold text-[#0B1238]">
-          Posture Tool
+          {TOOL_NAMES.posture}
         </span>
         <div className="ml-auto flex min-w-0 items-center gap-3 text-[12px] sm:order-last sm:ml-4">
-          {crmUrl && (
-            <a href={crmUrl} className="font-semibold text-[#C1FF72] underline-offset-2 hover:underline" data-testid="back-to-crm">
-              Back to CRM
-            </a>
-          )}
           <span className="max-w-[160px] truncate text-[#C3C9E6]" title={me.user.email}>
             {me.clinic?.name ?? me.user.email}
           </span>
-          <button type="button" onClick={leave} className="font-semibold text-white underline-offset-2 hover:underline">
+          <button type="button" onClick={leave} aria-label="Sign out" className="font-semibold text-white underline-offset-2 hover:underline">
             Sign out
           </button>
         </div>
@@ -317,7 +316,7 @@ const patientFieldError =
   showErrors && patient === null
     ? "Choose a patient"
     : patientAgeMissing
-      ? "This patient has no age in the CRM. Add the date of birth or age in the CRM, then open Posture again."
+      ? "This patient has no age in the CRM. Add the date of birth or age in the CRM, then open Posture Analysis again."
       : null
 const heightError =
   patientHeightCm.trim() !== "" && !isHeightValid
@@ -350,9 +349,7 @@ if (
 !sideFile ||
 !backFile
 ) {
-alert(
-"Please upload front, side and back images."
-)
+toast.error("Please upload front, side and back images.")
 return
 }
 
@@ -377,7 +374,7 @@ try {
   setDetectError({
     message: noPerson
       ? `No person was found in the ${noPerson[1].toLowerCase()} photo. Retake it with the whole body in frame.`
-      : `The photos could not be analysed: ${message}`,
+      : userMessage(error, "The photos could not be analysed. Check that each photo shows the whole body, then try again."),
     photos: [frontImage, sideImage, backImage],
   })
 
@@ -449,7 +446,7 @@ const openSaved = async (reportId: string) => {
     setSavedView(true)
     setStep("report")
   } catch (error) {
-    alert("Could not open the report: " + (error instanceof Error ? error.message : String(error)))
+    toast.error(userMessage(error, "Could not open the report. Please try again."))
   } finally {
     setOpeningId(null)
   }
@@ -485,10 +482,7 @@ try {
 
   console.error(error)
 
-  alert(
-    "Report failed: " +
-      (error instanceof Error ? error.message : String(error)),
-  )
+  toast.error(userMessage(error, "The report could not be created. Please try again."))
 
 } finally {
 
@@ -685,8 +679,9 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
                     } else {
                       await downloadPostureReportPdf(report)
                     }
-                  } catch {
-                    alert("Could not generate the report PDF. Please try again.")
+                  } catch (error) {
+                    console.error(error)
+                    toast.error("Could not generate the report PDF. Please try again.")
                   } finally {
                     setPdfBusy(false)
                   }

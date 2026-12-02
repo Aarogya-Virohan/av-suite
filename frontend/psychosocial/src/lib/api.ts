@@ -1,5 +1,6 @@
 import { clearStoredToken, getStoredToken } from './auth';
 import { BASE_PATH, redirectToHubLogin } from './hub';
+import { handlePasswordChangeRequired, permissionSafeMessage } from './api-errors';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
 import { filenameFromDisposition } from './download-name';
 
@@ -81,6 +82,10 @@ async function request<T>(
 
   if (!res.ok) {
     const err = readError(res.status, body);
+    // A raw capability key never reaches the screen.
+    err.message = permissionSafeMessage(res.status, err.message) ?? err.message;
+    // Temporary password: the CRM holds the change-password screen.
+    if (init.auth !== false) handlePasswordChangeRequired(res.status, err.code);
     // U4: clinic or organization paused (staff calls only; the patient
     // screener is public): clear the session, full-page screen.
     if (res.status === 403 && err.code === SUSPENDED_CODE && init.auth !== false) {

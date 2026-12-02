@@ -3,13 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ExternalLink, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { BackToCrm } from "@/components/BackToCrm";
+import { TOOL_NAMES } from "@/lib/tool-names";
+import { hasUnsavedPrescription, SIGN_OUT_UNSAVED_PROMPT } from "@/lib/unsaved";
 import { clearSession, fetchMe, type Me } from "@/lib/api";
-import { asset, HUB_MODE, redirectToHubLogin, toolUrl } from "@/lib/hub";
-
-const crmUrl = toolUrl("crm");
-// Standalone builds keep today's link until the hub cutover.
-const postureUrl = toolUrl("posture") ?? "https://av-suite.vercel.app";
+import { asset, redirectToHubLogin } from "@/lib/hub";
 
 function initials(me: Me | null): string {
   const f = me?.user.first_name?.trim()?.[0] ?? "";
@@ -34,6 +33,7 @@ export function Header() {
   }, []);
 
   const handleLogout = () => {
+    if (hasUnsavedPrescription() && !window.confirm(SIGN_OUT_UNSAVED_PROMPT)) return;
     clearSession();
     if (!redirectToHubLogin({ keepNext: false })) router.push("/login");
   };
@@ -44,8 +44,10 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
+      <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+      <BackToCrm />
       <Link href="/" className="flex min-w-0 items-center gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white p-1 shadow-[0_0_0_1.5px_rgba(78,136,143,0.35)]">
+        <span className="hidden h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white p-1 sm:grid shadow-[0_0_0_1.5px_rgba(78,136,143,0.35)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={asset("/brand/av-logo-mark.png")} alt="" className="h-full w-full object-contain" />
         </span>
@@ -53,31 +55,12 @@ export function Header() {
           <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-logo-teal-ink">
             AV Suite
           </span>
-          <span className="block truncate font-display text-[15px] font-bold text-ink">Exercise Library</span>
+          <span className="block truncate font-display text-[15px] font-bold text-ink">{TOOL_NAMES.exercises}</span>
         </span>
       </Link>
+      </div>
 
       <div className="flex items-center gap-2 sm:gap-4">
-        {crmUrl && (
-          <a
-            href={crmUrl}
-            data-testid="back-to-crm"
-            className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-muted hover:text-ink"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Back to CRM</span>
-            <span className="sm:hidden">CRM</span>
-          </a>
-        )}
-        <a
-          href={postureUrl}
-          {...(HUB_MODE ? {} : { target: "_blank", rel: "noopener noreferrer" })}
-          className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-muted hover:text-ink md:flex"
-        >
-          Posture Tool
-          {!HUB_MODE && <ExternalLink className="h-3.5 w-3.5" />}
-        </a>
-
         {me && (
           <div className="flex items-center gap-2.5 border-l border-line pl-3 sm:pl-4">
             <span
@@ -98,10 +81,12 @@ export function Header() {
         <button
           type="button"
           onClick={handleLogout}
+          aria-label="Sign out"
+          title="Sign out"
           className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-2 transition-colors hover:border-danger/30 hover:bg-danger-wash hover:text-danger"
         >
           <LogOut className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Log out</span>
+          <span className="hidden sm:inline">Sign out</span>
         </button>
       </div>
     </header>

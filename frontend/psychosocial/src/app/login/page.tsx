@@ -10,6 +10,8 @@ import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/brand';
 import { asset, BASE_PATH, HUB_MODE, hubLoginUrl } from '@/lib/hub';
 import { SUSPENDED_CODE, reportSuspended } from '@/lib/suspended';
+import { roleLabel } from '@/lib/roles';
+import { TOOL_NAMES } from '@/lib/tool-names';
 
 interface Workspace {
   clinic_id: string;
@@ -17,7 +19,6 @@ interface Workspace {
   role: string;
 }
 
-const ROLE_LABEL: Record<string, string> = { admin: 'Admin', therapist: 'Therapist', front_desk: 'Front Desk' };
 
 const fieldClass =
   'h-11 w-full rounded-[10px] border border-line bg-card pl-10 text-sm text-ink placeholder:text-slate-400 transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15';
@@ -102,7 +103,7 @@ export default function LoginPage() {
     try {
       await signIn(clinicId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not open this workspace.');
+      setError(err instanceof Error ? err.message : 'Could not open this clinic.');
     } finally {
       setPendingClinic(null);
     }
@@ -130,7 +131,7 @@ export default function LoginPage() {
           </span>
           <div>
             <p className="font-display text-lg font-bold tracking-tight">AV Suite</p>
-            <p className="text-xs text-[#aab2d6]">Psycho-social screening</p>
+            <p className="text-xs text-[#aab2d6]">{TOOL_NAMES.screening}</p>
           </div>
         </div>
         <div className="relative max-w-md space-y-6">
@@ -173,7 +174,7 @@ export default function LoginPage() {
           {workspaces ? (
             <div className="space-y-4">
               <div>
-                <p className="text-sm font-semibold text-ink">Choose a workspace</p>
+                <p className="text-sm font-semibold text-ink">Choose a clinic</p>
                 <p className="mt-1 text-xs text-muted">This account belongs to more than one clinic.</p>
               </div>
               <ul className="space-y-2">
@@ -190,7 +191,7 @@ export default function LoginPage() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink">{w.name}</span>
-                        <span className="block text-xs text-muted">{ROLE_LABEL[w.role] ?? w.role}</span>
+                        <span className="block text-xs text-muted">{roleLabel(w.role)}</span>
                       </span>
                       {pendingClinic === w.clinic_id ? (
                         <Loader2 className="h-4 w-4 animate-spin text-grove" />

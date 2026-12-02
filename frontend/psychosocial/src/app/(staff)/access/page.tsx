@@ -1,5 +1,6 @@
 'use client';
 
+import { roleLabel } from '@/lib/roles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -136,7 +137,7 @@ function UserAccess({ user }: { user: ClinicUser }) {
           <p className="truncate font-semibold text-ink">{user.name}</p>
           <p className="truncate text-xs text-muted">{user.email}</p>
         </div>
-        <Badge tone={user.role === 'therapist' ? 'active' : 'neutral'}>{user.role === 'front_desk' ? 'Front desk' : 'Therapist'}</Badge>
+        <Badge tone={user.role === 'therapist' ? 'active' : 'neutral'}>{roleLabel(user.role)}</Badge>
       </div>
       {overrides.isPending ? (
         <div className="py-6">
@@ -241,7 +242,7 @@ export default function AccessPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Access"
+        title="CRM Tool Access"
         subtitle="Choose who can send screeners and who can see results. Every change is written to the audit log."
       />
       <InfoNote>

@@ -6,15 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { safeNext } from "@/components/auth/AuthGate"
 import { ApiError, getToken, login, setSession, type WorkspaceOption } from "@/lib/api"
 import { asset, BASE_PATH, HUB_MODE, hubLoginUrl } from "@/lib/hub"
+import { roleLabel } from "@/lib/roles"
+import { TOOL_NAMES } from "@/lib/tool-names"
 
 // Same sign-in as the CRM and the Exercise Library: one AV Suite account,
 // and a clinic picker when the account belongs to more than one clinic.
 
-const ROLE_LABEL: Record<string, string> = {
-  admin: "Admin",
-  therapist: "Therapist",
-  front_desk: "Front desk",
-}
 
 const INPUT =
   "h-11 w-full rounded-xl border border-[#E3DCCB] bg-[#FFFDF7] px-3 text-[15px] text-[#141A33] outline-none transition placeholder:text-[#8B90A8] focus:border-[#4E888F]"
@@ -85,7 +82,7 @@ function LoginForm() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={asset("/brand/av_logo_wordmark_white.png")} alt="Aarogya Virohan" className="h-6 w-auto" />
           <span className="rounded-full bg-[#C1FF72] px-2.5 py-0.5 text-[11.5px] font-bold text-[#0B1238]">
-            Posture Tool
+            {TOOL_NAMES.posture}
           </span>
         </div>
       </header>
@@ -122,7 +119,7 @@ function LoginForm() {
                       <span className="min-w-0">
                         <span className="block truncate text-[14px] font-semibold text-[#141A33]">{w.name}</span>
                         {w.role && (
-                          <span className="block text-[12px] text-[#5D6380]">{ROLE_LABEL[w.role] ?? w.role}</span>
+                          <span className="block text-[12px] text-[#5D6380]">{roleLabel(w.role)}</span>
                         )}
                       </span>
                       <span aria-hidden="true" className="text-[#5D6380]">

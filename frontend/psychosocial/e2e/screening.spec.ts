@@ -144,8 +144,8 @@ test('admin manages access and cannot open individual results', async ({ page, r
   await expect(page.getByText("You don't have access to screening results")).toHaveCount(0);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('link', { name: 'Screenings' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Access' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Access' })).toBeVisible();
+  await page.getByRole('link', { name: 'CRM Tool Access' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'CRM Tool Access' })).toBeVisible();
   await expect(page.getByText('Arjun Mehta')).toBeVisible();
   const send = page.getByRole('switch', { name: 'Send screeners' });
   await expect(send).toHaveAttribute('aria-checked', 'true');
