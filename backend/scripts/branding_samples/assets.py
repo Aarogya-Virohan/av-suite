@@ -40,6 +40,17 @@ def logos():
     for i, ch in enumerate("SUKOON"):
         d.text((150, 420 + i * 78), ch, font=f(70), fill=DARK, anchor="mm")
     im.save(f"{OUT}/logo_tall.jpg", quality=92)
+    green_logo()
+
+def green_logo():
+    """N3: a logo with its own green background (the case "White background" is for)."""
+    f = lambda n: ImageFont.truetype(FONT, n)
+    im = Image.new("RGB", (900, 360), (46, 140, 84)); d = ImageDraw.Draw(im)
+    d.ellipse((40, 50, 300, 310), fill=DARK)
+    d.line([(100, 240), (170, 120), (240, 240)], fill="white", width=18)
+    d.text((340, 150), "GreenLeaf", font=f(92), fill=DARK, anchor="lm")
+    d.text((344, 250), "PHYSIOTHERAPY", font=f(44), fill=(16, 38, 30), anchor="lm")
+    im.save(f"{OUT}/logo_green.png")
 
 def figure(name, pose):
     W, H = 900, 640

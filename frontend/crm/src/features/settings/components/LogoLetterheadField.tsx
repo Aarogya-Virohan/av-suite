@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   LOGO_BG_OPTIONS,
@@ -189,7 +189,16 @@ export function LogoLetterheadField({
       )}
 
       <div>
-        <p className="mb-1.5 text-xs font-semibold text-ink">Report letterhead preview</p>
+        <div className="mb-1.5 flex items-center gap-2">
+          <p className="text-xs font-semibold text-ink">Report letterhead preview</p>
+          {/* N3: shown next to the preview for as long as the logo is being processed. */}
+          {busy && (
+            <span role="status" data-testid="logo-processing" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Processing...
+            </span>
+          )}
+        </div>
         <div
           data-testid="letterhead-preview"
           className="flex h-16 items-center gap-3 overflow-hidden rounded-lg px-3"
@@ -197,10 +206,13 @@ export function LogoLetterheadField({
         >
           {bandLogo && (
             <div className="flex h-11 w-28 shrink-0 items-center">
-              <span className={mode === 'white' ? 'inline-flex rounded bg-white p-1' : 'inline-flex'}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={bandLogo} alt="Clinic logo on the report band" className="max-h-9 max-w-[104px] object-contain" />
-              </span>
+              {/* The server already made the background white in "White background" mode: no tile here. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={bandLogo}
+                alt="Clinic logo on the report band"
+                className={`max-h-11 max-w-[112px] object-contain transition-opacity ${busy ? 'opacity-40' : ''}`}
+              />
             </div>
           )}
           <div className="w-0 min-w-0 flex-1 leading-tight">
@@ -208,9 +220,8 @@ export function LogoLetterheadField({
             {contacts && <p className="truncate text-[11px] text-[#c9d0ea]">{contacts}</p>}
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-8 w-8 shrink-0 object-contain opacity-90" />
+          <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-9 w-9 shrink-0 object-contain opacity-90" />
         </div>
-        {busy && <p className="mt-1.5 text-xs text-muted">Checking the logo…</p>}
         {logo && warn && !busy && (
           <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

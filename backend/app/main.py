@@ -127,6 +127,8 @@ app.add_middleware(
     allow_credentials=True,                     # Cookie/auth headers allow
     allow_methods=["*"],                        # All HTTP methods
     allow_headers=["*"],                        # All headers allowed
+    # N2: the browser may read the PDF file name the server chose.
+    expose_headers=["Content-Disposition"],
 )
 logger.info(f"CORSMiddleware configured with origins: {settings.cors_origins_list}")
 

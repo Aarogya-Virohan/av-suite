@@ -54,7 +54,15 @@ export default function ReportCard({
 
         <div className="relative space-y-10">
 
+          {/* RR-6: same title as the PDF. */}
+          <h1 className="font-display text-[22px] font-extrabold text-[#0B1238]">Posture Screening Report</h1>
+
           <PatientBox patient={data.patient} reportId={data.reportId} branding={data.branding} />
+
+          {/* RR-3: same line as SCOPE_LINE in pdf_service.py. */}
+          <p className="-mt-6 text-[13px] text-[#5D6380]">
+            Screening scope: photo-based screening of standing posture only. It does not measure pain, joint movement, stiffness or strength.
+          </p>
 
           <ViewSection
             viewName="Sagittal (Side) Plane"
@@ -92,10 +100,10 @@ export default function ReportCard({
 
           <div className="rounded-xl border border-[#E3DCCB] bg-[#FFFDF7] px-4 py-3.5">
             <p className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#1C7A54]">Disclaimer</p>
-            {/* Founders' wording, verbatim, 10 October 2026. Same text as
-                DISCLAIMER in pdf_service.py; do not reword without them. */}
+            {/* D-044 wording (RR-2, 29 Nov 2026). Same text as DISCLAIMER in
+                pdf_service.py; do not reword without the founders. */}
             <p className="mt-1.5 text-[13px] leading-relaxed text-[#141A33]">
-              This structural screening report is generated via automated 2D optical tracking. It highlights static biomechanical asymmetries to predict localized tissue loading. It is not a standalone clinical diagnosis and must be correlated with patient symptoms and functional movement by a licensed physiotherapist.
+              This screening report is generated from 2D photographs using automated landmark tracking. It records static alignment only and does not diagnose a condition, predict injury or explain pain. It must be correlated with the patient&apos;s symptoms and movement assessment by a licensed physiotherapist.
             </p>
             <p className="mt-2 text-[12px] text-[#5D6380]">Left and right refer to the patient&apos;s own sides.</p>
             {anyUpload && (

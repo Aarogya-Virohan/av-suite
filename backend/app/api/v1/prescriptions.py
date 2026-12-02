@@ -342,12 +342,11 @@ async def download_pdf(
     await log_event_safely(
         db, uuid.UUID(str(clinic_id)), user.id, "download", "prescription", rx.id
     )
-    filename = prescription_service.prescription_pdf_filename(rx)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": prescription_service.prescription_content_disposition(rx),
             "Cache-Control": "private, no-store",
         },
     )

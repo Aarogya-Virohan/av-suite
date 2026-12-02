@@ -1,34 +1,61 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
+import { fetchAllPages, fetchPage, Page } from '../../lib/paged';
+import { documentFileName, filenameFromDisposition } from '../../lib/download-name';
 import { Invoice, Payment, Package } from '../../types/api';
 import { InvoiceFormValues, PaymentFormValues } from '../../lib/schemas';
 
 export const BILLING_QUERY_KEY = ['billing'];
 
-export function useInvoices(enabled = true) {
-  return useQuery<Invoice[]>({
-    queryKey: [...BILLING_QUERY_KEY, 'invoices'],
-    queryFn: async () => {
-      const res = await apiClient.get('/invoices');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+/** What a paged list screen asks for: page, search, allowlisted sort and the server-side filters. */
+export interface PageQuery {
+  page: number;
+  pageSize: number;
+  search?: string;
+  sort?: string;
+  order?: 'asc' | 'desc';
+  /** status, method, start_date, end_date ... as the API names them. */
+  filters?: Record<string, string | undefined>;
+}
+
+function listParams({ search, sort, order, filters }: PageQuery) {
+  return { search: search?.trim(), sort, order, ...(filters ?? {}) };
+}
+
+/** One page of invoices (newest first unless sorted) with the server's total. */
+export function useInvoicesPage(query: PageQuery, enabled = true) {
+  return useQuery<Page<Invoice>>({
+    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'page', listParams(query), query.page, query.pageSize],
+    queryFn: () => fetchPage<Invoice>('/invoices', listParams(query), (query.page - 1) * query.pageSize, query.pageSize),
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
 
-export function usePayments(enabled = true) {
-  return useQuery<Payment[]>({
-    queryKey: [...BILLING_QUERY_KEY, 'payments'],
-    queryFn: async () => {
-      const res = await apiClient.get('/payments');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+/** One page of payments (newest first unless sorted) with the server's total. */
+export function usePaymentsPage(query: PageQuery, enabled = true) {
+  return useQuery<Page<Payment>>({
+    queryKey: [...BILLING_QUERY_KEY, 'payments', 'page', listParams(query), query.page, query.pageSize],
+    queryFn: () => fetchPage<Payment>('/payments', listParams(query), (query.page - 1) * query.pageSize, query.pageSize),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** How many invoices / payments exist (no search), for the tab badges. */
+export function useBillingTotal(kind: 'invoices' | 'payments', enabled = true) {
+  return useQuery<number>({
+    queryKey: [...BILLING_QUERY_KEY, kind, 'total'],
+    queryFn: async () => (await fetchPage<unknown>(`/${kind}`, {}, 0, 1)).total,
+    enabled,
+  });
+}
+
+/** Every invoice (all pages), or one patient's. For pickers and the patient tab, not for tables. */
+export function useInvoices(enabled = true, opts: { patientId?: string } = {}) {
+  return useQuery<Invoice[]>({
+    queryKey: [...BILLING_QUERY_KEY, 'invoices', 'all', { patientId: opts.patientId ?? null }],
+    queryFn: () => fetchAllPages<Invoice>('/invoices', { patient_id: opts.patientId }),
     enabled,
   });
 }
@@ -51,13 +78,7 @@ export function useInvoicePayments(invoiceId: string | null | undefined, enabled
 export function usePackages(enabled = true) {
   return useQuery<Package[]>({
     queryKey: [...BILLING_QUERY_KEY, 'packages'],
-    queryFn: async () => {
-      const res = await apiClient.get('/packages');
-      const raw = res.data?.items ?? res.data?.data ?? res.data;
-      if (Array.isArray(raw)) return raw;
-      if (raw && Array.isArray(raw.items)) return raw.items;
-      return [];
-    },
+    queryFn: () => fetchAllPages<Package>('/packages'),
     enabled,
   });
 }
@@ -100,23 +121,29 @@ export function useRecordPayment() {
 
 export type InvoicePdfKind = 'invoice' | 'receipt';
 
-/** Same name the server sends: Invoice-INV-0001.pdf / Receipt-INV-0001.pdf (L-41). */
-export function invoicePdfFilename(kind: InvoicePdfKind, invoiceNumber: string): string {
-  const safe = invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '-').replace(/^-+|-+$/g, '') || 'invoice';
-  return `${kind === 'receipt' ? 'Receipt' : 'Invoice'}-${safe}.pdf`;
+/**
+ * N2: the name the server sends, "Priya Sharma (INV-2627-000012).pdf" for an
+ * invoice and "Priya Sharma (RCP-2627-000031).pdf" for a receipt. Used only
+ * when the browser does not show the Content-Disposition header.
+ */
+export function invoicePdfFilename(patientName: string, documentNumber: string): string {
+  return documentFileName(patientName, documentNumber);
 }
 
 /**
  * Fetch the server-rendered PDF (GET /invoices/{id}/pdf/download) and save it.
- * The name is built here because CORS does not expose Content-Disposition.
+ * N2: the saved name is the server's Content-Disposition (CORS exposes it
+ * since 30 Nov 2026); if it cannot be read the same name is built here.
+ * Returns the name the file was saved under.
  */
 export async function downloadInvoicePdf(
   invoiceId: string,
-  invoiceNumber: string,
+  patientName: string,
+  documentNumber: string,
   kind: InvoicePdfKind,
   /** D-043: the payment a receipt is for; without it the latest completed payment. */
   paymentId?: string,
-) {
+): Promise<string> {
   const params = kind === 'receipt' ? { kind, ...(paymentId ? { payment_id: paymentId } : {}) } : undefined;
   const res = await apiClient.get(`/invoices/${invoiceId}/pdf/download`, {
     params,
@@ -126,11 +153,14 @@ export async function downloadInvoicePdf(
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = invoicePdfFilename(kind, invoiceNumber);
+  const filename =
+    filenameFromDisposition(res.headers?.['content-disposition']) ?? invoicePdfFilename(patientName, documentNumber);
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  return filename;
 }
 
 /** Void a payment (POST /payments/{id}/void). Reason: at least 5 characters (PR #69). */

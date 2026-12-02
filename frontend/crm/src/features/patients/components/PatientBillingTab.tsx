@@ -24,7 +24,9 @@ const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short
 export function PatientBillingTab({ patientId }: { patientId: string }) {
   usePermissionSubscription(); // see Decisions.md D-013
   const canView = hasCapability('invoices.view');
-  const { data: invoices = [], isLoading } = useInvoices(canView);
+  // Asked for this patient only: filtering the clinic's first page missed
+  // older patients' invoices once the clinic had more than 100.
+  const { data: invoices = [], isLoading } = useInvoices(canView, { patientId });
   const mine = (invoices as Invoice[])
     .filter((inv) => inv.patient_id === patientId)
     .sort((a, b) => String(b.issue_date).localeCompare(String(a.issue_date)));

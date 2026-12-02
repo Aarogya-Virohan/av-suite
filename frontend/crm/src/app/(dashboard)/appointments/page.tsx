@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
-import { useAppointmentList, useUpdateAppointmentStatus } from '../../../features/appointments/api';
+import { useAppointmentList, useAssignableTherapists, useUpdateAppointmentStatus } from '../../../features/appointments/api';
 import {
   appointmentDayLabel,
   appointmentListQuery,
@@ -14,6 +14,8 @@ import {
 import { useClinicSettings } from '../../../features/settings/api';
 import { AddAppointmentSlideOver } from '../../../features/appointments/components/AddAppointmentSlideOver';
 import { RescheduleSlideOver } from '../../../features/appointments/components/RescheduleSlideOver';
+import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
+import { isAgeDobMissingMessage, type AgeDobBody } from '../../../features/patients/ageDob';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { AppointmentStatus, Appointment } from '../../../types/api';
 import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, CheckCircle2, XCircle, Copy, ExternalLink, QrCode, Phone } from 'lucide-react';
@@ -25,6 +27,8 @@ import { canAccessModule, canPerformAction, hasCapability, usePermissionSubscrip
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, Card, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
+import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
@@ -56,9 +60,39 @@ interface BookingRequest {
   preferred_date: string;
   preferred_slot: string;
   chief_complaint: string;
+  age?: number | null;
   notes?: string;
   status: 'pending' | 'approved' | 'rejected';
   created_at: string;
+}
+
+const APPOINTMENT_SORT_OPTIONS = [
+  { value: 'scheduled_at', label: 'Appointment time' },
+  { value: 'created', label: 'Date created' },
+  { value: 'modified', label: 'Date modified' },
+  { value: 'patient', label: 'Patient name' },
+  { value: 'therapist', label: 'Therapist' },
+  { value: 'status', label: 'Status' },
+];
+const APPOINTMENT_STATUS_OPTIONS = [
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'no_show', label: 'No show' },
+];
+
+/** The list's URL state. Time order follows the view (upcoming soonest first, past newest first). */
+function appointmentListConfig(view: AppointmentListView): ListStateConfig {
+  const timeOrder = view === 'past' ? 'desc' : 'asc';
+  return {
+    sorts: ['scheduled_at', 'created', 'modified', 'status', 'patient', 'therapist'],
+    defaultSort: 'scheduled_at',
+    defaultOrder: timeOrder,
+    orderFor: { scheduled_at: timeOrder, created: 'desc', modified: 'desc', status: 'asc', patient: 'asc', therapist: 'asc' },
+    filters: { status: ['scheduled', 'completed', 'cancelled', 'no_show'], therapist: null },
+    pageSizes: [APPOINTMENTS_PAGE_SIZE],
+    defaultSize: APPOINTMENTS_PAGE_SIZE,
+  };
 }
 
 type SubTabKey = 'list' | 'requests' | 'bookingLink';
@@ -86,24 +120,38 @@ function AppointmentsPageContent() {
   const [activeSubTab, setActiveSubTab] = useState<SubTabKey>('list');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [rescheduleAppointment, setRescheduleAppointment] = useState<Appointment | null>(null);
-  const [statusFilter, setStatusFilter] = useState<AppointmentStatusFilter>('all');
   // Without a day the list shows Upcoming (from today) or Past (newest first),
-  // a page at a time. The server filters by India day, status and order and
-  // sends the total (D-028, L-24, L-39). It used to load the 500 oldest
-  // appointments and filter them here, so newer ones went missing.
-  const [range, setRange] = useState<Exclude<AppointmentListView, 'day'>>('upcoming');
-  const [page, setPage] = useState(1);
+  // a page at a time. The server filters by India day, status and therapist,
+  // sorts by an allowlisted key and sends the total (D-028, L-24, L-39, N1).
+  // Range, sort, filters and page are all in the URL.
+  const range: Exclude<AppointmentListView, 'day'> = searchParams.get('range') === 'past' ? 'past' : 'upcoming';
   const view: AppointmentListView = selectedDate ? 'day' : range;
+  const list = useListState(appointmentListConfig(view));
+  const { state } = list;
+  const page = state.page;
+  const setRange = (next: Exclude<AppointmentListView, 'day'>) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'past') params.set('range', 'past');
+    else params.delete('range');
+    params.delete('page'); // a new range starts on page 1
+    router.replace(params.size ? `/appointments?${params.toString()}` : '/appointments', { scroll: false });
+  };
+  const { data: therapists = [] } = useAssignableTherapists(isAllowed);
   const today = localToday();
-  const listQuery = appointmentListQuery({ view, today, day: selectedDate, status: statusFilter, page });
+  const listQuery = appointmentListQuery({
+    view,
+    today,
+    day: selectedDate,
+    status: (state.filters.status as AppointmentStatusFilter | undefined) ?? 'all',
+    page,
+    sort: state.sort,
+    order: state.order,
+    therapist: state.filters.therapist,
+  });
   const { data: appointmentsResponse, isLoading, isError } = useAppointmentList(listQuery, isAllowed);
   const appointments: Appointment[] = appointmentsResponse?.data || [];
   const total = appointmentsResponse?.meta.total ?? 0;
   const pager = pageInfo(page, APPOINTMENTS_PAGE_SIZE, total, appointments.length);
-  // Any filter change starts again at page 1.
-  React.useEffect(() => {
-    setPage(1);
-  }, [view, statusFilter, selectedDate]);
   const [requests, setRequests] = useState<BookingRequest[]>([]);
 
   const canViewBookingRequests = hasCapability('booking.view');
@@ -172,13 +220,21 @@ function AppointmentsPageContent() {
     }
   };
 
-  const handleApproveRequest = async (req: BookingRequest) => {
+  // CRM batch 2: a new patient needs an age or date of birth. The request's own
+  // age is used when it has one; otherwise the server says so and staff are asked.
+  const [ageRequest, setAgeRequest] = useState<BookingRequest | null>(null);
+  const [ageSaving, setAgeSaving] = useState(false);
+
+  const handleApproveRequest = async (req: BookingRequest, ageDob?: AgeDobBody) => {
     try {
       const userId = useAuthStore.getState().userId;
+      setAgeSaving(!!ageDob);
       await apiClient.post(`/appointment-requests/${req.id}/approve`, {
         therapist_id: userId || undefined,
         duration_minutes: 30,
+        ...(ageDob ?? {}),
       });
+      setAgeRequest(null);
 
       // Refetch requests from backend to reflect actual state
       const res = await apiClient.get('/appointment-requests');
@@ -186,7 +242,13 @@ function AppointmentsPageContent() {
       toast.success(`Request approved! Appointment created for ${req.name}`);
     } catch (err: any) {
       console.error(err);
+      if (isAgeDobMissingMessage(err?.message)) {
+        setAgeRequest(req);
+        return;
+      }
       toast.error(err?.message || 'Failed to approve request');
+    } finally {
+      setAgeSaving(false);
     }
   };
 
@@ -267,7 +329,7 @@ function AppointmentsPageContent() {
                 type="date"
                 aria-label="Show appointments on a day"
                 value={selectedDate ?? ''}
-                onChange={(e) => router.replace(e.target.value ? `/appointments?date=${e.target.value}` : '/appointments')}
+                onChange={(e) => router.replace(e.target.value ? `/appointments?date=${e.target.value}` : '/appointments', { scroll: false })}
                 className="h-10 cursor-pointer rounded-[10px] border border-line bg-card px-3 text-sm font-medium text-ink-2 transition-colors hover:border-slate-300"
               />
               {selectedDate && (
@@ -281,23 +343,34 @@ function AppointmentsPageContent() {
                   <span className="sr-only">Back to upcoming and past</span>
                 </button>
               )}
-              <select
-                value={statusFilter}
-                aria-label="Filter by status"
-                onChange={(e) => setStatusFilter(e.target.value as AppointmentStatusFilter)}
-                className="h-10 rounded-[10px] border border-line bg-card px-3 text-sm font-medium text-ink-2"
-              >
-                <option value="all">All Statuses</option>
-                <option value="scheduled">Scheduled</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-                <option value="no_show">No Show</option>
-              </select>
               </div>
               <span className="text-xs text-muted" data-testid="appointments-count">
                 {total} {total === 1 ? 'appointment' : 'appointments'}
               </span>
             </div>
+
+            <ListToolbar active={list.active} onClear={list.clear}>
+              <SortControl
+                options={APPOINTMENT_SORT_OPTIONS}
+                sort={state.sort}
+                order={state.order}
+                onChange={(sort, order) => list.update({ sort, order: sort === state.sort ? order : orderForSort(appointmentListConfig(view), sort) })}
+              />
+              <FilterSelect
+                label="Status"
+                value={state.filters.status ?? ''}
+                options={APPOINTMENT_STATUS_OPTIONS}
+                allLabel="All statuses"
+                onChange={(v) => list.update({ filters: { status: v } })}
+              />
+              <FilterSelect
+                label="Therapist"
+                value={state.filters.therapist ?? ''}
+                options={therapists.map((t) => ({ value: t.id, label: t.name }))}
+                allLabel="All therapists"
+                onChange={(v) => list.update({ filters: { therapist: v } })}
+              />
+            </ListToolbar>
 
             {isLoading ? (
               <Card className="p-8 text-center text-sm text-muted">Loading appointments…</Card>
@@ -383,7 +456,7 @@ function AppointmentsPageContent() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    onClick={() => list.update({ page: Math.max(1, page - 1) })}
                     disabled={page <= 1 || isLoading}
                     aria-label="Previous page"
                     className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
@@ -395,7 +468,7 @@ function AppointmentsPageContent() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setPage((p) => Math.min(pager.pages, p + 1))}
+                    onClick={() => list.update({ page: Math.min(pager.pages, page + 1) })}
                     disabled={page >= pager.pages || isLoading}
                     aria-label="Next page"
                     className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
@@ -557,6 +630,16 @@ function AppointmentsPageContent() {
           isOpen={!!rescheduleAppointment}
           onClose={() => setRescheduleAppointment(null)}
           appointment={rescheduleAppointment}
+        />
+
+        <AgeDobSlideOver
+          isOpen={!!ageRequest}
+          title="Age or date of birth"
+          subtitle={ageRequest?.name}
+          confirmLabel="Approve & Book"
+          saving={ageSaving}
+          onClose={() => setAgeRequest(null)}
+          onConfirm={(body) => ageRequest && handleApproveRequest(ageRequest, body)}
         />
       </div>
     </AppShell>

@@ -177,13 +177,6 @@ def display_date(value: datetime | date | None) -> str:
     return d.strftime("%d %b %Y").lstrip("0") if d else ""
 
 
-def pdf_filename(kind: DocKind, invoice_number: str) -> str:
-    """Invoice-INV-0001.pdf / Receipt-INV-0001.pdf (ASCII, safe for headers)."""
-    safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_") else "-" for ch in invoice_number)
-    safe = safe.strip("-") or "invoice"
-    return f"{'Receipt' if kind == 'receipt' else 'Invoice'}-{safe}.pdf"
-
-
 # --------------------------------------------------------------------------
 # Amount in words, Indian system (lakh, crore)
 # --------------------------------------------------------------------------
@@ -367,6 +360,24 @@ def _invoice_body(doc: InvoiceDoc) -> str:
 </tr></table>"""
 
 
+def _pay_key(p: ReceiptPayment) -> tuple:
+    return (p.paid_on or datetime.min.replace(tzinfo=IST), p.receipt_number or "")
+
+
+def paid_before(doc: InvoiceDoc, pay: ReceiptPayment) -> Decimal:
+    """RR-9: completed, non-voided payments recorded before `pay` (same order
+    receipt_payment() uses: date, then receipt number)."""
+    others = [p for p in doc.payments if p is not pay]
+    if doc.payments:
+        return sum(
+            (_dec(p.amount) for p in others if (p.status or "completed") == "completed" and _pay_key(p) < _pay_key(pay)),
+            Decimal("0"),
+        )
+    # No payment list handed over: what the invoice shows as paid, less this payment.
+    this = _dec(pay.amount) if (pay.status or "completed") == "completed" else Decimal("0")
+    return max(Decimal("0"), _dec(doc.paid_amount) - this)
+
+
 def _receipt_body(doc: InvoiceDoc) -> str:
     pay = receipt_payment(doc)
     if pay is None:
@@ -374,7 +385,10 @@ def _receipt_body(doc: InvoiceDoc) -> str:
     mode = METHOD_LABEL.get(str(pay.method), str(pay.method))
     if pay.status and pay.status != "completed":
         mode = f"{mode} ({pay.status})"
-    balance = max(Decimal("0"), _dec(doc.total_amount) - _dec(doc.paid_amount))
+    earlier = paid_before(doc, pay)
+    this_amount = _dec(pay.amount) if (pay.status or "completed") == "completed" else Decimal("0")
+    total_paid = earlier + this_amount
+    balance = max(Decimal("0"), _dec(doc.total_amount) - total_paid)
     rows = _kv(
         [
             ("Receipt No.", f"<b>{_esc(document_number(doc))}</b>"),
@@ -387,12 +401,18 @@ def _receipt_body(doc: InvoiceDoc) -> str:
             ("Payment mode", _esc(mode)),
             ("Transaction ref.", _esc(pay.reference) if _filled(pay.reference) else ""),
             ("Invoice total", money(doc.total_amount)),
+            ("Paid earlier", money(earlier)),
+            ("Total paid", money(total_paid)),
             ("Balance due", f"<b>{money(balance)}</b>"),
         ]
     )
     return f"""
 <p class="title">RECEIPT</p>
 <table class="kv receipt">{rows}</table>"""
+
+
+# RR-10 (D-044): printed above the signatory on invoice and receipt.
+FINANCIAL_RECORD_LINE = "Financial record only; not a clinical report or medical certificate."
 
 
 def _signatory(doc: InvoiceDoc) -> str:
@@ -402,7 +422,12 @@ def _signatory(doc: InvoiceDoc) -> str:
     name = _filled(doc.authorised_person)
     who = f'<p class="sname">{_esc(name)}</p>' if name else ""
     clinic = f'<p class="sfor">For {_esc(doc.clinic_name)}</p>' if _filled(doc.clinic_name) else ""
-    return f'<div class="sign">{clinic}<div class="sline"></div>{who}<p class="slabel">Authorised signatory</p></div>'
+    return (
+        '<div class="signblock">'
+        f'<p class="finrec">{FINANCIAL_RECORD_LINE}</p>'
+        f'<div class="sign">{clinic}<div class="sline"></div>{who}<p class="slabel">Authorised signatory</p></div>'
+        "</div>"
+    )
 
 
 def build_invoice_html(doc: InvoiceDoc) -> str:
@@ -464,7 +489,9 @@ p {{ margin: 0; }}
 .totals .num {{ text-align: right; white-space: nowrap; }}
 .totals tr.grand td {{ border-top: 0.4mm solid #000; border-bottom: 0.4mm solid #000; font-weight: 700; font-size: 10.5pt; }}
 .totals tr.bal td {{ font-weight: 700; }}
-.sign {{ width: 62mm; margin: 16mm 0 0 auto; text-align: center; page-break-inside: avoid; font-size: 8.5pt; }}
+.signblock {{ page-break-inside: avoid; break-inside: avoid; }}
+.finrec {{ margin-top: 12mm; font-size: 7.5pt; color: {GREY}; text-align: right; page-break-after: avoid; }}
+.sign {{ width: 62mm; margin: 4mm 0 0 auto; text-align: center; page-break-inside: avoid; font-size: 8.5pt; }}
 .sign .sfor {{ color: #222; margin-bottom: 12mm; }}
 .sign .sline {{ border-top: 0.3mm solid #000; }}
 .sign .sname {{ font-weight: 700; margin-top: 1.2mm; }}

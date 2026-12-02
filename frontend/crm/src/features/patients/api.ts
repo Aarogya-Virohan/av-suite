@@ -8,12 +8,20 @@ import { formatPatientNumber, normalizePatientSearch } from '../../lib/patientNu
 export const PATIENTS_QUERY_KEY = ['patients'];
 
 /** status filters on the server (whole list, not one page); omit for all statuses. */
-export function usePatients(search?: string, page = 1, page_size = 10, enabled = true, status?: PatientStatus) {
+export function usePatients(
+  search?: string,
+  page = 1,
+  page_size = 10,
+  enabled = true,
+  status?: PatientStatus,
+  /** Allowlisted sort and the other server-side filters (therapist, start_date, end_date). */
+  list: { sort?: string; order?: 'asc' | 'desc'; therapist?: string; start_date?: string; end_date?: string } = {},
+) {
   return useQuery({
-    queryKey: [...PATIENTS_QUERY_KEY, { search, page, page_size, status }],
+    queryKey: [...PATIENTS_QUERY_KEY, { search, page, page_size, status, ...list }],
     queryFn: async () => {
       const res = await apiClient.get('/patients', {
-        params: { search: search ? normalizePatientSearch(search) || undefined : undefined, page, page_size, status: status || undefined },
+        params: { search: search ? normalizePatientSearch(search) || undefined : undefined, page, page_size, status: status || undefined, ...list },
       });
       return res.data as { data: Patient[]; meta: { total: number; page: number; page_size: number } };
     },

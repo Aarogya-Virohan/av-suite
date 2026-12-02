@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { usePatientCaseId, usePatients } from '../../../features/patients/api';
+import { useAssignableTherapists } from '../../../features/appointments/api';
+import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { AddPatientSlideOver } from '../../../features/patients/components/AddPatientSlideOver';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { Patient, PatientStatus } from '../../../types/api';
@@ -12,7 +15,6 @@ import { Plus, Phone } from 'lucide-react';
 import { canAccessModule, canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, inputClass } from '../../../components/ui/brand';
-import { cn } from '../../../lib/cn';
 
 const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
   active: 'ok',
@@ -27,21 +29,53 @@ const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
  *   now filters by status, so the filter covers the whole list and the
  *   pagination counts match it.
  */
+const PATIENT_LIST: ListStateConfig = {
+  sorts: ['display_number', 'name', 'created', 'modified', 'status', 'age'],
+  defaultSort: 'display_number',
+  defaultOrder: 'asc',
+  orderFor: { display_number: 'asc', name: 'asc', created: 'desc', modified: 'desc', status: 'asc', age: 'asc' },
+  filters: { status: ['active', 'inactive', 'discharged'], therapist: null, start_date: null, end_date: null },
+  pageSizes: [10, 25, 50, 100],
+  defaultSize: 10,
+};
+const PATIENT_SORT_OPTIONS = [
+  { value: 'display_number', label: 'Patient ID' },
+  { value: 'name', label: 'Name' },
+  { value: 'created', label: 'Date registered' },
+  { value: 'modified', label: 'Date modified' },
+  { value: 'status', label: 'Status' },
+  { value: 'age', label: 'Age' },
+];
+const PATIENT_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'discharged', label: 'Discharged' },
+];
+
+// useSearchParams (sort, filters and page live in the URL) needs a Suspense boundary.
 export default function PatientsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <PatientsPageContent />
+    </React.Suspense>
+  );
+}
+
+function PatientsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const router = useRouter();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [searchTerm, setSearchTerm] = useState('');
+  const list = useListState(PATIENT_LIST);
+  const { state } = list;
   const isAllowed = canAccessModule('patients');
-  const [statusFilter, setStatusFilter] = useState<PatientStatus | 'all'>('all');
-  const { data: response, isLoading } = usePatients(
-    searchTerm,
-    page,
-    pageSize,
-    isAllowed,
-    statusFilter === 'all' ? undefined : statusFilter,
-  );
+  const statusFilter = state.filters.status as PatientStatus | undefined;
+  const { data: response, isLoading } = usePatients(state.q, state.page, state.size, isAllowed, statusFilter, {
+    sort: state.sort,
+    order: state.order,
+    therapist: state.filters.therapist,
+    start_date: state.filters.start_date,
+    end_date: state.filters.end_date,
+  });
+  const { data: therapists = [] } = useAssignableTherapists(isAllowed);
   const patients = response?.data || [];
   const meta = response?.meta;
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -56,6 +90,7 @@ export default function PatientsPage() {
     {
       key: 'display_number',
       header: 'Patient ID',
+      sortKey: 'display_number',
       render: (patient) => (
         <span className="whitespace-nowrap font-mono text-xs font-semibold text-ink-2">{caseId(patient.display_number)}</span>
       ),
@@ -63,6 +98,7 @@ export default function PatientsPage() {
     {
       key: 'name',
       header: 'Patient Name',
+      sortKey: 'name',
       render: (patient) => (
         <div className="flex items-center gap-3">
           <Avatar name={`${patient.first_name} ${patient.last_name}`} size={34} />
@@ -93,6 +129,7 @@ export default function PatientsPage() {
     {
       key: 'status',
       header: 'Status',
+      sortKey: 'status',
       render: (patient) => (
         <Badge tone={STATUS_TONE[patient.status] ?? 'neutral'} className="capitalize">
           {patient.status}
@@ -109,21 +146,6 @@ export default function PatientsPage() {
           subtitle="Manage patient records & clinical workspaces"
           actions={
             <>
-              <select
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as PatientStatus | 'all');
-                  setPage(1); // a new filter starts on page 1
-                }}
-                className={cn(inputClass, 'w-auto')}
-              >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="discharged">Discharged</option>
-              </select>
-
               {canPerformAction('createEditPatient') && (
                 <Button onClick={() => setIsAddOpen(true)}>
                   <Plus className="h-4 w-4" />
@@ -134,22 +156,55 @@ export default function PatientsPage() {
           }
         />
 
+        <ListToolbar active={list.active} onClear={list.clear}>
+          <SortControl
+            options={PATIENT_SORT_OPTIONS}
+            sort={state.sort}
+            order={state.order}
+            onChange={(sort, order) => list.update({ sort, order: sort === state.sort ? order : orderForSort(PATIENT_LIST, sort) })}
+          />
+          <FilterSelect
+            label="Status"
+            value={state.filters.status ?? ''}
+            options={PATIENT_STATUS_OPTIONS}
+            allLabel="All statuses"
+            onChange={(v) => list.update({ filters: { status: v } })}
+          />
+          <FilterSelect
+            label="Therapist"
+            value={state.filters.therapist ?? ''}
+            options={therapists.map((t) => ({ value: t.id, label: t.name }))}
+            allLabel="All therapists"
+            onChange={(v) => list.update({ filters: { therapist: v } })}
+          />
+          <DateRangeFilter
+            label="Registered"
+            from={state.filters.start_date ?? ''}
+            to={state.filters.end_date ?? ''}
+            onChange={(r) => list.update({ filters: { start_date: r.from, end_date: r.to } })}
+          />
+        </ListToolbar>
+
         <DataTable
           columns={columns}
           data={patients}
           isLoading={isLoading}
-          onSearchChange={(term) => {
-            setSearchTerm(term);
-            setPage(1); // Reset to page 1 on new search
-          }}
+          searchValue={state.q}
+          onSearchChange={(q) => list.update({ q })}
+          sort={{ key: state.sort, order: state.order }}
+          onSortChange={(key) =>
+            list.update(
+              key === state.sort ? { order: state.order === 'asc' ? 'desc' : 'asc' } : { sort: key, order: orderForSort(PATIENT_LIST, key) },
+            )
+          }
           searchPlaceholder="Search by patient name, phone or patient ID..."
-          emptyMessage={statusFilter !== 'all' ? `No ${statusFilter} patients found.` : 'No patients found.'}
+          emptyMessage={statusFilter ? `No ${statusFilter} patients found.` : 'No patients found.'}
           onRowClick={(patient) => router.push(`/patients/${patient.id}`)}
           totalItems={meta?.total}
-          currentPage={meta?.page}
-          pageSize={meta?.page_size}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
+          currentPage={state.page}
+          pageSize={state.size}
+          onPageChange={(page) => list.update({ page })}
+          onPageSizeChange={(size) => list.update({ size })}
         />
 
         <AddPatientSlideOver isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} />

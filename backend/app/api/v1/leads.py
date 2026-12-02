@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +22,7 @@ from app.repositories.lead import LeadRepository
 from app.repositories.patient import PatientRepository
 from app.repositories.user import UserRepository
 from app.schemas.lead import (
+    LeadConvertRequest,
     LeadConvertResponse,
     LeadCreate,
     LeadListResponse,
@@ -90,6 +92,10 @@ async def list_leads(
     assigned_to: Annotated[UUID | None, Query(alias="assigned_to")] = None,
     source: Annotated[str | None, Query(alias="source")] = None,
     search: Annotated[str | None, Query(alias="search")] = None,
+    start_date: Annotated[date | None, Query(description="Created on or after (India day)")] = None,
+    end_date: Annotated[date | None, Query(description="Created on or before (India day)")] = None,
+    sort: Annotated[str | None, Query(max_length=30, description="created, modified, name, stage, source, assignee")] = None,
+    order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> LeadListResponse:
@@ -101,12 +107,17 @@ async def list_leads(
         assigned_to=assigned_to,
         source=source,
         search=search,
+        start_date=start_date,
+        end_date=end_date,
+        sort=sort,
+        order=order,
         offset=offset,
         limit=limit,
     )
     items = [LeadResponse.model_validate(ld) for ld in leads]
     total = await service.lead_repository.count_leads(
-        clinic_id=clinic.id, stage=stage, assigned_to=assigned_to, source=source, search=search
+        clinic_id=clinic.id, stage=stage, assigned_to=assigned_to, source=source, search=search,
+        start_date=start_date, end_date=end_date,
     )
     return LeadListResponse(items=items, total=total, offset=offset, limit=limit)
 
@@ -182,12 +193,16 @@ async def convert_lead(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: LeadServiceDep,
+    payload: LeadConvertRequest,
     scope: CapabilityScope = Depends(require_capability("leads.convert")),
 ) -> LeadConvertResponse:
-    """Convert a lead into an active patient record."""
+    """Convert a lead into an active patient record. The body carries the
+    patient's age or date of birth (one of them is required)."""
 
     try:
-        updated_lead, patient = await service.convert_lead_to_patient(clinic.id, id)
+        updated_lead, patient = await service.convert_lead_to_patient(
+            clinic.id, id, age=payload.age, date_of_birth=payload.date_of_birth
+        )
         await log_event_safely(service.lead_repository.session, clinic.id, user.id, "convert", "lead", id,
                                {"patient_id": str(patient.id)})
         return LeadConvertResponse(

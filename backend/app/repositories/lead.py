@@ -1,13 +1,31 @@
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.list_sort import SortKey, SortSpec, check_range, india_day_end, india_day_start
 from app.enums.lead import LeadStage
 from app.models.lead import Lead
+from app.models.user import User
 from app.repositories.base import BaseRepository
+
+# Allowlisted sort keys for GET /leads. "stage" follows the pipeline order
+# (new, contacted, qualified, converted, lost), the order of the enum.
+LEAD_SORT = SortSpec(
+    keys={
+        "created": SortKey([Lead.created_at], "desc"),
+        "modified": SortKey([Lead.updated_at], "desc"),
+        "name": SortKey([func.lower(Lead.name)], "asc"),
+        "stage": SortKey([Lead.stage], "asc"),
+        "source": SortKey([cast(Lead.source, String)], "asc", nullable=True),
+        "assignee": SortKey([func.lower(User.first_name), func.lower(User.last_name)], "asc", nullable=True, needs="assignee"),
+    },
+    default="created",
+    tie_break=Lead.id,
+)
 
 
 class LeadRepository(BaseRepository[Lead]):
@@ -18,16 +36,39 @@ class LeadRepository(BaseRepository[Lead]):
 
         super().__init__(session, Lead)
 
-    async def count_leads(self, *, clinic_id: UUID, stage: LeadStage | None = None,
-                          assigned_to: UUID | None = None, source: str | None = None,
-                          search: str | None = None) -> int:
-        statement = select(func.count()).select_from(Lead)
-        if stage is not None: statement = statement.where(Lead.stage == stage)
-        if assigned_to is not None: statement = statement.where(Lead.assigned_to == assigned_to)
-        if source is not None: statement = statement.where(Lead.source == source)
+    @staticmethod
+    def _filtered(statement, *, stage, assigned_to, source, search, start_date, end_date, join_assignee):
+        """The filters shared by the list and its count, so the total always matches the rows."""
+
+        if join_assignee:
+            statement = statement.outerjoin(User, User.id == Lead.assigned_to)
+        if stage is not None:
+            statement = statement.where(Lead.stage == stage)
+        if assigned_to is not None:
+            statement = statement.where(Lead.assigned_to == assigned_to)
+        if source is not None:
+            statement = statement.where(Lead.source == source)
         if search:
             pattern = f"%{search.strip()}%"
-            statement = statement.where(or_(Lead.name.ilike(pattern), Lead.phone.ilike(pattern)))
+            statement = statement.where(
+                or_(Lead.name.ilike(pattern), Lead.phone.ilike(pattern), Lead.email.ilike(pattern))
+            )
+        # Created date range, India days.
+        if start_date is not None:
+            statement = statement.where(Lead.created_at >= india_day_start(start_date))
+        if end_date is not None:
+            statement = statement.where(Lead.created_at < india_day_end(end_date))
+        return statement
+
+    async def count_leads(self, *, clinic_id: UUID, stage: LeadStage | None = None,
+                          assigned_to: UUID | None = None, source: str | None = None,
+                          search: str | None = None, start_date: date | None = None,
+                          end_date: date | None = None) -> int:
+        check_range(start_date, end_date)
+        statement = self._filtered(
+            select(func.count()).select_from(Lead), stage=stage, assigned_to=assigned_to, source=source,
+            search=search, start_date=start_date, end_date=end_date, join_assignee=False,
+        )
         statement = self._apply_soft_delete_filter(statement)
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
@@ -40,33 +81,32 @@ class LeadRepository(BaseRepository[Lead]):
         assigned_to: UUID | None = None,
         source: str | None = None,
         search: str | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        sort: str | None = None,
+        order: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> list[Lead]:
-        """List leads with optional stage, assignee, source, search, and clinic scoping."""
+        """List leads with stage, assignee, source, created-date and search filters.
 
+        Newest first unless `sort` / `order` say otherwise (LEAD_SORT); id tie-break.
+        """
+
+        check_range(start_date, end_date)
+        clauses = LEAD_SORT.order_by(sort, order)
         effective_limit = min(limit, 500)
-        statement = select(Lead)
-
-        if stage is not None:
-            statement = statement.where(Lead.stage == stage)
-
-        if assigned_to is not None:
-            statement = statement.where(Lead.assigned_to == assigned_to)
-
-        if source is not None:
-            statement = statement.where(Lead.source == source)
-
-        if search:
-            search_pattern = f"%{search.strip()}%"
-            statement = statement.where(
-                or_(
-                    Lead.name.ilike(search_pattern),
-                    Lead.phone.ilike(search_pattern),
-                )
-            )
-
+        statement = self._filtered(
+            select(Lead), stage=stage, assigned_to=assigned_to, source=source, search=search,
+            start_date=start_date, end_date=end_date, join_assignee=LEAD_SORT.needs(sort) == "assignee",
+        )
         statement = self._apply_soft_delete_filter(statement)
-        statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
+        statement = (
+            self._apply_clinic_scope(statement, clinic_id)
+            .order_by(*clauses)
+            .offset(offset)
+            .limit(effective_limit)
+        )
         result = await self.session.scalars(statement)
         return list(result.all())
+

@@ -17,6 +17,8 @@ export interface AppointmentListQuery {
   end_date?: string;
   status?: Exclude<AppointmentStatusFilter, 'all'>;
   therapist?: string;
+  /** Allowlisted key: scheduled_at, created, modified, status, patient, therapist. */
+  sort?: string;
   order?: 'asc' | 'desc';
   offset: number;
   limit: number;
@@ -46,17 +48,22 @@ export function appointmentListQuery(opts: {
   status: AppointmentStatusFilter;
   page: number;
   pageSize?: number;
+  /** A sort the person picked; without it the view's own order applies. */
+  sort?: string;
+  order?: 'asc' | 'desc';
+  therapist?: string;
 }): AppointmentListQuery {
   const pageSize = opts.pageSize ?? APPOINTMENTS_PAGE_SIZE;
   const status = opts.status === 'all' ? undefined : opts.status;
+  const picked = { sort: opts.sort, therapist: opts.therapist || undefined };
   if (opts.view === 'day' && opts.day) {
-    return { date: opts.day, status, order: 'asc', offset: 0, limit: APPOINTMENTS_DAY_LIMIT };
+    return { date: opts.day, status, ...picked, order: opts.order ?? 'asc', offset: 0, limit: APPOINTMENTS_DAY_LIMIT };
   }
   const offset = Math.max(0, opts.page - 1) * pageSize;
   if (opts.view === 'past') {
-    return { end_date: addDays(opts.today, -1), status, order: 'desc', offset, limit: pageSize };
+    return { end_date: addDays(opts.today, -1), status, ...picked, order: opts.order ?? 'desc', offset, limit: pageSize };
   }
-  return { start_date: opts.today, status, order: 'asc', offset, limit: pageSize };
+  return { start_date: opts.today, status, ...picked, order: opts.order ?? 'asc', offset, limit: pageSize };
 }
 
 /** "1-50 of 523" text and page count for the pager. */

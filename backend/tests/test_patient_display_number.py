@@ -93,7 +93,7 @@ async def test_lead_conversion_uses_next_clinic_display_number(db_session):
 
     patients = PatientRepository(db_session)
     service = LeadService(LeadRepository(db_session), patients, UserRepository(db_session))
-    _, created_patient = await service.convert_lead_to_patient(clinic.id, lead.id)
+    _, created_patient = await service.convert_lead_to_patient(clinic.id, lead.id, age=40)
     assert created_patient.display_number == 4
 
 
@@ -127,7 +127,7 @@ async def test_booking_approval_uses_next_clinic_display_number(db_session):
         PatientRepository(db_session), ClinicRepository(db_session),
     )
     result = await service.approve_request(
-        clinic.id, request.id, AppointmentRequestApprovePayload(therapist_id=therapist.id),
+        clinic.id, request.id, AppointmentRequestApprovePayload(therapist_id=therapist.id, age=40),  # age: #87 rule, CRM batch 2
     )
     created_patient = await db_session.get(Patient, uuid.UUID(result["patient_id"]))
     assert created_patient is not None

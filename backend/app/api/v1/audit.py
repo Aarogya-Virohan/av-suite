@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -79,6 +79,8 @@ async def list_audit(
     start_date: Annotated[datetime | None, Query(alias="start_date")] = None,
     end_date: Annotated[datetime | None, Query(alias="end_date")] = None,
     search: Annotated[str | None, Query(alias="search")] = None,
+    sort: Annotated[str | None, Query(max_length=30, description="created, action, entity")] = None,
+    order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> ResponseEnvelope[list[AuditLogResponse]]:
@@ -92,6 +94,8 @@ async def list_audit(
         start_date=start_date,
         end_date=end_date,
         search=search,
+        sort=sort,
+        order=order,
         offset=offset,
         limit=limit,
     )

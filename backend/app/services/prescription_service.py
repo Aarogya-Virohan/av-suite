@@ -14,13 +14,13 @@ from app.utils.whatsapp import build_whatsapp_link
 from app.services import exercise_media, exercise_photos
 from app.services.clinic_brand import display_doctor_name
 from app.services.document_numbers import RX, next_clinical_number
+from app.services.download_names import document_disposition, document_filename
 from app.services.prescription_pdf import (
     RxDoc,
     RxItem,
     _shrink_to_data_uri as shrink_to_data_uri,
-    ist_date,
-    pdf_filename,
     render_prescription_pdf,
+    rx_reference,
 )
 
 logger = logging.getLogger(__name__)
@@ -266,12 +266,18 @@ async def _attach_clinic_photos(db: AsyncSession, clinic_id: uuid.UUID, doc: RxD
         it.photo_srcs = srcs
 
 
+def _rx_patient_name(rx: Prescription) -> str:
+    return f"{rx.patient.first_name} {rx.patient.last_name}".strip() if rx.patient else ""
+
+
 def prescription_pdf_filename(rx: Prescription) -> str:
-    """Name the browser saves the file under, e.g. Rx_PriyaSharma_20Oct2026.pdf."""
-    name = (
-        f"{rx.patient.first_name} {rx.patient.last_name}" if rx.patient else "Patient"
-    )
-    return pdf_filename(name, ist_date(rx.created_at))
+    """N2: "<Patient Name> (<CODE>-RX-000007).pdf". A row printed before D-043
+    numbering has no number and keeps its old reference in the brackets."""
+    return document_filename(_rx_patient_name(rx), rx.number or rx_reference(str(rx.id)))
+
+
+def prescription_content_disposition(rx: Prescription) -> str:
+    return document_disposition(_rx_patient_name(rx), rx.number or rx_reference(str(rx.id)))
 
 
 async def generate_prescription_pdf(

@@ -3,14 +3,32 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.list_sort import SortKey, SortSpec
 from app.enums.appointment import AppointmentStatus
 from app.core.timezone import CLINIC_TZ
 from app.models.appointment import Appointment
+from app.models.patient import Patient
+from app.models.user import User
 from app.repositories.base import BaseRepository
+
+
+# Allowlisted sort keys for GET /appointments. scheduled_at ascending stays the default.
+APPOINTMENT_SORT = SortSpec(
+    keys={
+        "scheduled_at": SortKey([Appointment.scheduled_at], "asc"),
+        "created": SortKey([Appointment.created_at], "desc"),
+        "modified": SortKey([Appointment.updated_at], "desc"),
+        "status": SortKey([cast(Appointment.status, String)], "asc"),
+        "patient": SortKey([func.lower(Patient.full_name)], "asc", needs="patient"),
+        "therapist": SortKey([func.lower(User.first_name), func.lower(User.last_name)], "asc", needs="therapist"),
+    },
+    default="scheduled_at",
+    tie_break=Appointment.id,
+)
 
 
 class AppointmentRepository(BaseRepository[Appointment]):
@@ -67,10 +85,13 @@ class AppointmentRepository(BaseRepository[Appointment]):
         offset: int = 0,
         limit: int = 100,
         descending: bool = False,
+        sort: str | None = None,
+        order: str | None = None,
     ) -> list[Appointment]:
         """Return clinic-scoped appointments with optional date, patient, therapist, and status filters.
 
         Oldest first by default; `descending` gives newest first (past lists).
+        `sort` picks another allowlisted key (APPOINTMENT_SORT) and `order` its direction.
         """
 
         effective_limit = min(limit, 500)
@@ -99,13 +120,15 @@ class AppointmentRepository(BaseRepository[Appointment]):
         if status is not None:
             statement = statement.where(Appointment.status == status)
 
-        order = (
-            (Appointment.scheduled_at.desc(), Appointment.id.desc())
-            if descending
-            else (Appointment.scheduled_at.asc(), Appointment.id.asc())
-        )
+        direction = order or ("desc" if descending else None)
+        clauses = APPOINTMENT_SORT.order_by(sort, direction)
+        needs = APPOINTMENT_SORT.needs(sort)
+        if needs == "patient":
+            statement = statement.join(Patient, Patient.id == Appointment.patient_id)
+        elif needs == "therapist":
+            statement = statement.join(User, User.id == Appointment.therapist_id)
         statement = self._apply_clinic_scope(statement, clinic_id).order_by(
-            *order
+            *clauses
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())

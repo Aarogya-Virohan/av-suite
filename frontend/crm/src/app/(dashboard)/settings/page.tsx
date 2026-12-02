@@ -1,5 +1,7 @@
 'use client';
 
+import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
@@ -79,7 +81,32 @@ function actionTone(action: string): BadgeTone {
   return 'ok';
 }
 
+const AUDIT_LIST: ListStateConfig = {
+  prefix: 'audit',
+  sorts: ['created', 'action', 'entity'],
+  defaultSort: 'created',
+  defaultOrder: 'desc',
+  orderFor: { created: 'desc', action: 'asc', entity: 'asc' },
+  filters: { mine: ['1'] },
+  pageSizes: [50],
+  defaultSize: 50,
+};
+const AUDIT_SORT_OPTIONS = [
+  { value: 'created', label: 'Time' },
+  { value: 'action', label: 'Action' },
+  { value: 'entity', label: 'Entity' },
+];
+
+// useSearchParams (the audit log's sort and page live in the URL) needs a Suspense boundary.
 export default function SettingsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <SettingsPageContent />
+    </React.Suspense>
+  );
+}
+
+function SettingsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const userId = useAuthStore((s) => s.userId);
 
@@ -123,8 +150,9 @@ export default function SettingsPage() {
   const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [toolsUser, setToolsUser] = useState<User | null>(null);
-  const [auditPage, setAuditPage] = useState(1);
-  const [auditOnlyMine, setAuditOnlyMine] = useState(false);
+  const auditList = useListState(AUDIT_LIST);
+  const auditPage = auditList.state.page;
+  const auditOnlyMine = auditList.state.filters.mine === '1';
   const [selectedLogForDetails, setSelectedLogForDetails] = useState<AuditLog | null>(null);
 
   const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
@@ -173,6 +201,7 @@ export default function SettingsPage() {
     50,
     auditOnlyMine ? userId : null,
     canViewAudit,
+    { sort: auditList.state.sort, order: auditList.state.order },
   );
   const auditLogs = auditResponse?.data || [];
   const auditTotal = auditResponse?.meta?.total ?? auditLogs.length;
@@ -231,6 +260,7 @@ export default function SettingsPage() {
     {
       key: 'action',
       header: 'Action',
+      sortKey: 'action',
       render: (log) => (
         <Badge tone={actionTone(log.action)} className="font-mono uppercase">
           {log.action}
@@ -240,6 +270,7 @@ export default function SettingsPage() {
     {
       key: 'entity_type',
       header: 'Entity',
+      sortKey: 'entity',
       render: (log) => <span className="font-semibold capitalize text-ink">{log.entity_type.replace(/_/g, ' ')}</span>,
     },
     {
@@ -271,6 +302,7 @@ export default function SettingsPage() {
     {
       key: 'created_at',
       header: 'Time',
+      sortKey: 'created',
       render: (log) => <span className="whitespace-nowrap text-xs tabular-nums text-muted">{formatTimestamp(log.created_at)}</span>,
     },
   ];
@@ -635,20 +667,14 @@ export default function SettingsPage() {
               <SegmentGroup aria-label="Audit log scope">
                 <SegmentTab
                   active={!auditOnlyMine}
-                  onClick={() => {
-                    setAuditOnlyMine(false);
-                    setAuditPage(1);
-                  }}
+                  onClick={() => auditList.update({ filters: { mine: '' } })}
                   icon={Users}
                 >
                   All users
                 </SegmentTab>
                 <SegmentTab
                   active={auditOnlyMine}
-                  onClick={() => {
-                    setAuditOnlyMine(true);
-                    setAuditPage(1);
-                  }}
+                  onClick={() => auditList.update({ filters: { mine: '1' } })}
                   icon={ShieldCheck}
                 >
                   Only my actions
@@ -656,6 +682,16 @@ export default function SettingsPage() {
               </SegmentGroup>
               <span className="text-xs font-medium text-muted">{auditTotal} entries</span>
             </div>
+            <ListToolbar active={auditList.active} onClear={auditList.clear}>
+              <SortControl
+                options={AUDIT_SORT_OPTIONS}
+                sort={auditList.state.sort}
+                order={auditList.state.order}
+                onChange={(sort, order) =>
+                  auditList.update({ sort, order: sort === auditList.state.sort ? order : orderForSort(AUDIT_LIST, sort) })
+                }
+              />
+            </ListToolbar>
             {/* No search box: the audit API pages on the server and has no search
                 parameter, so a client-side box would only filter the current page. */}
             <DataTable
@@ -665,7 +701,15 @@ export default function SettingsPage() {
               totalItems={auditTotal}
               currentPage={auditPage}
               pageSize={50}
-              onPageChange={(page) => setAuditPage(page)}
+              onPageChange={(page) => auditList.update({ page })}
+              sort={{ key: auditList.state.sort, order: auditList.state.order }}
+              onSortChange={(key) =>
+                auditList.update(
+                  key === auditList.state.sort
+                    ? { order: auditList.state.order === 'asc' ? 'desc' : 'asc' }
+                    : { sort: key, order: orderForSort(AUDIT_LIST, key) },
+                )
+              }
               emptyMessage="No audit entries yet."
             />
           </div>

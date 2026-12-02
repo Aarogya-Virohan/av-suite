@@ -1,8 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
-import { useLeads, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
+import { useAssignableTherapists } from '../../../features/appointments/api';
+import { useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
+import type { AgeDobBody } from '../../../features/patients/ageDob';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
 import { LostReasonSlideOver } from '../../../features/leads/components/LostReasonSlideOver';
 import { lostReasonLabel } from '../../../features/leads/lostReasons';
@@ -13,6 +18,7 @@ import { localToday } from '../../../lib/datetime';
 import { toast } from 'sonner';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
+import { PaginationBar } from '../../../components/ui/PaginationBar';
 import {
   Avatar,
   Badge,
@@ -54,7 +60,48 @@ const isConverted = (lead: Lead) => lead.stage === 'converted' || !!lead.convert
 // A lost lead cannot be converted; move it back to an open stage first (founder feedback, X-1).
 const isLost = (lead: Lead) => lead.stage === 'lost';
 
+const LEAD_LIST: ListStateConfig = {
+  sorts: ['created', 'modified', 'name', 'stage', 'source', 'assignee'],
+  defaultSort: 'created',
+  defaultOrder: 'desc',
+  orderFor: { created: 'desc', modified: 'desc', name: 'asc', stage: 'asc', source: 'asc', assignee: 'asc' },
+  filters: {
+    stage: ['new', 'contacted', 'qualified', 'converted', 'lost'],
+    source: ['website', 'referral', 'social_media', 'walk_in', 'advertisement', 'other'],
+    assigned_to: null,
+    start_date: null,
+    end_date: null,
+  },
+  pageSizes: [10, 25, 50, 100],
+  defaultSize: 25,
+};
+const LEAD_SOURCE_OPTIONS = [
+  { value: 'website', label: 'Website' },
+  { value: 'referral', label: 'Referral' },
+  { value: 'social_media', label: 'Social media' },
+  { value: 'walk_in', label: 'Walk in' },
+  { value: 'advertisement', label: 'Advertisement' },
+  { value: 'other', label: 'Other' },
+];
+const LEAD_SORT_OPTIONS = [
+  { value: 'created', label: 'Date created' },
+  { value: 'modified', label: 'Date modified' },
+  { value: 'name', label: 'Name' },
+  { value: 'stage', label: 'Stage' },
+  { value: 'source', label: 'Source' },
+  { value: 'assignee', label: 'Assigned to' },
+];
+
+// useSearchParams (sort, filters and page live in the URL) needs a Suspense boundary.
 export default function LeadsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <LeadsPageContent />
+    </React.Suspense>
+  );
+}
+
+function LeadsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const hasAccess = canAccessModule('leads');
   const canCreateLead = hasCapability('leads.create');
@@ -67,18 +114,48 @@ export default function LeadsPage() {
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list');
-  const [searchQuery, setSearchQuery] = useState('');
+  const list = useListState(LEAD_LIST);
+  const { state: listState } = list;
+  const [searchQuery, setSearchQuery] = useState(listState.q);
   const [showMonthly, setShowMonthly] = useState(false);
+  // The list view is server-paged (newest first) and searches on the server, so
+  // it reaches every lead. The board, stage counts, monthly table and CSV need
+  // the whole set and use `leads` above, which now reads every page.
+  const serverSearch = listState.q;
+  // The search box is typed locally (the board filters on it too); the list
+  // gets it, debounced, through the URL, and a new term goes back to page 1.
+  useEffect(() => {
+    const t = setTimeout(() => list.update({ q: searchQuery.trim() }), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+  const pageQuery = useLeadsPage(
+    {
+      page: listState.page,
+      pageSize: listState.size,
+      search: serverSearch,
+      sort: listState.sort,
+      order: listState.order,
+      filters: listState.filters,
+    },
+    hasAccess && viewMode === 'list',
+  );
+  const { data: assignees = [] } = useAssignableTherapists(hasAccess);
+  const pageLeads = pageQuery.data?.items ?? [];
   // Lead waiting for a lost reason before its stage changes (D-026).
   const [lostLead, setLostLead] = useState<Lead | null>(null);
 
-  const handleConvert = async (leadId: string, leadName: string) => {
+  // Lead waiting for an age or date of birth before it becomes a patient (CRM batch 2).
+  const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+
+  const handleConvert = async (leadId: string, leadName: string, body: AgeDobBody) => {
     try {
-      await convertLead.mutateAsync(leadId);
+      await convertLead.mutateAsync({ id: leadId, ...body });
       toast.success(`Lead ${leadName} converted to Patient successfully!`);
-    } catch (err) {
+      setConvertTarget(null);
+    } catch (err: any) {
       console.error(err);
-      toast.error('Failed to convert lead');
+      toast.error(err?.message || 'Failed to convert lead');
     }
   };
 
@@ -178,7 +255,7 @@ export default function LeadsPage() {
 
   const convertButton = (lead: Lead, compact = false) => (
     <button
-      onClick={() => handleConvert(lead.id, lead.name)}
+      onClick={() => setConvertTarget(lead)}
       className={cn(
         'inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ok-wash font-semibold text-ok transition-colors hover:bg-[#d3eedc]',
         compact ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs',
@@ -296,13 +373,52 @@ export default function LeadsPage() {
           </Card>
         )}
 
-        {isLoading ? (
+        {(viewMode === 'list' ? pageQuery.isLoading : isLoading) ? (
           <Card className="flex h-64 items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-grove" aria-label="Loading leads" />
           </Card>
         ) : viewMode === 'list' ? (
           /* List View (Default) */
           <Card className="overflow-hidden">
+            <div className="border-b border-line p-4">
+              <ListToolbar active={list.active} onClear={list.clear}>
+                <SortControl
+                  options={LEAD_SORT_OPTIONS}
+                  sort={listState.sort}
+                  order={listState.order}
+                  onChange={(sort, order) =>
+                    list.update({ sort, order: sort === listState.sort ? order : orderForSort(LEAD_LIST, sort) })
+                  }
+                />
+                <FilterSelect
+                  label="Stage"
+                  value={listState.filters.stage ?? ''}
+                  options={STAGES.map((st) => ({ value: st.key, label: st.label }))}
+                  allLabel="All stages"
+                  onChange={(v) => list.update({ filters: { stage: v } })}
+                />
+                <FilterSelect
+                  label="Source"
+                  value={listState.filters.source ?? ''}
+                  options={LEAD_SOURCE_OPTIONS}
+                  allLabel="All sources"
+                  onChange={(v) => list.update({ filters: { source: v } })}
+                />
+                <FilterSelect
+                  label="Assigned to"
+                  value={listState.filters.assigned_to ?? ''}
+                  options={assignees.map((t) => ({ value: t.id, label: t.name }))}
+                  allLabel="Everyone"
+                  onChange={(v) => list.update({ filters: { assigned_to: v } })}
+                />
+                <DateRangeFilter
+                  label="Created"
+                  from={listState.filters.start_date ?? ''}
+                  to={listState.filters.end_date ?? ''}
+                  onChange={(r) => list.update({ filters: { start_date: r.from, end_date: r.to } })}
+                />
+              </ListToolbar>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
@@ -318,14 +434,14 @@ export default function LeadsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line-soft dark:divide-slate-800">
-                  {filteredLeads.length === 0 ? (
+                  {pageLeads.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-5 py-12 text-center text-sm text-muted">
-                        No leads found matching your search.
+                        No leads found matching your search or filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredLeads.map((lead) => (
+                    pageLeads.map((lead) => (
                       <tr key={lead.id}>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
@@ -381,6 +497,13 @@ export default function LeadsPage() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              page={listState.page}
+              pageSize={listState.size}
+              total={pageQuery.data?.total ?? 0}
+              onPageChange={(page) => list.update({ page })}
+              onPageSizeChange={(size) => list.update({ size })}
+            />
           </Card>
         ) : (
           /* Kanban View */
@@ -455,6 +578,15 @@ export default function LeadsPage() {
           saving={updateStage.isPending}
           onClose={() => setLostLead(null)}
           onSave={handleLostSave}
+        />
+        <AgeDobSlideOver
+          isOpen={!!convertTarget}
+          title="Convert to patient"
+          subtitle={convertTarget?.name}
+          confirmLabel="Convert to patient"
+          saving={convertLead.isPending}
+          onClose={() => setConvertTarget(null)}
+          onConfirm={(body) => convertTarget && handleConvert(convertTarget.id, convertTarget.name, body)}
         />
       </div>
     </AppShell>

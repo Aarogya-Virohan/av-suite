@@ -5,9 +5,9 @@ interface Props {
   data: SynthesisData
 }
 
-// Headings say "Likely", as the PDF always has. The web said plain
-// "Hypertonic" / "Inhibited" until 11 October 2026, which states as fact
-// what a 2D photograph can only suggest.
+// Headings say "Likely": a 2D photograph can only suggest, never state. Since
+// D-044 (RR-4, 29 Nov 2026) this panel is for the clinician only and the
+// patient PDF no longer carries it.
 function MuscleList({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
@@ -31,7 +31,8 @@ function MuscleList({ title, items }: { title: string; items: string[] }) {
 export default function SynthesisPanel({ data }: Props) {
   return (
     <section className="print-section">
-      <SectionTitle title="Clinical Synthesis" />
+      <SectionTitle title="Examination prompts (clinician only)" />
+      <p className="mt-1 text-[13px] text-[#5D6380]">Confirm by palpation, length and strength testing.</p>
 
       {/* No exercises since 11 October 2026: the founders removed them from
           the automated report (answer 1b). The physiotherapist prescribes. */}

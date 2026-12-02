@@ -15,7 +15,7 @@ from app.core.dependencies import (
     require_capability,
 )
 from app.enums.permission import CapabilityScope
-from app.enums.billing import InvoiceStatus
+from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.clinic import Clinic
 from app.models.user import User
@@ -366,10 +366,17 @@ async def list_invoices(
     status_filter: Annotated[InvoiceStatus | None, Query(alias="status")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    sort: Annotated[str | None, Query(max_length=30, description="issue_date, created, modified, invoice_number, patient, amount, paid, status")] = None,
+    order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> InvoiceListResponse:
-    """List invoices for the authenticated clinic with optional filtering."""
+    """List invoices for the authenticated clinic with optional filtering.
+
+    Newest issue date first by default. `sort` takes one allowlisted key, `order` asc or desc.
+    Dates are India days.
+    """
 
     invoices = await service.list_invoices(
         clinic.id,
@@ -377,13 +384,16 @@ async def list_invoices(
         status=status_filter,
         start_date=start_date,
         end_date=end_date,
+        search=search,
+        sort=sort,
+        order=order,
         offset=offset,
         limit=limit,
     )
     items = [InvoiceResponse.model_validate(inv) for inv in invoices]
     total = await service.invoice_repository.count_invoices(
         clinic_id=clinic.id, patient_id=patient_id, status=status_filter,
-        start_date=start_date, end_date=end_date
+        start_date=start_date, end_date=end_date, search=search,
     )
     return InvoiceListResponse(
         items=items, total=total, offset=offset, limit=limit
@@ -508,7 +518,7 @@ async def download_invoice_pdf_endpoint(
     latest completed payment, as before."""
 
     try:
-        pdf_bytes, filename = await service.generate_invoice_pdf(clinic.id, id, kind, payment_id)
+        pdf_bytes, disposition = await service.generate_invoice_pdf(clinic.id, id, kind, payment_id)
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -519,7 +529,7 @@ async def download_invoice_pdf_endpoint(
         {"kind": kind, **({"payment_id": str(payment_id)} if payment_id and kind == "receipt" else {})},
     )
     headers = {
-        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Disposition": disposition,
         "Cache-Control": "no-store",
     }
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
@@ -600,10 +610,15 @@ async def list_payments(
     patient_id: Annotated[UUID | None, Query(alias="patient_id")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    method: Annotated[PaymentMethod | None, Query()] = None,
+    payment_status: Annotated[PaymentStatus | None, Query(alias="status")] = None,
+    sort: Annotated[str | None, Query(max_length=30, description="payment_date, created, modified, receipt_number, patient, amount, method, status")] = None,
+    order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> PaymentListResponse:
-    """List payment transactions for the clinic."""
+    """List payment transactions for the clinic, newest payment first unless `sort` / `order` say otherwise."""
 
     payments = await service.list_payments(
         clinic.id,
@@ -611,13 +626,19 @@ async def list_payments(
         patient_id=patient_id,
         start_date=start_date,
         end_date=end_date,
+        search=search,
+        method=method,
+        status=payment_status,
+        sort=sort,
+        order=order,
         offset=offset,
         limit=limit,
     )
     items = [PaymentResponse.model_validate(p) for p in payments]
     total = await service.payment_repository.count_payments(
         clinic_id=clinic.id, invoice_id=invoice_id, patient_id=patient_id,
-        start_date=start_date, end_date=end_date
+        start_date=start_date, end_date=end_date, search=search,
+        method=method, status=payment_status,
     )
     return PaymentListResponse(
         items=items, total=total, offset=offset, limit=limit

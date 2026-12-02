@@ -25,6 +25,7 @@ from app.core.database import get_db
 from app.core.dependencies import PermissionContextDep, require_capability
 from app.services import posture_report_store as store
 from app.services.clinic_brand import display_doctor_name
+from app.services.download_names import document_disposition
 from app.services.usage_events import record_usage
 from app.services.posture.decoder import decode_image_bytes
 from app.services.posture.schemas import Landmark
@@ -1225,17 +1226,16 @@ async def _pdf_response(perm_ctx, db: AsyncSession, report: dict) -> Response:
     if isinstance(report.get("patient"), dict):
         patient_name = str(report["patient"].get("name") or "")
 
-    safe_name = "".join(
-        c for c in patient_name if c.isalnum() or c in ("-", "_")
-    ) or "report"
-
-    filename = f"posture-assessment-{safe_name}.pdf"
+    # N2: "<Patient Name> (<CODE>-POS-000004).pdf". A report saved before the
+    # D-043 numbers has none and keeps its report id in the brackets.
+    number = str(report.get("reportNumber") or report.get("reportId") or "")
 
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"'
+            "Content-Disposition": document_disposition(patient_name, number),
+            "Cache-Control": "no-store",
         },
     )
 
