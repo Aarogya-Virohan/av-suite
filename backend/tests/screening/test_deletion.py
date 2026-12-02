@@ -245,7 +245,9 @@ async def test_only_holders_of_screening_delete_can_delete(
 
 async def test_admin_can_switch_off_their_own_delete(client, db_session, env, auth_headers, therapist_auth_headers):
     patient, _, _ = await screened_patient(client, db_session, env["clinic"].id, therapist_auth_headers)
-    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.delete": "none"})
+    # D3: one switch per tool. An admin who switches Psychosocial Screening off loses
+    # erasure with everything else of the tool (screening.assign is its gate row).
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.assign": "none"})
     try:
         res = await delete_data(client, auth_headers, patient.id)
         assert res.status_code == 403

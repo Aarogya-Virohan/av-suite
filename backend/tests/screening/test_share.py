@@ -269,7 +269,7 @@ async def test_only_providers_who_see_the_result_can_share(
     await db_session.commit()
     res = await share(client, therapist_auth_headers, aid)
     assert res.status_code == 404 and code_of(res) == "ASSIGNMENT_NOT_FOUND"
-    await set_overrides(db_session, env["clinic"].id, env["therapist"].id, {"screening.view": "all"})
+    await set_overrides(db_session, env["clinic"].id, env["therapist"].id, {"screening.assign": "all", "screening.view": "all", "screening.refer": "own"})
     assert (await share(client, therapist_auth_headers, aid)).status_code == 201
 
 

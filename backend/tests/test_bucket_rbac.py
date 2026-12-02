@@ -152,26 +152,37 @@ async def test_bucket_upload_patient_forbidden(client: AsyncClient, patient_auth
     )
     assert res.status_code == 403
 
-async def test_bucket_setting_toggle_disable(client: AsyncClient, auth_headers: dict, seeded_patient: str):
-    """Admin disables the document bucket setting, which blocks all uploads/downloads."""
+async def test_bucket_setting_toggle_disable(client: AsyncClient, auth_headers: dict, seeded_patient: str, db_session):
+    """When the document bucket setting is off, all uploads/downloads are blocked.
+
+    L3: the switch is no longer part of the clinic settings form. A client that
+    still sends it is ignored; support changes it in the database / Control Center.
+    """
+    from sqlalchemy import update
+    from app.models.clinic import Clinic
+
     headers = auth_headers.copy()
     headers["Content-Type"] = "application/json"
-    
-    # Disable bucket access
+
     patch_res = await client.patch(
         f"{settings.API_V1_PREFIX}/settings/clinic",
         json={"is_documents_enabled": False},
         headers=headers
     )
     assert patch_res.status_code == 200
-    assert patch_res.json()["is_documents_enabled"] is False
+    assert patch_res.json()["is_documents_enabled"] is True
+
+    # Switch it off the way support does.
+    clinic_id = patch_res.json()["id"]
+    await db_session.execute(update(Clinic).where(Clinic.id == uuid.UUID(clinic_id)).values(is_documents_enabled=False))
+    await db_session.commit()
 
     # Try to upload now
     upload_headers = auth_headers.copy()
     upload_headers.pop("Content-Type", None)
     files = {"file": ("test.pdf", b"blocked content", "application/pdf")}
     data = {"label": "Blocked Upload", "category": "medical_report"}
-    
+
     upload_res = await client.post(
         f"{settings.API_V1_PREFIX}/patients/{seeded_patient}/documents",
         data=data,
@@ -181,10 +192,6 @@ async def test_bucket_setting_toggle_disable(client: AsyncClient, auth_headers: 
     assert upload_res.status_code == 403
     assert "Documents bucket is disabled" in upload_res.json()["detail"]
 
-    # Re-enable for subsequent tests (though pytest async sessions rollback, good practice)
-    patch_res = await client.patch(
-        f"{settings.API_V1_PREFIX}/settings/clinic",
-        json={"is_documents_enabled": True},
-        headers=headers
-    )
-    assert patch_res.status_code == 200
+    await db_session.execute(update(Clinic).where(Clinic.id == uuid.UUID(clinic_id)).values(is_documents_enabled=True))
+    await db_session.commit()
+

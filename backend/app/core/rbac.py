@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+from app.core.tool_capabilities import TOOL_GATE, TOOL_OF_KEY, explicit_keys, tool_bundle
 from app.enums.permission import CapabilityScope
 from app.enums.user import UserRole
 
@@ -230,22 +231,50 @@ def validate_capability_scope(
     return normalized_scope
 
 
-def resolve_capability_scope(
+def _raw_scope(
     role: UserRole,
     capability_key: str,
-    user_permissions: Mapping[str, CapabilityScope | str] | None = None,
+    user_permissions: Mapping[str, CapabilityScope | str] | None,
 ) -> CapabilityScope:
-    """Resolve effective scope using explicit override, then role template, then none."""
-
-    if capability_key not in CAPABILITY_REGISTRY:
-        return CapabilityScope.NONE
+    """Explicit override, then role template, then none (no tool rule)."""
 
     if user_permissions is not None and capability_key in user_permissions:
         return validate_capability_scope(
             capability_key, user_permissions[capability_key]
         )
-
     return get_role_template(role).get(capability_key, CapabilityScope.NONE)
+
+
+def resolve_capability_scope(
+    role: UserRole,
+    capability_key: str,
+    user_permissions: Mapping[str, CapabilityScope | str] | None = None,
+) -> CapabilityScope:
+    """Resolve effective scope using explicit override, then role template, then none.
+
+    D3: a capability that belongs to a tool (exercises.*, prescriptions.*,
+    posture.*, screening.*) follows that tool's switch only (see
+    app/core/tool_capabilities.py). Every caller goes through here, so the
+    API checks, /auth/me, /me and the Tool Access screen always agree.
+    """
+
+    if capability_key not in CAPABILITY_REGISTRY:
+        return CapabilityScope.NONE
+
+    tool = TOOL_OF_KEY.get(capability_key)
+    if tool is None:
+        return _raw_scope(role, capability_key, user_permissions)
+
+    role_value = UserRole(role).value
+    gate_key = TOOL_GATE[tool]
+    if _raw_scope(role, gate_key, user_permissions) == CapabilityScope.NONE:
+        return CapabilityScope.NONE
+    bundle = tool_bundle(tool, role_value)
+    if capability_key in bundle:
+        return validate_capability_scope(capability_key, bundle[capability_key])
+    if capability_key in explicit_keys(tool, role_value):
+        return _raw_scope(role, capability_key, user_permissions)
+    return CapabilityScope.NONE
 
 
 def validate_role_templates() -> None:

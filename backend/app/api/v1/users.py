@@ -18,6 +18,7 @@ from app.enums.permission import CapabilityScope
 from app.models.user import User
 from app.models.membership import Membership
 from app.schemas.user import UserRead, UserCreate, UserToolsRead, UserToolsUpdate
+from app.core.tool_capabilities import ENFORCED_KEYS, TOOL_OF_KEY
 from app.core.tool_access import (
     TOOL_LABELS,
     apply_tools,
@@ -312,6 +313,11 @@ async def update_user_permissions(
         
     granted_by = current_user.id
 
+    # D3: what a tool's daily work needs follows the tool switch only (PUT /{id}/tools).
+    # Rows for those keys in this payload are ignored; rows that exist are left alone.
+    # screening.view / refer / configure / aggregates / delete stay explicit grants here.
+    permissions = [p for p in permissions if p.capability_key not in ENFORCED_KEYS]
+
     # Tool 03: only treating providers may see screening answers (S-D-036).
     await check_clinical_grant(
         db,
@@ -365,7 +371,7 @@ async def update_user_permissions(
     new_keys = {p.capability_key for p in permissions}
     
     # Delete overrides that are not in the new payload
-    for key_to_delete in existing_keys - new_keys:
+    for key_to_delete in existing_keys - new_keys - ENFORCED_KEYS:
         await repo.delete_for_user_capability(
             clinic_id=clinic_id,
             user_id=user_id,

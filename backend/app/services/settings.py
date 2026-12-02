@@ -9,6 +9,8 @@ from app.schemas.settings import ClinicSettingsUpdate
 from app.services.audit import AuditLogService
 
 
+NAME_READ_ONLY_MESSAGE = "The clinic name can only be changed by AV support."
+
 CODE_READ_ONLY_MESSAGE = (
     "The clinic code can only be changed by AV support, and only before the clinic's first document."
 )
@@ -20,6 +22,10 @@ class SettingsValidationError(Exception):
 
 class SettingsCodeReadOnlyError(SettingsValidationError):
     """A clinic user tried to change the clinic code (D-047: read-only for clinics)."""
+
+
+class SettingsNameReadOnlyError(SettingsValidationError):
+    """A clinic user tried to change the clinic name (L1: read-only for clinics)."""
 
 
 class SettingsNotFoundError(Exception):
@@ -63,6 +69,15 @@ class ClinicSettingsService:
 
         if not update_data:
             return clinic
+
+        # L1: same pattern for the name. The Settings form shows it read-only; a
+        # value equal to the stored one is ignored, a different one is refused.
+        if "name" in update_data:
+            new_name = update_data.pop("name")
+            if new_name is not None and new_name.strip() != (clinic.name or "").strip():
+                raise SettingsNameReadOnlyError(NAME_READ_ONLY_MESSAGE)
+            if not update_data:
+                return clinic
 
         # D-047: the code is set by AV support (Control Center). A form that sends
         # back the code it already has is harmless and ignored; a different code is refused.

@@ -1,11 +1,11 @@
-"""BE-1: the three tool checkboxes on a clinic user (C1, CRM-6).
+"""BE-1 + D3: the three tool checkboxes on a clinic user (C1, CRM-6).
 
-A tool checkbox is a fixed bundle of capability overrides. Checking a tool
-writes the bundle scopes as explicit overrides; unchecking writes NONE for
-the same keys (needed because the admin template grants everything).
-
-Keys and scopes match scripts/clinic_setup TOOL_CAPABILITIES (EN-4), so a
-clinic set up by the script and one edited in the Users screen agree.
+One tool = one switch. The switch is the gate row of the tool (see
+app/core/tool_capabilities.py); the resolver in core/rbac.py turns it into the
+whole bundle of that tool for the user's role. Checking a tool writes the
+bundle as explicit overrides (so the stored rows say the same as the
+resolver); unchecking writes NONE for the same keys (needed because the admin
+template grants everything).
 """
 
 from __future__ import annotations
@@ -19,6 +19,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import resolve_capability_scope
+from app.core.tool_capabilities import (
+    TOOL_GATE,
+    TOOL_KEYS,
+    TOOL_OF_KEY,
+    rows_when_on,
+)
 from app.enums.permission import CapabilityScope
 from app.enums.product import EntitlementStatus
 from app.enums.user import UserRole
@@ -28,44 +34,20 @@ from app.repositories.user_permission import UserPermissionRepository
 from app.schemas.user_permission import UserPermissionCreate
 from app.screening.access import CLINICAL_CAPABILITIES, check_clinical_grant
 
-_ALL = CapabilityScope.ALL
-_OWN = CapabilityScope.OWN
-
-# Order = order of the checkboxes in the UI.
-TOOL_KEYS: tuple[str, ...] = (
-    "psycho-social-screening",
-    "exercise-library",
-    "posture-tool",
-)
-
 TOOL_LABELS: Mapping[str, str] = MappingProxyType(
     {
-        "psycho-social-screening": "Psychosocial",
+        "psycho-social-screening": "Psychosocial Screening",
         "exercise-library": "Exercise Library",
-        "posture-tool": "Posture",
+        "posture-tool": "Posture Analysis",
     }
 )
 
 TOOL_CAPABILITIES: Mapping[str, Mapping[str, CapabilityScope]] = MappingProxyType(
     {
-        "exercise-library": MappingProxyType(
-            {
-                "exercises.view": _ALL,
-                "prescriptions.view": _ALL,
-                "prescriptions.create": _ALL,
-                "prescriptions.edit": _OWN,
-            }
-        ),
-        "posture-tool": MappingProxyType(
-            {"posture.view": _ALL, "posture.create": _ALL}
-        ),
-        "psycho-social-screening": MappingProxyType(
-            {
-                "screening.assign": _ALL,
-                "screening.view": _OWN,
-                "screening.refer": _OWN,
-            }
-        ),
+        tool: MappingProxyType(
+            {k: CapabilityScope(v) for k, v in rows_when_on(tool, "therapist").items()}
+        )
+        for tool in TOOL_KEYS
     }
 )
 
@@ -80,30 +62,25 @@ TOOL_PRODUCTS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 
 
 def bundle_for(tool: str, role: UserRole | str) -> dict[str, CapabilityScope]:
-    """Capability bundle of one tool for a role.
+    """Rows written when a tool is switched on for a role.
 
-    Front desk never holds screening answers (S-D-036), so for front desk the
-    Psychosocial checkbox means "can assign screenings" only.
+    Front desk never holds screening answers (S-D-036).
     """
 
-    bundle = dict(TOOL_CAPABILITIES[tool])
-    if UserRole(role) == UserRole.FRONT_DESK:
-        for key in CLINICAL_CAPABILITIES:
-            bundle.pop(key, None)
-    return bundle
+    return {
+        k: CapabilityScope(v) for k, v in rows_when_on(tool, UserRole(role).value).items()
+    }
 
 
 def tools_state(
     role: UserRole | str, overrides: Mapping[str, CapabilityScope | str]
 ) -> dict[str, bool]:
-    """A tool is on when every key of its bundle resolves to a scope other than none."""
+    """A tool is on when its gate resolves to a scope other than none (D3)."""
 
     role = UserRole(role)
     return {
-        tool: all(
-            resolve_capability_scope(role, key, overrides) != CapabilityScope.NONE
-            for key in bundle_for(tool, role)
-        )
+        tool: resolve_capability_scope(role, TOOL_GATE[tool], overrides)
+        != CapabilityScope.NONE
         for tool in TOOL_KEYS
     }
 
@@ -189,25 +166,35 @@ async def apply_tools(
 
     desired: dict[str, CapabilityScope] = {}
     for tool in TOOL_KEYS:
-        bundle = bundle_for(tool, role)
         if tool in wanted:
             if before[tool]:
-                continue  # already on: keep any wider/narrower custom scopes
-            desired.update(bundle)
+                continue  # already on: the resolver gives the whole bundle
+            desired.update(bundle_for(tool, role))
         elif before[tool]:
-            desired.update({key: CapabilityScope.NONE for key in bundle})
+            # off = none for every key of the tool, including an admin's answer keys
+            desired.update(
+                {key: CapabilityScope.NONE for key, owner in TOOL_OF_KEY.items() if owner == tool}
+            )
 
     changes = {k: v for k, v in desired.items() if existing.get(k) != v}
     if changes:
-        await check_clinical_grant(
-            db,
-            clinic_id=clinic_id,
-            actor_id=actor_id,
-            target_id=target_id,
-            target_role=role,
-            requested=[UserPermissionCreate(capability_key=k, scope=v) for k, v in changes.items()],
-            existing=existing_rows,
-        )
+        try:
+            await check_clinical_grant(
+                db,
+                clinic_id=clinic_id,
+                actor_id=actor_id,
+                target_id=target_id,
+                target_role=role,
+                requested=[UserPermissionCreate(capability_key=k, scope=v) for k, v in changes.items()],
+                existing=existing_rows,
+            )
+        except HTTPException as exc:
+            code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+            if code != "SCREENING_SELF_GRANT":
+                raise
+            # An admin switching Psychosocial on for themselves in a clinic with
+            # other staff gets the tool, not the patients' answers (S-D-036).
+            changes = {k: v for k, v in changes.items() if k not in CLINICAL_CAPABILITIES}
         for key, scope in changes.items():
             await repo.set_override(
                 clinic_id=clinic_id,

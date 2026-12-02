@@ -76,7 +76,9 @@ async def test_admin_can_give_a_therapist_results(client, db_session, env, auth_
     therapist = env["therapist"]
     res = await put(client, auth_headers, therapist.id, {"screening.view": "all", "screening.refer": "all"})
     assert res.status_code == 200, res.text
+    # D3: the Psychosocial switch row (screening.assign) is not touched by this screen.
     assert await overrides(db_session, env["clinic"].id, therapist.id) == {
+        "screening.assign": "all",
         "screening.view": "all",
         "screening.refer": "all",
     }
@@ -93,10 +95,9 @@ async def test_front_desk_can_never_get_results(client, db_session, env, auth_he
 async def test_front_desk_can_still_send_links(client, db_session, env, auth_headers, frontdesk):
     res = await put(client, auth_headers, frontdesk.id, {"screening.assign": "all", "screening.view": "none"})
     assert res.status_code == 200, res.text
-    assert await overrides(db_session, env["clinic"].id, frontdesk.id) == {
-        "screening.assign": "all",
-        "screening.view": "none",
-    }
+    # D3: screening.assign is the Psychosocial switch; it is set with Tool Access
+    # (PUT /users/{id}/tools), a row sent here is ignored.
+    assert await overrides(db_session, env["clinic"].id, frontdesk.id) == {"screening.view": "none"}
 
 
 async def test_admin_cannot_give_themselves_results(client, db_session, env, auth_headers):

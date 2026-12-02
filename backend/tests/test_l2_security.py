@@ -167,8 +167,11 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     uid = uuid.UUID(data["id"])
     rows = {p.capability_key: p.scope.value for p in (await db_session.scalars(
         select(UserPermission).where(UserPermission.user_id == uid))).all()}
-    assert rows == {"exercises.view": "all", "prescriptions.view": "all", "prescriptions.create": "all",
-                    "prescriptions.edit": "own", "posture.view": "all", "posture.create": "all"}
+    # D3: the switch writes the whole bundle of the tool.
+    assert rows == {"exercises.view": "all", "exercises.create": "all", "exercises.edit": "all",
+                    "exercises.delete": "all", "prescriptions.view": "all", "prescriptions.create": "all",
+                    "prescriptions.edit": "own", "prescriptions.delete": "own",
+                    "posture.view": "all", "posture.create": "all"}
 
     listed = (await client.get(f"{API}/users", headers=headers)).json()["data"]
     me = next(u for u in listed if u["id"] == data["id"])
@@ -179,7 +182,11 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
 
     got = (await client.get(f"{API}/users/{uid}/tools", headers=headers)).json()["data"]
     assert got["available"] == {t: True for t in TOOLS}
-    assert got["labels"]["psycho-social-screening"] == "Psychosocial"
+    assert got["labels"] == {
+        "psycho-social-screening": "Psychosocial Screening",
+        "exercise-library": "Exercise Library",
+        "posture-tool": "Posture Analysis",
+    }
 
 
 @pytest.mark.asyncio

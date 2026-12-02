@@ -60,11 +60,12 @@ async def make_user(
             )
         )
     if posture_create is not None:
+        # D3: posture.view is the Posture Analysis switch; posture.create follows it.
         db_session.add(
             UserPermission(
                 user_id=user.id,
                 clinic_id=clinic.id,
-                capability_key="posture.create",
+                capability_key="posture.view",
                 scope=posture_create,
             )
         )

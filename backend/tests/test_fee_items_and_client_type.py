@@ -72,22 +72,24 @@ async def test_fee_item_cross_clinic_isolation(client, auth_headers, db_session)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", ["clinic", "hospital", "home_care"])
-async def test_client_type_profile_and_auth_me(client, auth_headers, db_session, client_type):
+async def test_client_type_is_not_a_clinic_setting_any_more(client, auth_headers, db_session, client_type):
+    """D8: client_type is set by AV (Control Center), never by the clinic.
+
+    The CRM does not send it, accept it or read it back; the column and the
+    platform side are untouched.
+    """
     prefix = settings.API_V1_PREFIX
+    before = await db_session.scalar(select(Clinic.client_type).where(Clinic.name == "Aarogya Seeded Test Clinic"))
     response = await client.patch(f"{prefix}/settings/clinic", json={"client_type": client_type}, headers=auth_headers)
     assert response.status_code == 200, response.text
-    assert response.json()["client_type"] == client_type
+    assert "client_type" not in response.json()
+    assert "client_type" not in (await client.get(f"{prefix}/settings/clinic", headers=auth_headers)).json()
     me = await client.get(f"{prefix}/auth/me", headers=auth_headers)
-    assert me.status_code == 200 and me.json()["data"]["clinic"]["client_type"] == client_type
+    assert me.status_code == 200 and "client_type" not in me.json()["data"]["clinic"]
+    db_session.expire_all()
     clinic = await db_session.scalar(select(Clinic).where(Clinic.name == "Aarogya Seeded Test Clinic"))
-    assert clinic.client_type == client_type
+    assert clinic.client_type == before  # a form that still sends it changes nothing
     assert clinic.type == "clinic"
-
-
-@pytest.mark.asyncio
-async def test_invalid_client_type_rejected(client, auth_headers):
-    response = await client.patch(f"{settings.API_V1_PREFIX}/settings/clinic", json={"client_type": "lab"}, headers=auth_headers)
-    assert response.status_code == 422
 
 
 @pytest.mark.asyncio
