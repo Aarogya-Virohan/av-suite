@@ -7,7 +7,7 @@ import { asset } from '../lib/hub';
 import { PWA_THEME_COLOR } from '../lib/pwa';
 
 export const metadata: Metadata = {
-  title: 'AV Suite CRM',
+  title: 'CRM · AV Suite',
   description: 'Healthcare CRM for Aarogya Virohan Suite',
   // D-048: the manifest link is added by app/manifest.ts. Icons carry the base path by hand.
   applicationName: 'AV Suite',

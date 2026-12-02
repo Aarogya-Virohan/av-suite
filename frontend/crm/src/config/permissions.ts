@@ -186,6 +186,17 @@ export const CANONICAL_CAPABILITIES: CapabilityMeta[] = [
   { key: 'posture.create', module: 'Posture', label: 'Run Posture Analysis', allowedScopes: ['none', 'all'] },
 ];
 
+/**
+ * D3: these belong to a tool. The Tool Access switch of the user is the only
+ * source for them (the API ignores single rows), so the Permissions screen does
+ * not list them.
+ */
+export const TOOL_MANAGED_MODULES: readonly string[] = ['Posture', 'Exercises', 'Prescriptions'];
+
+export const PERMISSION_GRID_CAPABILITIES: CapabilityMeta[] = CANONICAL_CAPABILITIES.filter(
+  (c) => !TOOL_MANAGED_MODULES.includes(c.module),
+);
+
 // ---------------------------------------------------------------------------
 // CANONICAL ROLE DEFAULT CAPABILITIES
 // Matches backend/app/core/rbac.py ROLE_TEMPLATES
@@ -312,13 +323,17 @@ export interface PatientTabVisibility {
 }
 
 export interface ActionPermissions {
-  createEditPatient: boolean;
+  // #6/#7/#8: create and edit are separate, each button follows the capability the API checks.
+  createPatient: boolean;
+  editPatient: boolean;
   deletePatient: boolean;
-  manageAppointments: boolean;
-  createEditSoapNote: boolean;
+  createAppointment: boolean;
+  editAppointment: boolean;
+  createAssessment: boolean;
+  editAssessment: boolean;
   createInvoiceRecordPayment: boolean;
   createSellPackage: boolean;
-  uploadDownloadDocuments: boolean;
+  uploadDocument: boolean;
   restoreDeletedRecords: boolean;
   manageUsersAndRoles: boolean;
   updateClinicSettings: boolean;
@@ -377,24 +392,26 @@ export function canPerformAction(
   if (!targetAction) return false;
 
   switch (targetAction) {
-    case 'createEditPatient':
-      return hasCapability('patients.create') || hasCapability('patients.edit');
+    case 'createPatient':
+      return hasCapability('patients.create');
+    case 'editPatient':
+      return hasCapability('patients.edit');
     case 'deletePatient':
       return hasCapability('patients.delete');
-    case 'manageAppointments':
-      return hasCapability('appointments.create') || hasCapability('appointments.edit');
-    case 'createEditSoapNote':
-      return (
-        hasCapability('treatments.create') ||
-        hasCapability('assessments.create') ||
-        hasCapability('assessments.edit')
-      );
+    case 'createAppointment':
+      return hasCapability('appointments.create');
+    case 'editAppointment':
+      return hasCapability('appointments.edit');
+    case 'createAssessment':
+      return hasCapability('assessments.create');
+    case 'editAssessment':
+      return hasCapability('assessments.edit');
     case 'createInvoiceRecordPayment':
       return hasCapability('invoices.create') || hasCapability('payments.record');
     case 'createSellPackage':
       return hasCapability('packages.create') || hasCapability('packages.assign');
-    case 'uploadDownloadDocuments':
-      return hasCapability('documents.upload') || hasCapability('documents.view');
+    case 'uploadDocument':
+      return hasCapability('documents.upload');
     case 'restoreDeletedRecords':
       return hasCapability('recyclebin.restore');
     case 'manageUsersAndRoles':
@@ -432,13 +449,16 @@ export function getPermissionsForRole(role?: UserRole | null): RolePermissions {
       billing: hasCapability('invoices.view'),
     },
     actions: {
-      createEditPatient: canPerformAction('createEditPatient'),
+      createPatient: canPerformAction('createPatient'),
+      editPatient: canPerformAction('editPatient'),
       deletePatient: canPerformAction('deletePatient'),
-      manageAppointments: canPerformAction('manageAppointments'),
-      createEditSoapNote: canPerformAction('createEditSoapNote'),
+      createAppointment: canPerformAction('createAppointment'),
+      editAppointment: canPerformAction('editAppointment'),
+      createAssessment: canPerformAction('createAssessment'),
+      editAssessment: canPerformAction('editAssessment'),
       createInvoiceRecordPayment: canPerformAction('createInvoiceRecordPayment'),
       createSellPackage: canPerformAction('createSellPackage'),
-      uploadDownloadDocuments: canPerformAction('uploadDownloadDocuments'),
+      uploadDocument: canPerformAction('uploadDocument'),
       restoreDeletedRecords: canPerformAction('restoreDeletedRecords'),
       manageUsersAndRoles: canPerformAction('manageUsersAndRoles'),
       updateClinicSettings: canPerformAction('updateClinicSettings'),

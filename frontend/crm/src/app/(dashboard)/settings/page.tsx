@@ -14,9 +14,7 @@ import { canAccessModule, hasCapability, usePermissionSubscription } from '../..
 import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CLIENT_TYPE_OPTIONS,
   CLINIC_PROFILE_KEYS,
-  type ClientType,
   type LogoBgMode,
   type ClinicProfile,
   useClinicSettings,
@@ -29,6 +27,7 @@ import {
   clinicProfileErrors,
 } from '../../../features/settings/profile';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
+import { ROLE_LABEL } from '../../../lib/workspaces';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
 import { AddUserSlideOver } from '../../../features/users/components/AddUserSlideOver';
 import { UserToolsSlideOver } from '../../../features/users/components/UserToolsSlideOver';
@@ -143,7 +142,6 @@ function SettingsPageContent() {
 
   const [clinicName, setClinicName] = useState('');
   const [patientCode, setPatientCode] = useState('');  // read-only (D-047)
-  const [clientType, setClientType] = useState<ClientType>('clinic');
   // null = no clinic colour, the AV Suite theme applies.
   const [brandColor, setBrandColor] = useState<string | null>(null);
   const [colorDirty, setColorDirty] = useState(false);
@@ -170,7 +168,6 @@ function SettingsPageContent() {
     if (clinicSettings) {
       setClinicName(clinicSettings.name || '');
       setPatientCode(clinicSettings.code || '');
-      setClientType(clinicSettings.client_type ?? 'clinic');
       setBrandColor(clinicSettings.branding_color ?? null);
       setColorDirty(false);
       setLogoBase64(clinicSettings.branding_logo_url ?? null);
@@ -237,10 +234,7 @@ function SettingsPageContent() {
     }
     try {
       await updateSettings.mutateAsync({
-        name: clinicName,
-        // D-047: the clinic code is set by AV only and is never sent from here.
-        // Only sent when it was changed (the API treats a missing value as unchanged).
-        ...(clientType !== (clinicSettings?.client_type ?? 'clinic') ? { client_type: clientType } : {}),
+        // The clinic name and code are set by AV only (L1, D-047) and are never sent from here.
         ...profilePayload,
         // Only send the colour when it was changed, so saving the name never
         // writes a default colour over the theme (null resets to the theme).
@@ -328,7 +322,7 @@ function SettingsPageContent() {
       header: 'Role',
       render: (u) => (
         <Badge tone={ROLE_TONE[u.role] ?? 'neutral'} className="whitespace-nowrap capitalize">
-          {u.role.replace(/_/g, ' ')}
+          {ROLE_LABEL[u.role] ?? u.role}
         </Badge>
       ),
     },
@@ -458,8 +452,8 @@ function SettingsPageContent() {
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Your clinic name, colour and logo appear in this CRM&apos;s sidebar and header, and on your public
-                  booking page.
+                  Your clinic name and logo appear in this CRM&apos;s sidebar, on your public booking page and on
+                  invoices and reports. The colour is used in the CRM sidebar.
                 </span>
               </div>
 
@@ -475,10 +469,14 @@ function SettingsPageContent() {
                       id="clinic-name"
                       type="text"
                       value={clinicName}
-                      onChange={(e) => setClinicName(e.target.value)}
-                      disabled={!canEditClinic}
-                      className={inputClass}
+                      readOnly
+                      aria-readonly="true"
+                      aria-describedby="clinic-name-help"
+                      className={`${inputClass} cursor-default bg-canvas`}
                     />
+                    <p id="clinic-name-help" className="mt-1.5 text-xs text-muted">
+                      Contact AV support to change.
+                    </p>
                   </div>
 
                   <div>
@@ -501,24 +499,6 @@ function SettingsPageContent() {
                       </span>
                       . Set by AV Suite when your clinic was set up and it cannot be changed here. Contact AV support if it is wrong.
                     </p>
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="client-type">Client type</FieldLabel>
-                    <select
-                      id="client-type"
-                      value={clientType}
-                      onChange={(e) => setClientType(e.target.value as ClientType)}
-                      disabled={!canEditClinic}
-                      className={`${inputClass} max-w-[14rem]`}
-                    >
-                      {CLIENT_TYPE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1.5 text-xs text-muted">Clinic, hospital or home care service.</p>
                   </div>
 
                   <div>

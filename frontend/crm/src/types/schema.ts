@@ -4229,12 +4229,6 @@ export interface components {
              */
             branding_logo_url?: string | null;
             /**
-             * Client Type
-             * @default clinic
-             * @enum {string}
-             */
-            client_type: "clinic" | "hospital" | "home_care";
-            /**
              * Code
              * @description Prefix of the Patient ID, e.g. ADP in ADP-000003.
              */
@@ -4315,7 +4309,7 @@ export interface components {
         ClinicSettingsUpdate: {
             /**
              * Name
-             * @description Updated clinic name.
+             * @description Read-only for clinics (L1): a value equal to the current name is ignored, any other value is refused with 422 CLINIC_NAME_READ_ONLY. AV support changes it in the Control Center.
              */
             name?: string | null;
             /**
@@ -4324,14 +4318,8 @@ export interface components {
              */
             branding_logo_url?: string | null;
             /**
-             * Client Type
-             * @default clinic
-             * @enum {string}
-             */
-            client_type: "clinic" | "hospital" | "home_care";
-            /**
              * Code
-             * @description Prefix of the Patient ID: 1 to 6 capital letters or digits. Must be unused by other clinics.
+             * @description Read-only for clinics (D-047): a value equal to the current code is ignored, any other value is refused with 422 CLINIC_CODE_READ_ONLY. AV support changes it in the Control Center.
              */
             code?: string | null;
             /**
@@ -4339,11 +4327,6 @@ export interface components {
              * @description Updated branding color hex string.
              */
             branding_color?: string | null;
-            /**
-             * Is Documents Enabled
-             * @description Toggle document storage bucket on/off.
-             */
-            is_documents_enabled?: boolean | null;
             /** Address Line */
             address_line?: string | null;
             /** City */

@@ -138,7 +138,7 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
           {errors.role && <p className={errorText}>{errors.role}</p>}
         </div>
         {canSetTools && role && (
-          <ToolCheckboxes value={tools} onChange={setTools} available={myTools?.available} labels={myTools?.labels} role={role} />
+          <ToolCheckboxes value={tools} onChange={setTools} available={myTools?.available} role={role} />
         )}
         <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
           <Button type="button" variant="ghost" onClick={onClose}>

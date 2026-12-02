@@ -143,10 +143,10 @@ function PatientsPageContent() {
       <div className="space-y-6">
         <PageHeader
           title="Patients Directory"
-          subtitle="Manage patient records & clinical workspaces"
+          subtitle="Manage patient records and clinical notes"
           actions={
             <>
-              {canPerformAction('createEditPatient') && (
+              {canPerformAction('createPatient') && (
                 <Button onClick={() => setIsAddOpen(true)}>
                   <Plus className="h-4 w-4" />
                   <span>Add Patient</span>

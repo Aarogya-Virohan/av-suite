@@ -13,6 +13,7 @@ import { API_BASE_URL } from '../../../lib/api-client';
 import { getStoredToken } from '../../../lib/auth';
 
 import { usePatientDocuments, useUploadPatientDocument } from '../api';
+import { canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 
 const CATEGORIES: { value: PatientDocumentFormValues['category']; label: string }[] = [
   { value: 'medical_report', label: 'Medical Report' },
@@ -27,6 +28,8 @@ const categoryLabel = (v: string) => CATEGORIES.find((c) => c.value === v)?.labe
 const docDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function DocumentsTab({ patientId }: { patientId: string }) {
+  usePermissionSubscription();
+  const canUpload = canPerformAction('uploadDocument');
   const { data: response, isLoading } = usePatientDocuments(patientId);
   const documents = response?.items || [];
   const [isSlideOpen, setIsSlideOpen] = useState(false);
@@ -119,10 +122,12 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
           <h3 className="font-display text-base font-bold text-ink">Patient Documents</h3>
           <p className="text-xs text-muted">Medical reports, scans, prescriptions and consent forms</p>
         </div>
-        <Button onClick={openUpload}>
-          <Plus className="h-4 w-4" />
-          <span>Upload Document</span>
-        </Button>
+        {canUpload && (
+          <Button onClick={openUpload}>
+            <Plus className="h-4 w-4" />
+            <span>Upload Document</span>
+          </Button>
+        )}
       </div>
 
       <Card className="overflow-hidden">

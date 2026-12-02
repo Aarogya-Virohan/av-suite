@@ -51,7 +51,7 @@ export function UserToolsSlideOver({ isOpen, onClose, user }: { isOpen: boolean;
         ) : error ? (
           <p className="text-sm font-medium text-danger">{(error as Error).message || 'Could not load tool access'}</p>
         ) : (
-          <ToolCheckboxes value={value} onChange={(v) => { setValue(v); setSaveError(''); }} available={data?.available} labels={data?.labels} role={data?.role ?? user?.role} />
+          <ToolCheckboxes value={value} onChange={(v) => { setValue(v); setSaveError(''); }} available={data?.available} role={data?.role ?? user?.role} />
         )}
         {saveError && (
           <div role="alert" className="rounded-xl border border-danger/30 bg-danger-wash p-3 text-sm font-medium text-danger">

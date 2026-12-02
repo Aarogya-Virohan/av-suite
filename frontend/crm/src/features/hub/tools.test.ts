@@ -62,3 +62,46 @@ describe('effectiveProductKeys (U4)', () => {
     expect(toolState(ex, keys, { 'exercises.view': 'all' }).kind).toBe('open');
   });
 });
+
+describe('visibleToolState (D5/D6)', () => {
+  it('hides a tool that is not in the plan and one without an address; keeps the others', async () => {
+    const { TOOLS, visibleToolState } = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
+    const posture = TOOLS.find((t) => t.key === 'posture')!;
+    expect(visibleToolState(posture, new Set(['crm']), { 'posture.view': 'all' })).toBeNull();
+    expect(visibleToolState(posture, new Set(['posture-tool']), { 'posture.view': 'none' })).toEqual({ kind: 'no-access' });
+    expect(visibleToolState(posture, new Set(['posture-tool']), { 'posture.view': 'all' })).toEqual({ kind: 'open', href: '/posture' });
+    const a = await load({ NEXT_PUBLIC_BASE_PATH: '' });
+    const ex = a.TOOLS.find((t) => t.key === 'exercises')!;
+    expect(a.visibleToolState(ex, new Set(['exercise-library']), { 'exercises.view': 'all' })).toBeNull();
+  });
+
+  it('the only state text left is the access one', async () => {
+    const { TOOL_STATE_TEXT } = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
+    expect(TOOL_STATE_TEXT).toEqual({ 'no-access': 'Ask your admin for access' });
+  });
+});
+
+describe('tool names (D1)', () => {
+  it('one name per tool, no "AI"', async () => {
+    const { TOOLS } = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
+    expect(TOOLS.map((t) => t.label)).toEqual(['Exercise Library', 'Posture Analysis', 'Psychosocial Screening']);
+  });
+});
+
+describe('toolLink (patient page)', () => {
+  it('hub mode: same window links with ?return= to this patient; EL is the base URL', async () => {
+    const { toolLink } = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
+    expect(toolLink('exercises', 'p1')).toBe('/exercises?return=/crm/patients/p1');
+    expect(toolLink('posture', 'p1')).toBe('/posture/analyze?patient_id=p1&return=/crm/patients/p1');
+    expect(toolLink('screening', 'p1')).toBe('/screening/patients/p1?return=/crm/patients/p1');
+  });
+  it('standalone: no return parameter, EL still without /prescribe', async () => {
+    const { toolLink } = await load({
+      NEXT_PUBLIC_BASE_PATH: '',
+      NEXT_PUBLIC_EXERCISE_APP_URL: 'https://el.example.app/',
+      NEXT_PUBLIC_POSTURE_APP_URL: 'https://po.example.app',
+    });
+    expect(toolLink('exercises', 'p1')).toBe('https://el.example.app');
+    expect(toolLink('posture', 'p1')).toBe('https://po.example.app/analyze?patient_id=p1');
+  });
+});
