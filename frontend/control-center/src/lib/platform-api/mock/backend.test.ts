@@ -216,3 +216,73 @@ describe('mock state persistence', () => {
     expect((await again.getOrganization(org.id)).data.status).toBe('suspended');
   });
 });
+
+describe('clinic onboarding (D-045 .. D-047)', () => {
+  let backend: MockPlatformBackend;
+  let owner: PlatformApi;
+  let support: PlatformApi;
+
+  const body = (over: Record<string, unknown> = {}) => ({
+    name: 'Sahaj Physio',
+    code: 'sjp',
+    type: 'clinic' as const,
+    tools: ['crm'],
+    owner: { first_name: 'Asha', last_name: 'Rao', email: 'Asha.Rao@Example.com' },
+    reason: 'New customer',
+    ...over,
+  });
+
+  beforeEach(async () => {
+    backend = new MockPlatformBackend({ now: () => NOW });
+    owner = (await signIn(backend, 'onkar@av-console.mock')).api;
+    support = (await signIn(backend, 'support@av-console.mock')).api;
+  });
+
+  it('creates clinic + owner, returns the temp password once and leaves no secret in audit or reads', async () => {
+    const res = await owner.onboardClinic(body());
+    expect(res.data.clinic.code).toBe('SJP');
+    expect(res.data.owner.email).toBe('asha.rao@example.com');
+    expect(res.data.temp_password.length).toBeGreaterThanOrEqual(10);
+    const detail = await owner.getClinic(res.data.clinic.id);
+    expect(JSON.stringify(detail)).not.toContain(res.data.temp_password);
+    const audit = await owner.listAuditLogs({ clinic_id: res.data.clinic.id });
+    expect(audit.data.map((a) => a.action)).toContain('clinic.onboarded');
+    expect(JSON.stringify(audit)).not.toContain(res.data.temp_password);
+    expect(detail.data.products.map((p) => p.product_key)).toEqual(['crm']);
+  });
+
+  it('refuses a taken code (any case) and a taken owner email with 409', async () => {
+    await owner.onboardClinic(body());
+    await expectError(owner.onboardClinic(body({ name: 'Other', owner: { first_name: 'B', last_name: 'C', email: 'b@example.com' } })), 409, 'code_taken');
+    await expectError(owner.onboardClinic(body({ code: 'ZZ9', name: 'Other' })), 409, 'email_taken');
+  });
+
+  it('validates code, owner and reason, and keeps Support out', async () => {
+    await expectError(owner.onboardClinic(body({ code: 'A' })), 422, 'VALIDATION_ERROR');
+    await expectError(owner.onboardClinic(body({ code: 'TOOLONG7' })), 422, 'VALIDATION_ERROR');
+    await expectError(owner.onboardClinic(body({ reason: ' ' })), 422, 'VALIDATION_ERROR');
+    await expectError(owner.onboardClinic(body({ owner: { first_name: 'A', last_name: 'B', email: 'nope' } })), 422, 'VALIDATION_ERROR');
+    await expectError(support.onboardClinic(body()), 403, 'FORBIDDEN');
+  });
+
+  it('resets the owner password with a new value each time', async () => {
+    const created = await owner.onboardClinic(body());
+    const a = await owner.resetOwnerPassword(created.data.clinic.id);
+    const b = await owner.resetOwnerPassword(created.data.clinic.id);
+    expect(a.data.temp_password).not.toBe(b.data.temp_password);
+    expect(a.data.temp_password).not.toBe(created.data.temp_password);
+    await expectError(support.resetOwnerPassword(created.data.clinic.id), 403, 'FORBIDDEN');
+  });
+
+  it('changes the code before the first document and refuses after it', async () => {
+    const created = await owner.onboardClinic(body());
+    const changed = await owner.changeClinicCode(created.data.clinic.id, { code: 'NEW1', reason: 'Typo' });
+    expect(changed.data.code).toBe('NEW1');
+    await expectError(owner.changeClinicCode(created.data.clinic.id, { code: 'NEW1X!', reason: 'x' }), 422, 'VALIDATION_ERROR');
+    const used = (await owner.listOrganizations({ page_size: 100 })).data.flatMap((o) => [o.id]);
+    const clinics = (await Promise.all(used.map((id) => owner.getOrganization(id)))).flatMap((o) => o.data.clinics);
+    const withActivity = clinics.find((c) => c.last_activity_at !== null)!;
+    await expectError(owner.changeClinicCode(withActivity.id, { code: 'ABCD', reason: 'x' }), 409, 'code_locked');
+    await expectError(owner.changeClinicCode(created.data.clinic.id, { code: withActivity.code ?? 'ZZ', reason: 'x' }), 409, 'code_taken');
+  });
+});

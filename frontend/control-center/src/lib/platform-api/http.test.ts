@@ -149,3 +149,27 @@ describe('http adapter: errors', () => {
     await expect(api.getOverview()).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
   });
 });
+
+describe('http adapter: onboarding routes', () => {
+  it('posts to /clinics, /clinics/{id}/owner/reset-password and patches /clinics/{id}/code', async () => {
+    const { api } = make();
+    reply = () => ({ status: 200, body: { data: { temp_password: 'x' }, meta: null } });
+    await api.onboardClinic({ name: 'A', code: 'AB', type: 'clinic', tools: [], owner: { first_name: 'a', last_name: 'b', email: 'a@b.co' }, reason: 'r' });
+    await api.resetOwnerPassword('c 1');
+    await api.changeClinicCode('c1', { code: 'AB', reason: 'r' });
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      'POST /api/v1/platform/clinics',
+      'POST /api/v1/platform/clinics/c%201/owner/reset-password',
+      'PATCH /api/v1/platform/clinics/c1/code',
+    ]);
+  });
+
+  it('accepts the bare contract object and returns it as an envelope, so a one-time password is never lost', async () => {
+    const { api } = make();
+    reply = () => ({ status: 200, body: { clinic: { id: 'c1' }, owner: { id: 'u1', email: 'a@b.co' }, temp_password: 'Abc123xyz9' } });
+    const res = await api.onboardClinic({ name: 'A', code: 'AB', type: 'clinic', tools: [], owner: { first_name: 'a', last_name: 'b', email: 'a@b.co' }, reason: 'r' });
+    expect(res.data.temp_password).toBe('Abc123xyz9');
+    reply = () => ({ status: 200, body: { temp_password: 'Zzz999aaaa' } });
+    expect((await api.resetOwnerPassword('c1')).data.temp_password).toBe('Zzz999aaaa');
+  });
+});

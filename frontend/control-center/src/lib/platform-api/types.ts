@@ -254,6 +254,8 @@ export interface ClinicListItem {
   organization_id: string;
   name: string;
   slug: string;
+  /** Patient ID prefix (D-047). Older backends do not send it. */
+  code?: string | null;
   type: ClinicType;
   status: AccountStatus;
   staff_count: number;
@@ -266,6 +268,58 @@ export interface ClinicCreate {
   name: string;
   slug: string;
   type: ClinicType;
+  reason: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Clinic onboarding (D-045 .. D-047)                                  */
+/* ------------------------------------------------------------------ */
+
+/** Client type of a new clinic (POST /platform/clinics). Not the same list as ClinicType. */
+export const CLIENT_TYPES = ['clinic', 'hospital', 'home_care'] as const;
+export type ClientType = (typeof CLIENT_TYPES)[number];
+
+/** Clinic code: 2 to 6 capital letters or digits, globally unique (D-047). */
+export const CLINIC_CODE_MIN = 2;
+export const CLINIC_CODE_MAX = 6;
+export const CLINIC_CODE_PATTERN = /^[A-Z0-9]{2,6}$/;
+
+export interface OwnerCreate {
+  first_name: string;
+  last_name: string;
+  /** The owner's own real email: it is the login ID. */
+  email: string;
+  phone?: string | null;
+}
+
+/** POST /platform/clinics: one transaction, clinic + owner. */
+export interface ClinicOnboardRequest {
+  name: string;
+  code: string;
+  type: ClientType;
+  /** Product ids to switch on. */
+  tools: ProductKey[];
+  owner: OwnerCreate;
+  organization_id?: string | null;
+  reason: string;
+}
+
+/**
+ * Answer of onboarding and of owner reset. `temp_password` exists only in
+ * this one response: it must be shown once and never stored, logged or cached.
+ */
+export interface TempPasswordResult {
+  temp_password: string;
+}
+
+export interface ClinicOnboardResponse extends TempPasswordResult {
+  clinic: ClinicListItem;
+  owner: { id: string; email: string };
+}
+
+/** PATCH /platform/clinics/{id}/code: 409 once the clinic has a document. */
+export interface ClinicCodeChangeRequest {
+  code: string;
   reason: string;
 }
 

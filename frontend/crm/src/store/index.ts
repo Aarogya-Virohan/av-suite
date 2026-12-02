@@ -29,10 +29,15 @@ interface AuthState {
   userId: string | null;
   clinicId: string | null;
   role: UserRole | null;
+  /** The signed-in user's login email (from /auth/me). */
+  email: string | null;
+  /** D-045: first sign-in with a temporary password. Nothing else in the CRM is usable until it is changed. */
+  mustChangePassword: boolean;
   isAuthenticated: boolean;
   capabilities: Record<string, string>;
   clinic: ClinicBranding | null;
   setToken: (token: string, refreshToken?: string) => void;
+  setMustChangePassword: (value: boolean) => void;
   initializeFromStorage: () => void;
   fetchMe: () => Promise<void>;
   logout: () => void;
@@ -51,9 +56,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   userId: null,
   clinicId: null,
   role: null,
+  email: null,
+  mustChangePassword: false,
   isAuthenticated: false,
   capabilities: {},
   clinic: null,
+  setMustChangePassword: (value: boolean) => set({ mustChangePassword: value }),
   setToken: (token: string) => {
     const claims = parseJwt(token);
     set({
@@ -86,6 +94,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       userId: null,
       clinicId: null,
       role: null,
+      email: null,
+      mustChangePassword: false,
       capabilities: {},
       clinic: null,
       isAuthenticated: false,
@@ -96,10 +106,14 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await apiClient.get('/auth/me');
       const data = res.data?.data || res.data;
       if (data) {
+        const mustChange = data.user?.must_change_password ?? data.must_change_password;
         set({
           userId: data.user?.id || null,
           clinicId: data.user?.clinic_id || null,
           role: data.user?.role || null,
+          email: data.user?.email || null,
+          // A missing flag (older backend, or an answer without it) leaves the current value alone.
+          ...(typeof mustChange === 'boolean' ? { mustChangePassword: mustChange } : {}),
           clinic: data.clinic || null,
           capabilities: data.capabilities || {},
           isAuthenticated: true,
@@ -119,6 +133,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       userId: null,
       clinicId: null,
       role: null,
+      email: null,
+      mustChangePassword: false,
       capabilities: {},
       clinic: null,
       isAuthenticated: false,

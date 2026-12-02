@@ -3,16 +3,19 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Activity, ArrowLeft, Ban, Boxes, Clock, Loader2, Pencil, Play, Users } from 'lucide-react';
+import { Activity, ArrowLeft, Ban, Boxes, Clock, KeyRound, Loader2, Pencil, Play, Tag, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { RequirePermission } from '@/components/auth/RequirePermission';
 import { ReasonActionSlideOver } from '@/components/forms/ReasonActionSlideOver';
 import { Badge, Button, Card, CardHeader, KpiCard, PageHeader } from '@/components/ui/brand';
 import { ErrorCard } from '@/components/ui/ErrorCard';
+import { SlideOver } from '@/components/ui/SlideOver';
+import { TempPasswordModal } from '@/components/forms/TempPasswordModal';
 import { productLabel, useProductCatalog } from '@/features/catalog/hooks';
 import { EntitlementEditor } from '@/features/clinics/EntitlementEditor';
 import { ACCESS_LABEL, ACCESS_TONE, accessState, isoToUntilDate } from '@/features/clinics/entitlement';
-import { useClinic, useSetClinicStatus } from '@/features/clinics/hooks';
+import { ChangeCodeSlideOver } from '@/features/clinics/ChangeCodeSlideOver';
+import { useClinic, useResetOwnerPassword, useSetClinicStatus } from '@/features/clinics/hooks';
 import { formatDate, formatNumber, formatRelative, STATUS_LABEL, STATUS_TONE } from '@/lib/format';
 import { errorMessage } from '@/lib/platform-api/errors';
 import type { Entitlement, ProductCatalogItem } from '@/lib/platform-api/types';
@@ -34,6 +37,11 @@ function ClinicDetail() {
   const canGrant = useCan('platform.entitlements.manage');
   const setStatus = useSetClinicStatus(id);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  // Held only until the operator confirms "I have saved it".
+  const [issued, setIssued] = useState<string | null>(null);
+  const resetOwner = useResetOwnerPassword(id);
   const [editing, setEditing] = useState<ProductCatalogItem | null>(null);
 
   if (query.isLoading) {
@@ -76,13 +84,23 @@ function ClinicDetail() {
             <Badge tone={STATUS_TONE[clinic.status]}>{STATUS_LABEL[clinic.status]}</Badge>
           </span>
         }
-        subtitle={`${clinic.slug} · added ${formatDate(clinic.created_at)}`}
+        subtitle={`${clinic.slug} · code ${clinic.code ?? 'not set'} · added ${formatDate(clinic.created_at)}`}
         actions={
           canManage ? (
-            <Button variant="secondary" onClick={() => setStatusOpen(true)}>
-              {suspended ? <Play className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
-              <span>{suspended ? 'Activate' : 'Suspend'}</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button variant="secondary" onClick={() => setCodeOpen(true)}>
+                <Tag className="h-4 w-4" />
+                <span>Change code</span>
+              </Button>
+              <Button variant="secondary" onClick={() => setResetOpen(true)}>
+                <KeyRound className="h-4 w-4" />
+                <span>Reset owner password</span>
+              </Button>
+              <Button variant="secondary" onClick={() => setStatusOpen(true)}>
+                {suspended ? <Play className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                <span>{suspended ? 'Activate' : 'Suspend'}</span>
+              </Button>
+            </div>
           ) : null
         }
       />
@@ -239,6 +257,59 @@ function ClinicDetail() {
           )
         }
       />
+
+      <ChangeCodeSlideOver
+        clinicId={clinic.id}
+        clinicName={clinic.name}
+        currentCode={clinic.code}
+        isOpen={codeOpen}
+        onClose={() => setCodeOpen(false)}
+      />
+
+      <SlideOver
+        isOpen={resetOpen}
+        onClose={resetOwner.isPending ? () => undefined : () => setResetOpen(false)}
+        title="Reset owner password"
+        subtitle={clinic.name}
+      >
+        <div className="space-y-5">
+          <p className="rounded-xl border border-line bg-canvas p-4 text-sm text-ink-2">
+            This makes a new temporary password for the clinic owner. It is shown once, here. The owner is signed out everywhere and must choose
+            their own password at the next sign-in.
+          </p>
+          {resetOwner.isError ? (
+            <p role="alert" className="rounded-[10px] border border-danger/20 bg-danger-wash px-3 py-2.5 text-sm font-medium text-danger">
+              {errorMessage(resetOwner.error)}
+            </p>
+          ) : null}
+          <div className="flex flex-col-reverse gap-2.5 border-t border-line pt-5 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" className="h-11 sm:h-10" disabled={resetOwner.isPending} onClick={() => setResetOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="h-11 sm:h-10"
+              disabled={resetOwner.isPending}
+              onClick={() =>
+                resetOwner.mutate(undefined, {
+                  onSuccess: (result) => {
+                    setIssued(result.temp_password);
+                    resetOwner.reset();
+                    setResetOpen(false);
+                  },
+                })
+              }
+            >
+              {resetOwner.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Make new password
+            </Button>
+          </div>
+        </div>
+      </SlideOver>
+
+      {issued ? (
+        <TempPasswordModal title="New owner password" who={`Clinic: ${clinic.name}`} password={issued} onClose={() => setIssued(null)} />
+      ) : null}
 
       <EntitlementEditor
         clinicId={clinic.id}

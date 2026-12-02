@@ -7,11 +7,11 @@ import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { AuditLog, User } from '../../../types/api';
-import { useUsers, useDeleteUser } from '../../../features/users/api';
+import { useUsers, useDeleteUser, useResetUserPassword } from '../../../features/users/api';
 import { useAuditLogs } from '../../../features/audit/api';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLIENT_TYPE_OPTIONS,
@@ -28,7 +28,7 @@ import {
   type ProfileForm,
   clinicProfileErrors,
 } from '../../../features/settings/profile';
-import { CLINIC_CODE_PATTERN, formatPatientNumber, normalizeClinicCode } from '../../../lib/patientNumber';
+import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
 import { AddUserSlideOver } from '../../../features/users/components/AddUserSlideOver';
 import { UserToolsSlideOver } from '../../../features/users/components/UserToolsSlideOver';
@@ -50,8 +50,10 @@ import {
 import { cn } from '../../../lib/cn';
 import { asset } from '../../../lib/hub';
 import { LogoLetterheadField } from '../../../features/settings/components/LogoLetterheadField';
+import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
+import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
 
-type TabKey = 'clinic' | 'fees' | 'users' | 'audit';
+type TabKey = 'clinic' | 'fees' | 'users' | 'audit' | 'account';
 
 /** The AV Suite theme colour (globals.css --brand-navy). Used when a clinic has no colour of its own. */
 const THEME_DEFAULT_COLOR = '#0b1238';
@@ -110,7 +112,6 @@ function SettingsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const userId = useAuthStore((s) => s.userId);
 
-  const hasAccess = canAccessModule('settings');
   const canViewClinic = hasCapability('settings.view');
   const canEditClinic = hasCapability('settings.edit');
   const canViewUsers = hasCapability('users.view');
@@ -129,15 +130,19 @@ function SettingsPageContent() {
     { key: 'fees', label: 'Fee List', icon: IndianRupee, visible: canViewFees },
     { key: 'users', label: 'User Management', icon: Users, visible: canViewUsers },
     { key: 'audit', label: 'Audit Log', icon: FileText, visible: canViewAudit },
+    // D-045: every signed-in user can change their own password.
+    { key: 'account', label: 'My account', icon: UserCircle, visible: true },
   ];
   const visibleTabs = tabs.filter((t) => t.visible);
-  const [selectedTab, setSelectedTab] = useState<TabKey | null>(null);
+  // ?tab=account opens My account directly (staff without Settings access reach it from the sidebar).
+  const [selectedTab, setSelectedTab] = useState<TabKey | null>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'account' ? 'account' : null,
+  );
   const activeTab: TabKey | null =
     selectedTab && visibleTabs.some((t) => t.key === selectedTab) ? selectedTab : visibleTabs[0]?.key ?? null;
 
   const [clinicName, setClinicName] = useState('');
-  const [patientCode, setPatientCode] = useState('');
-  const [patientCodeError, setPatientCodeError] = useState<string | null>(null);
+  const [patientCode, setPatientCode] = useState('');  // read-only (D-047)
   const [clientType, setClientType] = useState<ClientType>('clinic');
   // null = no clinic colour, the AV Suite theme applies.
   const [brandColor, setBrandColor] = useState<string | null>(null);
@@ -150,6 +155,7 @@ function SettingsPageContent() {
   const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [toolsUser, setToolsUser] = useState<User | null>(null);
+  const [resetUser, setResetUser] = useState<User | null>(null);
   const auditList = useListState(AUDIT_LIST);
   const auditPage = auditList.state.page;
   const auditOnlyMine = auditList.state.filters.mine === '1';
@@ -164,7 +170,6 @@ function SettingsPageContent() {
     if (clinicSettings) {
       setClinicName(clinicSettings.name || '');
       setPatientCode(clinicSettings.code || '');
-      setPatientCodeError(null);
       setClientType(clinicSettings.client_type ?? 'clinic');
       setBrandColor(clinicSettings.branding_color ?? null);
       setColorDirty(false);
@@ -220,10 +225,7 @@ function SettingsPageContent() {
     }
     const problems = clinicProfileErrors(profile);
     setProfileErrors(problems);
-    const typedCode = normalizeClinicCode(patientCode);
-    const codeProblem = typedCode ? null : 'Use 1 to 6 capital letters or digits (A-Z, 0-9).';
-    setPatientCodeError(codeProblem);
-    if (Object.keys(problems).length > 0 || codeProblem) {
+    if (Object.keys(problems).length > 0) {
       toast.error('Check the clinic details');
       return;
     }
@@ -236,8 +238,7 @@ function SettingsPageContent() {
     try {
       await updateSettings.mutateAsync({
         name: clinicName,
-        // Only sent when it was changed.
-        ...(typedCode && typedCode !== clinicSettings?.code ? { code: typedCode } : {}),
+        // D-047: the clinic code is set by AV only and is never sent from here.
         // Only sent when it was changed (the API treats a missing value as unchanged).
         ...(clientType !== (clinicSettings?.client_type ?? 'clinic') ? { client_type: clientType } : {}),
         ...profilePayload,
@@ -250,9 +251,7 @@ function SettingsPageContent() {
       });
       toast.success('Clinic settings saved');
     } catch (err: any) {
-      const message: string = err?.message || 'Failed to save clinic settings';
-      if (/clinic code/i.test(message)) setPatientCodeError(message);
-      toast.error(message);
+      toast.error(err?.message || 'Failed to save clinic settings');
     }
   };
 
@@ -383,6 +382,15 @@ function SettingsPageContent() {
               <span className="whitespace-nowrap">Edit Permissions</span>
             </button>
           )}
+          {isAdmin && u.id !== userId && u.is_active && (
+            <button
+              onClick={() => setResetUser(u)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Reset password
+            </button>
+          )}
           {canDeleteUser && u.id !== userId && (
             <button
               onClick={async () => {
@@ -408,7 +416,8 @@ function SettingsPageContent() {
     },
   ];
 
-  if (!hasAccess || visibleTabs.length === 0) {
+  // My account is open to everyone, so only an empty tab list restricts the page.
+  if (visibleTabs.length === 0) {
     // AccessRestricted renders its own AppShell.
     return <AccessRestricted message="Clinic settings are restricted." />;
   }
@@ -478,27 +487,19 @@ function SettingsPageContent() {
                       id="clinic-code"
                       type="text"
                       value={patientCode}
-                      maxLength={6}
-                      autoCapitalize="characters"
+                      readOnly
+                      aria-readonly="true"
                       autoComplete="off"
                       spellCheck={false}
-                      aria-invalid={patientCodeError ? true : undefined}
                       aria-describedby="clinic-code-help"
-                      onChange={(e) => {
-                        setPatientCode(e.target.value.toUpperCase());
-                        setPatientCodeError(null);
-                      }}
-                      disabled={!canEditClinic}
-                      className={`${inputClass} max-w-[10rem] font-mono uppercase${patientCodeError ? ' border-danger' : ''}`}
+                      className={`${inputClass} max-w-[10rem] cursor-default bg-canvas font-mono uppercase`}
                     />
-                    {patientCodeError && <p className="mt-1.5 text-xs font-medium text-danger">{patientCodeError}</p>}
                     <p id="clinic-code-help" className="mt-1.5 text-xs text-muted">
                       Starts every Patient ID, for example{' '}
                       <span className="font-mono font-semibold text-ink-2">
                         {formatPatientNumber(123, clinicName, CLINIC_CODE_PATTERN.test(patientCode.trim().toUpperCase()) ? patientCode.trim().toUpperCase() : clinicSettings?.code)}
                       </span>
-                      . 1 to 6 capital letters or digits. Changing it changes the Patient ID of every patient on screen,
-                      in new PDFs and in WhatsApp messages. PDFs and messages already sent keep the old one.
+                      . Set by AV Suite when your clinic was set up and it cannot be changed here. Contact AV support if it is wrong.
                     </p>
                   </div>
 
@@ -655,6 +656,8 @@ function SettingsPageContent() {
           </form>
         )}
 
+        {activeTab === 'account' && <MyAccountPanel />}
+
         {activeTab === 'fees' && <FeeListPanel canEdit={isAdmin} />}
 
         {/* User Management Tab */}
@@ -717,6 +720,7 @@ function SettingsPageContent() {
       </div>
 
       <AddUserSlideOver isOpen={isAddUserOpen} onClose={() => setIsAddUserOpen(false)} />
+      <ResetPasswordSlideOver user={resetUser} onClose={() => setResetUser(null)} />
       <UserToolsSlideOver isOpen={!!toolsUser} onClose={() => setToolsUser(null)} user={toolsUser} />
       <UserPermissionsSlideOver
         isOpen={isPermissionsOpen}

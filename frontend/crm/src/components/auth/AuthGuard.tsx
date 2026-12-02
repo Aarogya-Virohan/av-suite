@@ -6,11 +6,13 @@ import { getStoredToken, isTokenExpired } from '../../lib/auth';
 import { useAuthStore } from '../../store';
 import { Loader2 } from 'lucide-react';
 import { asset, redirectToHubLogin } from '../../lib/hub';
+import { ForcePasswordChange } from './ForcePasswordChange';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const setToken = useAuthStore((s) => s.setToken);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const mustChangePassword = useAuthStore((s) => s.mustChangePassword);
   const [isChecking, setIsChecking] = useState(true);
 
   const checkAuth = React.useCallback(async () => {
@@ -50,6 +52,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+
+  // D-045: nothing else in the CRM is usable on a temporary password.
+  if (mustChangePassword) return <ForcePasswordChange />;
 
   return <>{children}</>;
 }
