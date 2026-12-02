@@ -8,7 +8,7 @@ import { clearStoredToken } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { Avatar } from '@/components/ui/brand';
 import { useMe } from './session-context';
-import { asset, redirectToHubLogin } from '@/lib/hub';
+import { asset, redirectToHubLogin, toolUrl } from '@/lib/hub';
 import { BackToCrm } from '@/components/BackToCrm';
 import { roleLabel } from '@/lib/roles';
 import { TOOL_NAMES } from '@/lib/tool-names';
@@ -17,10 +17,13 @@ const NAV = [
   { href: '/sessions', label: 'Screenings', icon: ClipboardList, capability: 'screening.view' },
   { href: '/links', label: 'Sent links', icon: Send, capability: 'screening.assign' },
   { href: '/patients', label: 'Patients', icon: Users, capability: 'patients.view' },
-  { href: '/access', label: 'CRM Tool Access', icon: ShieldCheck, capability: 'permissions.edit' },
   { href: '/reports', label: 'Reports', icon: BarChart3, capability: 'screening.aggregates' },
   { href: '/settings', label: 'Settings', icon: SlidersHorizontal, capability: 'screening.configure' },
 ] as const;
+
+/** Who may use this tool is set in the CRM (Tool Access); there is no second editor here. */
+const crmBase = toolUrl('crm');
+const CRM_ACCESS_URL = crmBase ? `${crmBase}/settings` : null;
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -45,6 +48,16 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
+      {CRM_ACCESS_URL && me.capabilities.includes('permissions.edit') ? (
+        <a
+          href={CRM_ACCESS_URL}
+          data-testid="manage-access-in-crm"
+          className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm font-semibold text-[#b9c0e0] transition-colors hover:bg-white/5 hover:text-white"
+        >
+          <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          Manage access in CRM
+        </a>
+      ) : null}
     </nav>
   );
 }

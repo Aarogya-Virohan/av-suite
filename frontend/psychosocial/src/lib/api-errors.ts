@@ -9,13 +9,21 @@ export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
 
 export const PERMISSION_DENIED_MESSAGE = 'You do not have permission for this action.';
 
+/** 403 PRODUCT_NOT_ENTITLED: only AV can switch a tool on (Control Center), so a clinic admin cannot fix it. */
+export const PRODUCT_NOT_ENTITLED_CODE = 'PRODUCT_NOT_ENTITLED';
+export const TOOL_NOT_ENABLED_MESSAGE = 'This tool is not enabled for your clinic. Contact AV support.';
+
 /** The backend's raw capability text ("Missing required capability: documents.upload"). */
 export function isRawCapabilityMessage(message: string | null | undefined): boolean {
   return typeof message === 'string' && /missing required capability/i.test(message);
 }
 
-/** Message to show for a 403: the generic sentence when the backend sent a raw capability key. */
-export function permissionSafeMessage(status: number, message: string | undefined): string | undefined {
+/**
+ * Message to show for a 403: "not enabled, contact AV support" for a tool the clinic does not have,
+ * the generic sentence when the backend sent a raw capability key.
+ */
+export function permissionSafeMessage(status: number, message: string | undefined, code?: string | null): string | undefined {
+  if (status === 403 && code === PRODUCT_NOT_ENTITLED_CODE) return TOOL_NOT_ENABLED_MESSAGE;
   if (status === 403 && isRawCapabilityMessage(message)) return PERMISSION_DENIED_MESSAGE;
   return message;
 }

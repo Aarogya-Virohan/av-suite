@@ -117,7 +117,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 
 
   // A raw capability key never reaches the screen.
-  message = permissionSafeMessage(response.status, message);
+  message = permissionSafeMessage(response.status, message, code);
   // Temporary password: the CRM holds the change-password screen.
   handlePasswordChangeRequired(response.status, code);
 

@@ -15,6 +15,7 @@ import { redirectToHubLogin } from '@/lib/hub';
 import { getSuspended } from '@/lib/suspended';
 import { BackToCrm } from '@/components/BackToCrm';
 import { TOOL_NAMES } from '@/lib/tool-names';
+import { TOOL_NOT_ENABLED_MESSAGE } from '@/lib/api-errors';
 
 function FullScreen({ children }: { children: React.ReactNode }) {
   return <div className="flex min-h-screen items-center justify-center bg-canvas p-6">{children}</div>;
@@ -65,10 +66,8 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-warn-wash text-warn">
             <Lock className="h-5 w-5" aria-hidden="true" />
           </span>
-          <h1 className="mt-4 font-display text-xl font-bold text-ink">No access to {TOOL_NAMES.screening}</h1>
-          <p className="mt-2 text-sm text-muted">
-            {TOOL_NAMES.screening} is not available for {me.data.active_workspace?.name ?? 'this clinic'}. Ask your admin for access.
-          </p>
+          <h1 className="mt-4 font-display text-xl font-bold text-ink">{TOOL_NAMES.screening}</h1>
+          <p className="mt-2 text-sm text-muted">{TOOL_NOT_ENABLED_MESSAGE}</p>
           <BackToCrm className="mt-6" />
           <Button
             variant="secondary"

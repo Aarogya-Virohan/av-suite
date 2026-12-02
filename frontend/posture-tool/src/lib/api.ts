@@ -144,13 +144,11 @@ async function toApiError(response: Response, fallback?: string): Promise<ApiErr
   if (!message && typeof b?.message === "string") message = b.message
 
   // Plain words for the two ways a signed-in clinician can be refused.
-  if (response.status === 403 && code === "PRODUCT_NOT_ENTITLED") {
-    message = "Posture Analysis is not enabled for this clinic. Ask your admin for access."
-  } else if (response.status === 403 && message?.includes("posture.create")) {
-    message = "Your account is not allowed to run posture analysis. Ask your admin for access."
+  if (response.status === 403 && code !== "PRODUCT_NOT_ENTITLED" && message?.includes("posture.create")) {
+    message = "Your account is not allowed to use Posture Analysis. Ask your admin for access."
   } else {
-    // A raw capability key never reaches the screen.
-    message = permissionSafeMessage(response.status, message)
+    // Tool not enabled for the clinic, or a raw capability key: plain words only.
+    message = permissionSafeMessage(response.status, message, code)
   }
 
   // Temporary password: the CRM holds the change-password screen.

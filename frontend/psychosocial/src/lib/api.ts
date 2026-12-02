@@ -83,7 +83,7 @@ async function request<T>(
   if (!res.ok) {
     const err = readError(res.status, body);
     // A raw capability key never reaches the screen.
-    err.message = permissionSafeMessage(res.status, err.message) ?? err.message;
+    err.message = permissionSafeMessage(res.status, err.message, err.code) ?? err.message;
     // Temporary password: the CRM holds the change-password screen.
     if (init.auth !== false) handlePasswordChangeRequired(res.status, err.code);
     // U4: clinic or organization paused (staff calls only; the patient

@@ -26,6 +26,15 @@ describe('permissionSafeMessage', () => {
   });
 });
 
+describe('PRODUCT_NOT_ENTITLED', () => {
+  it('says AV support, not "ask your admin"', async () => {
+    const { permissionSafeMessage, TOOL_NOT_ENABLED_MESSAGE } = await load();
+    expect(TOOL_NOT_ENABLED_MESSAGE).toBe('This tool is not enabled for your clinic. Contact AV support.');
+    expect(permissionSafeMessage(403, 'Product not entitled', 'PRODUCT_NOT_ENTITLED')).toBe(TOOL_NOT_ENABLED_MESSAGE);
+    expect(permissionSafeMessage(400, 'x', 'PRODUCT_NOT_ENTITLED')).toBe('x');
+  });
+});
+
 describe('handlePasswordChangeRequired', () => {
   it('sends a 403 PASSWORD_CHANGE_REQUIRED to the CRM', async () => {
     const assign = vi.fn();
