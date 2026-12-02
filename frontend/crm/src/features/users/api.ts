@@ -74,3 +74,21 @@ export function useUpdateUserPermissions() {
     },
   });
 }
+
+/**
+ * D-045: a clinic admin resets a staff member's password. The answer carries a
+ * new temporary password that is shown once. `gcTime: 0` keeps the finished
+ * request, and the password in it, out of the query cache.
+ */
+export function useResetUserPassword() {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (userId: string) => {
+      const res = await apiClient.post(`/users/${encodeURIComponent(userId)}/reset-password`);
+      const body = res.data as { temp_password?: unknown; data?: { temp_password?: unknown } | null };
+      const password = body?.temp_password ?? body?.data?.temp_password;
+      if (typeof password !== 'string' || !password) throw new Error('The server did not return a temporary password. Try again.');
+      return password;
+    },
+  });
+}

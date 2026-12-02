@@ -39,7 +39,9 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
     (response) => {
       // A proxy or a wrong URL can answer 200 with HTML. Anything but the envelope is a failure.
       const body = response.data as unknown;
-      if (!body || typeof body !== 'object' || !('data' in body)) {
+      // The temp-password routes may answer the bare object of the D-045 contract; it is
+      // wrapped below. Rejecting it here would lose a password that is shown only once.
+      if (!body || typeof body !== 'object' || !('data' in body || 'temp_password' in body)) {
         return Promise.reject(new PlatformApiError(502, { code: 'BAD_RESPONSE', message: 'The server sent an unexpected answer. Try again.' }));
       }
       return response;
@@ -58,6 +60,8 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
   const patch = async <T>(url: string, body: unknown) => (await client.patch<T>(url, body)).data;
   const put = async <T>(url: string, body: unknown) => (await client.put<T>(url, body)).data;
   const id = encodeURIComponent;
+  /** Envelope {data, meta} or the bare object of the contract, always returned as an envelope. */
+  const asItem = <T>(body: unknown): T => (body && typeof body === 'object' && 'data' in body ? body : { data: body, meta: null }) as T;
 
   return {
     login: (body) => post('/auth/login', body),
@@ -74,6 +78,9 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
     createClinic: (orgId, body) => post(`/organizations/${id(orgId)}/clinics`, body),
     mergeOrganization: (orgId, body) => post(`/organizations/${id(orgId)}/merge`, body),
     getClinic: (clinicId) => get(`/clinics/${id(clinicId)}`),
+    onboardClinic: async (body) => asItem(await post<unknown>('/clinics', body)),
+    resetOwnerPassword: async (clinicId) => asItem(await post<unknown>(`/clinics/${id(clinicId)}/owner/reset-password`)),
+    changeClinicCode: (clinicId, body) => patch(`/clinics/${id(clinicId)}/code`, body),
     suspendClinic: (clinicId, body) => post(`/clinics/${id(clinicId)}/suspend`, body),
     activateClinic: (clinicId, body) => post(`/clinics/${id(clinicId)}/activate`, body),
     setClinicProduct: (clinicId, productKey, body) => put(`/clinics/${id(clinicId)}/products/${id(productKey)}`, body),

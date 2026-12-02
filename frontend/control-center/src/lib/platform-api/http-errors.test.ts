@@ -64,3 +64,20 @@ describe('toPlatformApiError: backend answers become the messages the screens al
     expect(toPlatformApiError(404, envelope('NOT_FOUND', 'Something new'))).toMatchObject({ code: 'NOT_FOUND', message: 'Something new.', field: null });
   });
 });
+
+describe('onboarding errors (D-045 / D-047)', () => {
+  it('maps code_taken and email_taken from the envelope, any case', () => {
+    const code = toPlatformApiError(409, { data: null, meta: { error: { code: 'CODE_TAKEN', message: 'Clinic code already exists' } } });
+    expect(code.field).toBe('code');
+    expect(code.message).toMatch(/already used by another clinic/);
+    const email = toPlatformApiError(409, { data: null, meta: { error: { code: 'email_taken', message: 'x' } } });
+    expect(email.field).toBe('owner_email');
+  });
+
+  it('maps a FastAPI structured detail and keeps an unknown 409 message in full', () => {
+    expect(toPlatformApiError(409, { detail: { code: 'code_taken', message: 'taken' } }).field).toBe('code');
+    const locked = toPlatformApiError(409, { detail: { code: 'code_locked', message: 'Clinic code cannot change after the first invoice' } });
+    expect(locked.status).toBe(409);
+    expect(locked.message).toBe('Clinic code cannot change after the first invoice.');
+  });
+});

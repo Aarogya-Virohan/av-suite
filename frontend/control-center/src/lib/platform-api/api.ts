@@ -1,7 +1,11 @@
 import type {
   AuditLog,
   AuditLogParams,
+  ClinicCodeChangeRequest,
   ClinicCreate,
+  ClinicOnboardRequest,
+  ClinicOnboardResponse,
+  TempPasswordResult,
   ClinicDetail,
   ClinicListItem,
   Entitlement,
@@ -58,6 +62,12 @@ export interface PlatformApi {
   mergeOrganization(id: string, body: OrganizationMergeRequest): Promise<ItemResponse<OrganizationDetail>>;
 
   getClinic(id: string): Promise<ItemResponse<ClinicDetail>>;
+  /** D-046: clinic + owner in one transaction. The temp password is in this answer only. */
+  onboardClinic(body: ClinicOnboardRequest): Promise<ItemResponse<ClinicOnboardResponse>>;
+  /** Owner reset (D-045). New temp password, shown once. */
+  resetOwnerPassword(clinicId: string): Promise<ItemResponse<TempPasswordResult>>;
+  /** D-047: refused (409) once the clinic has any document. */
+  changeClinicCode(clinicId: string, body: ClinicCodeChangeRequest): Promise<ItemResponse<ClinicListItem>>;
   suspendClinic(id: string, body: StatusChangeRequest): Promise<ItemResponse<ClinicListItem>>;
   activateClinic(id: string, body: StatusChangeRequest): Promise<ItemResponse<ClinicListItem>>;
 

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { useAuthStore } from '../store';
 import { SuspendedScreen } from '../components/SuspendedScreen';
+import { PwaRegister } from '../components/PwaRegister';
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -31,6 +32,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       {children}
       <Toaster position="top-right" richColors />
       <SuspendedScreen />
+      <PwaRegister />
     </QueryClientProvider>
   );
 }

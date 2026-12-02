@@ -37,7 +37,9 @@ export default function LoginPage() {
   // After sign-in: back to the tool that sent the user here (hub mode,
   // ?next=/posture/...), else the CRM dashboard.
   const goNext = React.useCallback(() => {
-    const next = HUB_MODE ? safeHubNext(new URLSearchParams(window.location.search).get('next')) : null;
+    // D-045: a temporary password must be changed in the CRM first, whatever tool the user came from.
+    const forced = useAuthStore.getState().mustChangePassword;
+    const next = HUB_MODE && !forced ? safeHubNext(new URLSearchParams(window.location.search).get('next')) : null;
     if (next) {
       // Another tool is another Next app: full page load, not router.
       window.location.replace(next);
@@ -81,6 +83,9 @@ export default function LoginPage() {
     setStoredToken(token);
     setStoredEmail(data.email.trim());
     setToken(token);
+    // D-045: the flag comes with the login answer; /auth/me repeats it.
+    const mustChange = res.data?.must_change_password ?? res.data?.data?.must_change_password ?? res.data?.user?.must_change_password;
+    if (typeof mustChange === 'boolean') useAuthStore.getState().setMustChangePassword(mustChange);
     await useAuthStore.getState().fetchMe();
     toast.success('Successfully logged in');
     goNext();

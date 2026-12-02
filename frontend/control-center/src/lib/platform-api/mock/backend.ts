@@ -18,6 +18,8 @@ import { PLATFORM_ERROR_CODES, PlatformApiError } from '../errors';
 import { roleHas, type PlatformPermission } from '../../platform-rbac';
 import {
   ACCOUNT_STATUSES,
+  CLIENT_TYPES,
+  CLINIC_CODE_PATTERN,
   CLINIC_TYPES,
   ENTITLEMENT_STATUSES,
   OPERATOR_ROLES,
@@ -27,6 +29,7 @@ import {
   type AuditLog,
   type AuditTargetType,
   type ClinicDetail,
+  type ClinicOnboardResponse,
   type ClinicListItem,
   type Entitlement,
   type ItemResponse,
@@ -114,6 +117,15 @@ function parseOptionalDate(value: unknown, field: string): number | null {
 }
 
 /** Simple string hash for deterministic usage numbers. */
+function toSlugText(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 110);
+  return slug || 'clinic';
+}
+
 function hash(text: string): number {
   let h = 2166136261;
   for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
@@ -177,6 +189,7 @@ export class MockPlatformBackend {
       state.sessions.forEach(([k, v]) => this.sessions.set(k, v));
       state.tokenVersions.forEach(([k, v]) => this.tokenVersions.set(k, v));
       this.counter = state.counter;
+      this.ensureCodes();
       return;
     }
     const seed = buildSeed(this.now());
@@ -185,6 +198,7 @@ export class MockPlatformBackend {
     this.clinics = seed.clinics;
     this.entitlements = seed.entitlements;
     this.usageProfile = this.buildUsageProfile();
+    this.ensureCodes();
     this.seedAuditHistory();
   }
 
@@ -331,6 +345,33 @@ export class MockPlatformBackend {
       getClinic: async (id) => {
         auth('platform.organizations.read');
         return item(this.clinicDetail(this.findClinic(id)));
+      },
+      onboardClinic: async (body) => item(this.onboardClinic(auth('platform.organizations.manage'), body)),
+      resetOwnerPassword: async (clinicId) => {
+        const op = auth('platform.organizations.manage');
+        const clinic = this.findClinic(clinicId);
+        if (!clinic.owner_email) fail(404, PLATFORM_ERROR_CODES.NOT_FOUND, 'This clinic has no owner login to reset.');
+        // The reason is optional in the contract for a reset; the audit row records who did it.
+        this.audit(op, 'clinic.owner_password_reset', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, null, {
+          owner_email: clinic.owner_email,
+        });
+        return item({ temp_password: this.tempPassword() });
+      },
+      changeClinicCode: async (clinicId, body) => {
+        const op = auth('platform.organizations.manage');
+        const reason = requireReason(body.reason);
+        const clinic = this.findClinic(clinicId);
+        const code = this.requireCode(body.code, clinic.id);
+        if (this.clinicHasDocuments(clinic)) {
+          fail(409, 'code_locked', 'The code cannot be changed: this clinic already has invoices, receipts or patients numbered with it.', 'code');
+        }
+        const before = { code: clinic.code ?? null };
+        clinic.code = code;
+        this.audit(op, 'clinic.code_changed', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, reason, {
+          before,
+          after: { code },
+        });
+        return item(this.toClinicListItem(clinic));
       },
       suspendClinic: async (id, body) => item(this.setClinicStatus(auth('platform.organizations.manage'), id, 'suspended', body.reason)),
       activateClinic: async (id, body) => item(this.setClinicStatus(auth('platform.organizations.manage'), id, 'active', body.reason)),
@@ -529,7 +570,9 @@ export class MockPlatformBackend {
   }
 
   private toClinicListItem(c: SeedClinic): ClinicListItem {
-    return { ...c };
+    const { owner_email: _ownerEmail, ...rest } = c;
+    void _ownerEmail;
+    return { ...rest };
   }
 
   private toEntitlement(e: SeedEntitlement): Entitlement {
@@ -670,6 +713,107 @@ export class MockPlatformBackend {
       clinic_id: clinic.id,
     }, reason, { before, after: { status } });
     return this.toClinicListItem(clinic);
+  }
+
+  private ensureCodes() {
+    const used = new Set(this.clinics.map((c) => c.code).filter((c): c is string => !!c));
+    for (const clinic of this.clinics) {
+      if (clinic.code) continue;
+      const words = clinic.name.match(/[A-Za-z0-9]+/g) ?? ['AV'];
+      let base = (words.length === 1 ? words[0].slice(0, 3) : words.slice(0, 3).map((w) => w[0]).join('')).toUpperCase();
+      if (base.length < 2) base = `${base}X`;
+      let code = base;
+      for (let n = 2; used.has(code); n += 1) code = `${base.slice(0, 4)}${n}`;
+      used.add(code);
+      clinic.code = code;
+    }
+  }
+
+  /** Mock rule for "has any document": a clinic that has been used. A new clinic has none. */
+  private clinicHasDocuments(clinic: SeedClinic): boolean {
+    return clinic.last_activity_at !== null;
+  }
+
+  private requireCode(value: unknown, ownClinicId?: string): string {
+    const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+    if (!CLINIC_CODE_PATTERN.test(code)) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Use 2 to 6 capital letters or digits.', 'code');
+    if (this.clinics.some((c) => c.id !== ownClinicId && (c.code ?? '').toUpperCase() === code)) {
+      fail(409, 'code_taken', 'This clinic code is already used by another clinic. Choose a different code.', 'code');
+    }
+    return code;
+  }
+
+  /** Mock only: a random throw-away value, never a real credential. */
+  private tempPassword(): string {
+    const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(14);
+    if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) crypto.getRandomValues(bytes);
+    else bytes.forEach((_, i) => (bytes[i] = Math.floor(Math.random() * 256)));
+    return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  }
+
+  private onboardClinic(op: SeedOperator, body: import('../types').ClinicOnboardRequest): ClinicOnboardResponse {
+    const reason = requireReason(body.reason);
+    const name = requireText(body.name, 'name', 255);
+    const type = requireOneOf(body.type, CLIENT_TYPES, 'type');
+    const code = this.requireCode(body.code);
+    const first = requireText(body.owner?.first_name, 'owner first name', 100);
+    const last = requireText(body.owner?.last_name, 'owner last name', 100);
+    const email = requireText(body.owner?.email, 'owner email', 255).toLowerCase();
+    if (!EMAIL_PATTERN.test(email)) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Enter a valid email.', 'owner_email');
+    if (this.clinics.some((c) => c.owner_email === email) || this.operators.some((o) => o.email.toLowerCase() === email)) {
+      fail(409, 'email_taken', 'This email already has an AV Suite login. Use the owner\'s own different email.', 'owner_email');
+    }
+    const tools = Array.isArray(body.tools) ? body.tools : [];
+    for (const key of tools) {
+      if (!this.catalog.some((p) => p.key === key)) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Unknown tool.', 'tools');
+    }
+    let org: SeedOrganization;
+    if (body.organization_id) {
+      org = this.findOrganization(body.organization_id);
+    } else {
+      // No organization given: the clinic gets its own (a standalone customer).
+      let slug = toSlugText(name);
+      for (let n = 2; this.organizations.some((o) => o.slug === slug); n += 1) slug = `${toSlugText(name)}-${n}`;
+      const ts = this.now().toISOString();
+      org = {
+        id: this.newId('org'),
+        name,
+        slug,
+        type: type === 'hospital' ? 'hospital' : 'clinic',
+        status: 'active',
+        contact_email: email,
+        contact_phone: body.owner.phone?.trim() || null,
+        created_at: ts,
+        updated_at: ts,
+      };
+      this.organizations.push(org);
+    }
+    let slug = toSlugText(name);
+    for (let n = 2; this.clinics.some((c) => c.slug === slug); n += 1) slug = `${toSlugText(name)}-${n}`;
+    const ts = this.now().toISOString();
+    const clinic: SeedClinic = {
+      id: this.newId('clinic'),
+      organization_id: org.id,
+      name,
+      slug,
+      code,
+      owner_email: email,
+      type: 'clinic',
+      status: 'active',
+      staff_count: 1,
+      last_activity_at: null,
+      created_at: ts,
+    };
+    this.clinics.push(clinic);
+    for (const key of tools) {
+      this.entitlements.push({ clinic_id: clinic.id, product_key: key, status: 'enabled', valid_from: null, valid_until: null, updated_at: ts });
+    }
+    this.audit(op, 'clinic.onboarded', 'clinic', clinic.id, { organization_id: org.id, clinic_id: clinic.id }, reason, {
+      before: null,
+      after: { name, code, client_type: type, tools, owner_email: email, owner_name: `${first} ${last}`, organization_id: org.id },
+    });
+    return { clinic: this.toClinicListItem(clinic), owner: { id: this.newId('user'), email }, temp_password: this.tempPassword() };
   }
 
   private requireFreeSlug(value: unknown, kind: 'organization' | 'clinic'): string {

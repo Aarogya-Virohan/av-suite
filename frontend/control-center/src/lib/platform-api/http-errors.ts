@@ -47,6 +47,12 @@ const FALLBACK_BY_STATUS: Record<number, string> = {
   429: 'Too many attempts. Wait a few minutes and try again.',
 };
 
+/** Backend error codes (D-045 / D-047 contract) with the sentence the operator sees. Matched case-insensitively. */
+const KNOWN_BY_CODE: Record<string, Mapped> = {
+  code_taken: { message: 'This clinic code is already used by another clinic. Choose a different code.', field: 'code' },
+  email_taken: { message: 'This email already has an AV Suite login. Use the owner\'s own different email.', field: 'owner_email' },
+};
+
 function normalise(message: string): string {
   return message.trim().replace(/\.+$/, '').toLowerCase();
 }
@@ -93,7 +99,7 @@ export function toPlatformApiError(status: number, body: unknown): PlatformApiEr
   const envelope = b.meta?.error;
   if (envelope && typeof envelope.code === 'string') {
     const raw = typeof envelope.message === 'string' ? envelope.message : '';
-    const known = KNOWN[normalise(raw)];
+    const known = KNOWN_BY_CODE[envelope.code.toLowerCase()] ?? KNOWN[normalise(raw)];
     // The same 403 text ("Forbidden") covers every missing permission.
     const generic403 = status === 403 && normalise(raw) === 'forbidden';
     const message = known?.message ?? (generic403 ? FALLBACK_BY_STATUS[403] : raw ? withFullStop(raw) : (FALLBACK_BY_STATUS[status] ?? 'Request failed.'));
@@ -109,6 +115,18 @@ export function toPlatformApiError(status: number, body: unknown): PlatformApiEr
   if (Array.isArray(b.detail) && b.detail.length > 0) {
     const mapped = mapValidationDetail(b.detail);
     return new PlatformApiError(status, { code: PLATFORM_ERROR_CODES.VALIDATION_ERROR, message: mapped.message, field: mapped.field ?? null });
+  }
+
+  // FastAPI HTTPException with a structured detail: {code, message}.
+  const structured = b.detail && typeof b.detail === 'object' && !Array.isArray(b.detail) ? (b.detail as { code?: unknown; message?: unknown }) : null;
+  if (structured && typeof structured.code === 'string') {
+    const mapped = KNOWN_BY_CODE[structured.code.toLowerCase()];
+    const raw = typeof structured.message === 'string' ? structured.message : '';
+    return new PlatformApiError(status, {
+      code: structured.code,
+      message: mapped?.message ?? (raw ? withFullStop(raw) : (FALLBACK_BY_STATUS[status] ?? 'Request failed.')),
+      field: mapped?.field ?? null,
+    });
   }
 
   const detailText = typeof b.detail === 'string' ? b.detail : '';
