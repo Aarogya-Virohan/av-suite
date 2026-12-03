@@ -3,21 +3,27 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ArrowLeft, BarChart3, ClipboardList, LogOut, Menu, Send, ShieldCheck, SlidersHorizontal, Users, X } from 'lucide-react';
+import { BarChart3, ClipboardList, LogOut, Menu, Send, ShieldCheck, SlidersHorizontal, Users, X } from 'lucide-react';
 import { clearStoredToken } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { Avatar } from '@/components/ui/brand';
 import { useMe } from './session-context';
 import { asset, redirectToHubLogin, toolUrl } from '@/lib/hub';
+import { BackToCrm } from '@/components/BackToCrm';
+import { roleLabel } from '@/lib/roles';
+import { TOOL_NAMES } from '@/lib/tool-names';
 
 const NAV = [
   { href: '/sessions', label: 'Screenings', icon: ClipboardList, capability: 'screening.view' },
   { href: '/links', label: 'Sent links', icon: Send, capability: 'screening.assign' },
   { href: '/patients', label: 'Patients', icon: Users, capability: 'patients.view' },
-  { href: '/access', label: 'Access', icon: ShieldCheck, capability: 'permissions.edit' },
   { href: '/reports', label: 'Reports', icon: BarChart3, capability: 'screening.aggregates' },
   { href: '/settings', label: 'Settings', icon: SlidersHorizontal, capability: 'screening.configure' },
 ] as const;
+
+/** Who may use this tool is set in the CRM (Tool Access); there is no second editor here. */
+const crmBase = toolUrl('crm');
+const CRM_ACCESS_URL = crmBase ? `${crmBase}/settings` : null;
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -42,6 +48,16 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         );
       })}
+      {CRM_ACCESS_URL && me.capabilities.includes('permissions.edit') ? (
+        <a
+          href={CRM_ACCESS_URL}
+          data-testid="manage-access-in-crm"
+          className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm font-semibold text-[#b9c0e0] transition-colors hover:bg-white/5 hover:text-white"
+        >
+          <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          Manage access in CRM
+        </a>
+      ) : null}
     </nav>
   );
 }
@@ -55,27 +71,10 @@ function Brand() {
         <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
       </span>
       <div className="min-w-0">
-        <p className="font-display text-[15px] font-bold leading-tight tracking-tight text-white">Screening</p>
+        <p className="font-display text-[15px] font-bold leading-tight tracking-tight text-white">{TOOL_NAMES.screening}</p>
         <p className="truncate text-xs text-[#aab2d6]">{me.active_workspace?.name ?? 'AV Suite'}</p>
       </div>
     </div>
-  );
-}
-
-const crmUrl = toolUrl('crm');
-
-/** HUB-6: way back to the CRM hub (hidden when this build has no CRM address). */
-function BackToCrm() {
-  if (!crmUrl) return null;
-  return (
-    <a
-      href={crmUrl}
-      data-testid="back-to-crm"
-      className="mb-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#c3c9e6] transition-colors hover:bg-white/10 hover:text-white"
-    >
-      <ArrowLeft className="h-4 w-4" />
-      Back to CRM
-    </a>
   );
 }
 
@@ -87,7 +86,7 @@ function UserFooter() {
       <Avatar name={me.user.name} size={34} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-white">{me.user.name}</p>
-        <p className="truncate text-xs capitalize text-[#aab2d6]">{me.user.role.replace('_', ' ')}</p>
+        <p className="truncate text-xs text-[#aab2d6]">{roleLabel(me.user.role)}</p>
       </div>
       <button
         type="button"
@@ -122,14 +121,12 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
           <Brand />
           <NavLinks />
         </div>
-        <div>
-          <BackToCrm />
-          <UserFooter />
-        </div>
+        <UserFooter />
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-midnight px-4 py-3 lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-midnight px-4 py-3 lg:hidden">
+        <BackToCrm tone="onDark" />
         <Brand />
         <button
           type="button"
@@ -164,17 +161,20 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
               </div>
               <NavLinks onNavigate={() => setOpen(false)} />
             </div>
-            <div>
-              <BackToCrm />
-              <UserFooter />
-            </div>
+            <UserFooter />
           </div>
         </div>
       ) : null}
 
-      <main id="main" className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
-        <div className="mx-auto max-w-6xl">{children}</div>
-      </main>
+      <div className="min-w-0">
+        {/* Desktop top bar: way back to the CRM hub (D4). Phones have it in the header above. */}
+        <div className="hidden items-center border-b border-line bg-card px-10 py-3 lg:flex">
+          <BackToCrm />
+        </div>
+        <main id="main" className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+          <div className="mx-auto max-w-6xl">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }

@@ -58,13 +58,13 @@ test('2. one login works in all four tools', async ({ page }) => {
 
   await page.goto('/posture');
   await expect(page).toHaveURL(/\/posture\/?$/);
-  await expect(page.getByText('Posture Tool')).toBeVisible();
+  await expect(page.getByText('Posture Analysis').first()).toBeVisible();
   await expect(page.getByTestId('back-to-crm')).toBeVisible();
   await shot(page, 'posture-signed-in');
 
   await page.goto('/screening/sessions');
   await expect(page).toHaveURL(/\/screening\/sessions/);
-  await expect(page.getByTestId('back-to-crm').first()).toBeVisible();
+  await expect(page.getByTestId('back-to-crm').locator('visible=true')).toBeVisible();
   await page.waitForLoadState('networkidle');
   await shot(page, 'screening-signed-in');
 });

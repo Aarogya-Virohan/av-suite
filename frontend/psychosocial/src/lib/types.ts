@@ -158,21 +158,6 @@ export interface Me {
   capabilities: string[];
 }
 
-export interface ClinicUser {
-  id: string;
-  name: string;
-  first_name: string | null;
-  last_name: string | null;
-  email: string;
-  role: string;
-  is_active: boolean;
-}
-
-export interface PermissionOverride {
-  capability_key: string;
-  scope: 'none' | 'own' | 'all';
-}
-
 // Public screener
 export interface ScreenerQuestionnaire {
   instrument: Instrument;

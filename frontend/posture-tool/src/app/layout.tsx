@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { SuspendedScreen } from "@/components/SuspendedScreen";
+import { Toaster } from "sonner";
+import { TOOL_NAMES, tabTitle } from "@/lib/tool-names";
 
 // Brand typefaces, 13 October 2026 (brand direction B, same as the PDF).
 // Served from the repo, not from Google, so a build needs no network and the
@@ -26,7 +28,7 @@ const jakarta = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Aarogya Virohan Posture Tool",
+  title: tabTitle(TOOL_NAMES.posture),
   description: "Clinical posture assessment and reporting tool",
 };
 
@@ -39,6 +41,7 @@ export default function RootLayout({
     <html lang="en" className={`h-full antialiased ${inter.variable} ${jakarta.variable}`}>
       <body className="min-h-full flex flex-col">
         {children}
+        <Toaster position="top-right" richColors closeButton />
         <SuspendedScreen />
       </body>
     </html>

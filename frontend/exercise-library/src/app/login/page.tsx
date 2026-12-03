@@ -16,13 +16,9 @@ import {
 } from "lucide-react";
 import { ApiError, getToken, login, setSession, type WorkspaceOption } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { roleLabel } from "@/lib/roles";
 import { asset, BASE_PATH, HUB_MODE, hubLoginUrl } from "@/lib/hub";
 
-const ROLE_LABEL: Record<string, string> = {
-  admin: "Admin",
-  therapist: "Therapist",
-  front_desk: "Front desk",
-};
 
 const fieldClass =
   "h-11 w-full rounded-[10px] border border-line bg-card pl-10 text-sm text-ink placeholder:text-[#767b93] transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15";
@@ -152,7 +148,7 @@ function LoginForm() {
           {workspaces ? (
             <div className="space-y-4">
               <div>
-                <p className="text-sm font-semibold text-ink">Choose a workspace</p>
+                <p className="text-sm font-semibold text-ink">Choose a clinic</p>
                 <p className="mt-1 text-xs text-muted-foreground">This account belongs to more than one clinic.</p>
               </div>
               <ul className="space-y-2">
@@ -170,7 +166,7 @@ function LoginForm() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink">{w.name}</span>
                         {w.role && (
-                          <span className="block text-xs text-muted-foreground">{ROLE_LABEL[w.role] ?? w.role}</span>
+                          <span className="block text-xs text-muted-foreground">{roleLabel(w.role)}</span>
                         )}
                       </span>
                       {pendingClinicId === w.clinic_id ? (

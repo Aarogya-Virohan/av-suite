@@ -20,6 +20,7 @@ import { PatientPicker } from "./PatientPicker";
 import { AddPatientForm } from "./AddPatientForm";
 import { QuickPicks, addPhrase } from "./QuickPicks";
 import { TemplatesPanel } from "./TemplatesPanel";
+import { setUnsavedPrescription } from "@/lib/unsaved";
 
 interface PrescriptionBuilderProps {
   prescription: PrescriptionItem[];
@@ -123,6 +124,12 @@ export function PrescriptionBuilder({ prescription, onChange, onRemove, onReplac
     setHistoryOpen(false);
     if (id) loadHistory(id);
   };
+
+  // The header asks before signing out while this is true.
+  useEffect(() => {
+    setUnsavedPrescription(prescription.length > 0 && !isSaved);
+    return () => setUnsavedPrescription(false);
+  }, [prescription.length, isSaved]);
 
   // Warn before leaving with unsaved work.
   useEffect(() => {

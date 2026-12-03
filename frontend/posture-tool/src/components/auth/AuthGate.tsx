@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from "next/navigation"
 
 import ReauthDialog from "@/components/auth/ReauthDialog"
+import { BackToCrm } from "@/components/BackToCrm"
+import { TOOL_NAMES } from "@/lib/tool-names"
 import { ApiError, clearSession, fetchMe, getToken, setReauthHandler, type Me } from "@/lib/api"
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub"
 
@@ -142,11 +144,11 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       ) : (
         <div className="flex min-h-screen items-center justify-center bg-[#F8F4EA] px-4">
           <div className="w-full max-w-md rounded-2xl border border-[#E3DCCB] bg-white p-6">
-            <h1 className="font-display text-[20px] font-bold text-[#141A33]">No access to posture analysis</h1>
+            <BackToCrm className="mb-4" />
+            <h1 className="font-display text-[20px] font-bold text-[#141A33]">No access to {TOOL_NAMES.posture}</h1>
             <p className="mt-2 text-[14px] leading-relaxed text-[#454B66]">
               You are signed in to {state.me.clinic?.name ?? "this clinic"} as {state.me.user.email}, but your
-              account is not allowed to run posture analyses. Ask your clinic admin to grant
-              &ldquo;Run Posture Analysis&rdquo; in Permissions.
+              account is not allowed to use {TOOL_NAMES.posture}. Ask your admin for access.
             </p>
             <button
               type="button"

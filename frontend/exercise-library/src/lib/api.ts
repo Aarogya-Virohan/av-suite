@@ -1,5 +1,6 @@
 import { Exercise, ExercisePhoto, Patient, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
+import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
 import { filenameFromDisposition } from "@/lib/download-name";
 
@@ -114,6 +115,11 @@ async function toApiError(response: Response): Promise<ApiError> {
 
   if (response.status === 403 && code === SUSPENDED_CODE) reportSuspended(b?.meta?.error?.details);
 
+
+  // A raw capability key never reaches the screen.
+  message = permissionSafeMessage(response.status, message, code);
+  // Temporary password: the CRM holds the change-password screen.
+  handlePasswordChangeRequired(response.status, code);
 
   return new ApiError(message || friendlyStatus(response.status), response.status, code, workspaces);
 }
