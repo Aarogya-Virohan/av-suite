@@ -16,6 +16,7 @@ from app.schemas.audit import AuditExportRequest, AuditLogResponse
 from app.services.audit import AuditLogService
 from app.schemas.envelope import ResponseEnvelope
 from app.services.audit import log_event_safely
+from app.services.audit_views import build_contexts, key_actions_clause
 from app.models.user import User
 
 router = APIRouter(dependencies=[Depends(require_capability("audit.view"))])
@@ -81,11 +82,17 @@ async def list_audit(
     search: Annotated[str | None, Query(alias="search")] = None,
     sort: Annotated[str | None, Query(max_length=30, description="created, action, entity")] = None,
     order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
+    view: Annotated[
+        Literal["all", "key"],
+        Query(description="key = only passwords, discounts, deletes, voids, downloads, exports, shared reports and access changes"),
+    ] = "all",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> ResponseEnvelope[list[AuditLogResponse]]:
     """List clinic-scoped audit logs with pagination and optional text search."""
 
+    session = service.audit_repository.session
+    condition = await key_actions_clause(session, clinic.id) if view == "key" else None
     logs, total = await service.list_logs_paginated(
         clinic.id,
         entity_type=entity_type,
@@ -98,8 +105,13 @@ async def list_audit(
         order=order,
         offset=offset,
         limit=limit,
+        condition=condition,
     )
-    items = [AuditLogResponse.model_validate(log) for log in logs]
+    contexts = await build_contexts(session, clinic, logs)
+    items = [
+        AuditLogResponse.model_validate(log).model_copy(update={"context": contexts.get(log.id)})
+        for log in logs
+    ]
     return ResponseEnvelope(
         data=items, meta={"total": total, "offset": offset, "limit": limit}
     )

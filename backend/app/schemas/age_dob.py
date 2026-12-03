@@ -11,6 +11,8 @@ from typing import Optional
 
 from pydantic import BaseModel, field_validator, model_validator
 
+from app.core.timezone import clinic_today
+
 AGE_OR_DOB_REQUIRED = "Age or date of birth is required"
 
 
@@ -34,9 +36,9 @@ class AgeOrDob(BaseModel):
             return None
         if isinstance(v, str):
             v = date.fromisoformat(v)
-        if v > date.today():
+        if v > clinic_today():
             raise ValueError("Date of birth cannot be in the future")
-        if v.year < date.today().year - 130:
+        if v.year < clinic_today().year - 130:
             raise ValueError("Date of birth is not valid")
         return v
 

@@ -10,6 +10,7 @@ from uuid import UUID
 from app.models.audit import AuditLog
 from app.repositories.audit import AuditLogRepository
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,7 @@ class AuditLogService:
         order: str | None = None,
         offset: int = 0,
         limit: int = 100,
+        condition: ColumnElement[bool] | None = None,
     ) -> tuple[list[AuditLog], int]:
         """Query audit logs with pagination metadata and optional search."""
 
@@ -186,4 +188,5 @@ class AuditLogService:
             order=order,
             offset=offset,
             limit=limit,
+            condition=condition,
         )

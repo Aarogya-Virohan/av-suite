@@ -1,14 +1,12 @@
 'use client';
 
-import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
-import { ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
-import { AuditLog, User } from '../../../types/api';
+import { User } from '../../../types/api';
 import { useUsers, useDeleteUser, useResetUserPassword } from '../../../features/users/api';
-import { useAuditLogs } from '../../../features/audit/api';
+import { AuditLogPanel } from '../../../features/audit/components/AuditLogPanel';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
@@ -33,7 +31,6 @@ import { AddUserSlideOver } from '../../../features/users/components/AddUserSlid
 import { UserToolsSlideOver } from '../../../features/users/components/UserToolsSlideOver';
 import { TOOL_KEYS, toolLabel } from '../../../features/users/tools';
 import { UserPermissionsSlideOver } from '../../../features/users/components/UserPermissionsSlideOver';
-import { JsonViewerSlideOver } from '../../../components/ui/JsonViewerSlideOver';
 import {
   Avatar,
   Badge,
@@ -63,42 +60,7 @@ const ROLE_TONE: Record<string, BadgeTone> = {
   front_desk: 'warn',
 };
 
-const timestampFormat = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-function formatTimestamp(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : timestampFormat.format(date);
-}
-
-function actionTone(action: string): BadgeTone {
-  if (action.includes('delete')) return 'danger';
-  if (action.includes('update')) return 'warn';
-  return 'ok';
-}
-
-const AUDIT_LIST: ListStateConfig = {
-  prefix: 'audit',
-  sorts: ['created', 'action', 'entity'],
-  defaultSort: 'created',
-  defaultOrder: 'desc',
-  orderFor: { created: 'desc', action: 'asc', entity: 'asc' },
-  filters: { mine: ['1'] },
-  pageSizes: [50],
-  defaultSize: 50,
-};
-const AUDIT_SORT_OPTIONS = [
-  { value: 'created', label: 'Time' },
-  { value: 'action', label: 'Action' },
-  { value: 'entity', label: 'Entity' },
-];
-
-// useSearchParams (the audit log's sort and page live in the URL) needs a Suspense boundary.
+// useSearchParams (the audit log's sort, filters and page live in the URL) needs a Suspense boundary.
 export default function SettingsPage() {
   return (
     <React.Suspense fallback={null}>
@@ -154,11 +116,6 @@ function SettingsPageContent() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [toolsUser, setToolsUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
-  const auditList = useListState(AUDIT_LIST);
-  const auditPage = auditList.state.page;
-  const auditOnlyMine = auditList.state.filters.mine === '1';
-  const [selectedLogForDetails, setSelectedLogForDetails] = useState<AuditLog | null>(null);
-
   const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
   const updateSettings = useUpdateClinicSettings();
   const deleteUser = useDeleteUser();
@@ -196,24 +153,6 @@ function SettingsPageContent() {
   const { data: usersResponse, isLoading: isLoadingUsers } = useUsers(canViewUsers);
   const users = usersResponse || [];
 
-  // Audit logs are clinic-scoped by the backend. Previously the page always
-  // filtered to the signed-in user, so admins only saw their own actions.
-  const { data: auditResponse, isLoading: isLoadingAudit } = useAuditLogs(
-    auditPage,
-    50,
-    auditOnlyMine ? userId : null,
-    canViewAudit,
-    { sort: auditList.state.sort, order: auditList.state.order },
-  );
-  const auditLogs = auditResponse?.data || [];
-  const auditTotal = auditResponse?.meta?.total ?? auditLogs.length;
-
-  const userName = (id: string | null | undefined) => {
-    if (!id) return 'System';
-    const u = users.find((user) => user.id === id);
-    return u ? `${u.first_name} ${u.last_name}` : `User #${id.slice(0, 8).toUpperCase()}`;
-  };
-
   const handleSaveClinic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditClinic) {
@@ -248,57 +187,6 @@ function SettingsPageContent() {
       toast.error(err?.message || 'Failed to save clinic settings');
     }
   };
-
-  const auditColumns: Column<AuditLog>[] = [
-    {
-      key: 'action',
-      header: 'Action',
-      sortKey: 'action',
-      render: (log) => (
-        <Badge tone={actionTone(log.action)} className="font-mono uppercase">
-          {log.action}
-        </Badge>
-      ),
-    },
-    {
-      key: 'entity_type',
-      header: 'Entity',
-      sortKey: 'entity',
-      render: (log) => <span className="font-semibold capitalize text-ink">{log.entity_type.replace(/_/g, ' ')}</span>,
-    },
-    {
-      key: 'entity_id',
-      header: 'Entity Ref',
-      render: (log) =>
-        log.entity_id ? (
-          <span title={log.entity_id} className="font-mono text-xs text-muted">
-            #{log.entity_id.slice(0, 8).toUpperCase()}
-          </span>
-        ) : (
-          <span className="text-slate-400">-</span>
-        ),
-    },
-    { key: 'user_id', header: 'By', render: (log) => <span className="text-ink-2">{userName(log.user_id)}</span> },
-    {
-      key: 'details',
-      header: 'Details',
-      render: (log) => (
-        <button
-          onClick={() => setSelectedLogForDetails(log)}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
-        >
-          <FileText className="h-3.5 w-3.5" />
-          View Payload
-        </button>
-      ),
-    },
-    {
-      key: 'created_at',
-      header: 'Time',
-      sortKey: 'created',
-      render: (log) => <span className="whitespace-nowrap text-xs tabular-nums text-muted">{formatTimestamp(log.created_at)}</span>,
-    },
-  ];
 
   const userColumns: Column<User>[] = [
     {
@@ -436,11 +324,6 @@ function SettingsPageContent() {
           {visibleTabs.map((tab) => (
             <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => setSelectedTab(tab.key)} icon={tab.icon}>
               {tab.label}
-              {tab.key === 'audit' && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted">
-                  {auditTotal}
-                </span>
-              )}
             </SegmentTab>
           ))}
         </SegmentGroup>
@@ -644,59 +527,7 @@ function SettingsPageContent() {
         {activeTab === 'users' && <DataTable columns={userColumns} data={users} isLoading={isLoadingUsers} />}
 
         {/* Audit Log Tab */}
-        {activeTab === 'audit' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <SegmentGroup aria-label="Audit log scope">
-                <SegmentTab
-                  active={!auditOnlyMine}
-                  onClick={() => auditList.update({ filters: { mine: '' } })}
-                  icon={Users}
-                >
-                  All users
-                </SegmentTab>
-                <SegmentTab
-                  active={auditOnlyMine}
-                  onClick={() => auditList.update({ filters: { mine: '1' } })}
-                  icon={ShieldCheck}
-                >
-                  Only my actions
-                </SegmentTab>
-              </SegmentGroup>
-              <span className="text-xs font-medium text-muted">{auditTotal} entries</span>
-            </div>
-            <ListToolbar active={auditList.active} onClear={auditList.clear}>
-              <SortControl
-                options={AUDIT_SORT_OPTIONS}
-                sort={auditList.state.sort}
-                order={auditList.state.order}
-                onChange={(sort, order) =>
-                  auditList.update({ sort, order: sort === auditList.state.sort ? order : orderForSort(AUDIT_LIST, sort) })
-                }
-              />
-            </ListToolbar>
-            {/* No search box: the audit API pages on the server and has no search
-                parameter, so a client-side box would only filter the current page. */}
-            <DataTable
-              columns={auditColumns}
-              data={auditLogs}
-              isLoading={isLoadingAudit}
-              totalItems={auditTotal}
-              currentPage={auditPage}
-              pageSize={50}
-              onPageChange={(page) => auditList.update({ page })}
-              sort={{ key: auditList.state.sort, order: auditList.state.order }}
-              onSortChange={(key) =>
-                auditList.update(
-                  key === auditList.state.sort
-                    ? { order: auditList.state.order === 'asc' ? 'desc' : 'asc' }
-                    : { sort: key, order: orderForSort(AUDIT_LIST, key) },
-                )
-              }
-              emptyMessage="No audit entries yet."
-            />
-          </div>
-        )}
+        {activeTab === 'audit' && <AuditLogPanel userId={userId} />}
       </div>
 
       <AddUserSlideOver isOpen={isAddUserOpen} onClose={() => setIsAddUserOpen(false)} />
@@ -706,12 +537,6 @@ function SettingsPageContent() {
         isOpen={isPermissionsOpen}
         onClose={() => setIsPermissionsOpen(false)}
         user={selectedUser}
-      />
-      <JsonViewerSlideOver
-        isOpen={!!selectedLogForDetails}
-        onClose={() => setSelectedLogForDetails(null)}
-        title={`Log Details: ${selectedLogForDetails?.action || ''}`}
-        data={selectedLogForDetails?.details || {}}
       />
     </AppShell>
   );

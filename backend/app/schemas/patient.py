@@ -8,6 +8,7 @@ NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$")
 PHONE_PATTERN = re.compile(r"^[0-9]{10}$")
 
 
+from app.core.timezone import clinic_today
 from app.enums.shared import Gender
 
 class PatientBase(BaseModel):
@@ -53,9 +54,9 @@ class PatientBase(BaseModel):
             return None
         if isinstance(v, str):
             v = date.fromisoformat(v)
-        if v > date.today():
+        if v > clinic_today():
             raise ValueError("Date of birth cannot be in the future")
-        if v.year < date.today().year - 130:
+        if v.year < clinic_today().year - 130:
             raise ValueError("Date of birth is not valid")
         return v
 
@@ -135,9 +136,9 @@ class PatientUpdate(BaseModel):
             return None
         if isinstance(v, str):
             v = date.fromisoformat(v)
-        if v > date.today():
+        if v > clinic_today():
             raise ValueError("Date of birth cannot be in the future")
-        if v.year < date.today().year - 130:
+        if v.year < clinic_today().year - 130:
             raise ValueError("Date of birth is not valid")
         return v
 

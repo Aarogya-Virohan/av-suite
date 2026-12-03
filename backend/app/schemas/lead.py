@@ -101,3 +101,13 @@ class LeadConvertResponse(BaseModel):
 
     lead: LeadResponse
     patient_id: UUID
+
+
+class LeadExportLog(BaseModel):
+    """What a finished leads CSV download contained. The file is built in the
+    browser, so the screen reports it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_count: int = Field(ge=0, le=100000)
+    search: str | None = Field(default=None, max_length=200, description="Search text the rows were filtered by.")

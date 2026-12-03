@@ -11,11 +11,13 @@ export function useAuditLogs(
   enabled = true,
   /** Allowlisted key: created, action, entity. */
   sort?: { sort: string; order: 'asc' | 'desc' },
+  /** `key` = the short default view, filtered by the server so paging stays right. */
+  view: 'key' | 'all' = 'all',
 ) {
   return useQuery({
-    queryKey: [...AUDIT_LOGS_QUERY_KEY, { page, page_size, user_id, sort }],
+    queryKey: [...AUDIT_LOGS_QUERY_KEY, { page, page_size, user_id, sort, view }],
     queryFn: async () => {
-      const params: any = { offset: (page - 1) * page_size, limit: page_size };
+      const params: any = { offset: (page - 1) * page_size, limit: page_size, view };
       if (user_id) params.user_id = user_id;
       if (sort) {
         params.sort = sort.sort;

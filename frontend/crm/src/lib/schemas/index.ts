@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dobError } from '../../features/patients/ageDob';
 
 export const patientStatusSchema = z.enum(['active', 'inactive', 'discharged']);
 export const leadStageSchema = z.enum(['new', 'contacted', 'qualified', 'converted', 'lost']);
@@ -21,6 +22,7 @@ export const genderSchema = z.enum(['male', 'female', 'other']);
 // required"). Existing patients without either keep working everywhere else;
 // editing one asks for it here.
 export const MAX_PATIENT_AGE = 130;
+export const AGE_OR_DOB_MISSING = 'Enter the age or the date of birth';
 
 export const patientFormSchema = z
   .object({
@@ -50,12 +52,11 @@ export const patientFormSchema = z
         });
       }
     } else if (!values.date_of_birth) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['age'],
-        message: 'Enter the age or the date of birth',
-      });
+      // Reported once, on age; the form marks both fields.
+      ctx.addIssue({ code: 'custom', path: ['age'], message: AGE_OR_DOB_MISSING });
     }
+    const badDob = dobError(values.date_of_birth ?? '');
+    if (badDob) ctx.addIssue({ code: 'custom', path: ['date_of_birth'], message: badDob });
   });
 export type PatientFormValues = z.infer<typeof patientFormSchema>;
 
