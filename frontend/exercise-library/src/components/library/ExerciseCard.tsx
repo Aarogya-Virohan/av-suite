@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Exercise } from "@/types/exercise";
+import { Exercise, PatientGender } from "@/types/exercise";
 import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, ShieldAlert, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
 import { cn } from "@/lib/utils";
 import { useExercisePhoto } from "@/lib/exercisePhotos";
 import { displayTitle } from "@/lib/displayTitle";
+import { pictureCandidates } from "@/lib/exerciseImage";
 
 interface ExerciseCardProps {
   exercise: Exercise;
@@ -14,19 +15,29 @@ interface ExerciseCardProps {
   onEditPhotos?: (exercise: Exercise) => void;
   /** Own exercises only; global ones are read-only for clinics (EL-D-008). */
   onEditCategories?: (exercise: Exercise) => void;
+  /** Gender of the patient chosen on the prescription (EL-7). */
+  patientGender?: PatientGender | null;
 }
 
-export function ExerciseCard({ exercise, isAdded, onAdd, onEditPhotos, onEditCategories }: ExerciseCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+export function ExerciseCard({
+  exercise,
+  isAdded,
+  onAdd,
+  onEditPhotos,
+  onEditCategories,
+  patientGender,
+}: ExerciseCardProps) {
+  const [failed, setFailed] = useState<string[]>([]);
   const [viewing, setViewing] = useState(false);
   // The clinic's own front photo comes first, then the library picture.
   const front = exercise.photos?.find((p) => p.angle === "front") ?? exercise.photos?.[0];
   const clinicUrl = useExercisePhoto(exercise.id, front);
   const showClinic = !!front && clinicUrl !== null;
-  const showImage = !showClinic && exercise.imageUrl && !imgFailed;
+  const libraryUrl = pictureCandidates(exercise, patientGender).find((url) => !failed.includes(url));
+  const showImage = !showClinic && !!libraryUrl;
   const photoCount = exercise.photos?.length ?? 0;
   // The full-size viewer shows whichever picture the card shows.
-  const viewerSrc = showClinic ? clinicUrl || null : showImage ? exercise.imageUrl : null;
+  const viewerSrc = showClinic ? clinicUrl || null : showImage ? libraryUrl : null;
 
   const zoomButton = (src: string, onError?: () => void) => (
     <button
@@ -37,6 +48,7 @@ export function ExerciseCard({ exercise, isAdded, onAdd, onEditPhotos, onEditCat
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        key={src}
         src={src}
         alt=""
         loading="lazy"
@@ -60,8 +72,8 @@ export function ExerciseCard({ exercise, isAdded, onAdd, onEditPhotos, onEditCat
           ) : (
             <span className="h-full w-full animate-pulse bg-grove-wash" aria-hidden />
           )
-        ) : showImage && exercise.imageUrl ? (
-          zoomButton(exercise.imageUrl, () => setImgFailed(true))
+        ) : showImage && libraryUrl ? (
+          zoomButton(libraryUrl, () => setFailed((seen) => [...seen, libraryUrl]))
         ) : exercise.videoUrl ? (
           <a
             href={exercise.videoUrl}
