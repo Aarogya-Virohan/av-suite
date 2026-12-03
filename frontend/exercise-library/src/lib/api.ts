@@ -363,6 +363,8 @@ export async function fetchPatients(): Promise<Patient[]> {
 export function createPatient(patient: {
   first_name: string;
   last_name: string;
+  /** The API needs an age or a date of birth. */
+  age?: number;
   date_of_birth?: string;
   phone?: string;
   gender?: PatientGender;

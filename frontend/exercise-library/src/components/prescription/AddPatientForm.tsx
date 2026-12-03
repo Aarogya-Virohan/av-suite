@@ -4,14 +4,25 @@ import React, { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Patient, PatientGender } from "@/types/exercise";
 import { createPatient } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import {
+  AGE_OR_DOB_HELP,
+  MAX_PATIENT_AGE,
+  ageDobBody,
+  ageDobErrors,
+  hasAgeDobError,
+  serverToday,
+} from "@/lib/age-dob";
 
-// Same rules as before the redesign.
+// Name and phone: same rules as before the redesign.
 const NAME_PATTERN = /^[A-Za-z][A-Za-z .'-]{0,99}$/;
 const PHONE_PATTERN = /^[0-9]{10}$/;
 
 const input =
   "h-10 w-full rounded-[10px] border border-line bg-card px-3 text-sm text-ink placeholder:text-[#8a8fa6] transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15";
 const label = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted-foreground";
+
+const fieldError = "mt-1 block text-xs font-medium text-danger";
 
 interface AddPatientFormProps {
   onCancel: () => void;
@@ -22,13 +33,24 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
+  const [age, setAge] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
+  // A bad value is pointed out once the field is left; "one of the two is
+  // missing" only after an attempt to add the patient.
+  const [touched, setTouched] = useState({ age: false, dob: false });
+  const [tried, setTried] = useState(false);
   const [gender, setGender] = useState<PatientGender | "">("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const checks = ageDobErrors(age, dateOfBirth);
+  const ageError = tried || touched.age ? checks.age : undefined;
+  const dobError = tried || touched.dob ? checks.dob : undefined;
+  const missing = tried ? checks.missing : undefined;
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTried(true);
     const first = firstName.trim();
     const last = lastName.trim();
     if (!first || !last) return setError("First and last name are required.");
@@ -37,13 +59,14 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
     }
     if (phone && !PHONE_PATTERN.test(phone)) return setError("Phone number must be exactly 10 digits.");
     setError(null);
+    if (hasAgeDobError(checks)) return;
     setSaving(true);
     try {
       const created = await createPatient({
         first_name: first,
         last_name: last,
         phone: phone || undefined,
-        date_of_birth: dateOfBirth || undefined,
+        ...ageDobBody(age, dateOfBirth),
         gender: gender || undefined,
       });
       onCreated(created);
@@ -92,16 +115,6 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
           />
         </label>
         <label className="block">
-          <span className={label}>Date of birth (optional)</span>
-          <input
-            className={input}
-            type="date"
-            max={new Date().toISOString().slice(0, 10)}
-            value={dateOfBirth}
-            onChange={(e) => setDateOfBirth(e.target.value)}
-          />
-        </label>
-        <label className="block">
           <span className={label}>Gender (optional)</span>
           <select className={input} value={gender} onChange={(e) => setGender(e.target.value as PatientGender | "")}>
             <option value="">Not given</option>
@@ -111,6 +124,46 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
           </select>
         </label>
       </div>
+      <fieldset aria-describedby="new-patient-age-help">
+        <legend className="sr-only">Age or date of birth (one is required)</legend>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className={label}>Age (years)</span>
+            <input
+              className={cn(input, (ageError || missing) && "border-danger")}
+              type="text"
+              inputMode="numeric"
+              maxLength={3}
+              placeholder={`0 to ${MAX_PATIENT_AGE}`}
+              value={age}
+              aria-invalid={!!(ageError || missing)}
+              onChange={(e) => setAge(e.target.value.replace(/\D/g, "").slice(0, 3))}
+              onBlur={() => setTouched((t) => ({ ...t, age: true }))}
+            />
+            {ageError && <span role="alert" className={fieldError}>{ageError}</span>}
+          </label>
+          <label className="block">
+            <span className={label}>Date of birth</span>
+            <input
+              className={cn(input, (dobError || missing) && "border-danger")}
+              type="date"
+              max={serverToday()}
+              value={dateOfBirth}
+              aria-invalid={!!(dobError || missing)}
+              onChange={(e) => setDateOfBirth(e.target.value)}
+              onBlur={() => setTouched((t) => ({ ...t, dob: true }))}
+            />
+            {dobError && <span role="alert" className={fieldError}>{dobError}</span>}
+          </label>
+        </div>
+        <p
+          id="new-patient-age-help"
+          role={missing ? "alert" : undefined}
+          className={missing ? fieldError : "mt-1 text-xs text-muted-foreground"}
+        >
+          {missing ?? AGE_OR_DOB_HELP}
+        </p>
+      </fieldset>
       {error && (
         <p role="alert" className="text-xs font-medium text-danger">
           {error}

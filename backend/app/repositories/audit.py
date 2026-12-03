@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.core.list_sort import SortKey, SortSpec
 from app.models.audit import AuditLog
@@ -86,6 +87,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         order: str | None = None,
         offset: int = 0,
         limit: int = 100,
+        condition: ColumnElement[bool] | None = None,
     ) -> tuple[list[AuditLog], int]:
         """List audit logs with total count and optional text search."""
 
@@ -119,6 +121,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                     cast(AuditLog.details, String).ilike(search_pattern),
                 )
             )
+
+        if condition is not None:
+            statement = statement.where(condition)
 
         statement = self._apply_clinic_scope(statement, clinic_id)
 
