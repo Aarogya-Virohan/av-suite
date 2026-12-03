@@ -1,7 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
-import { toolUrl, type ToolKey } from '../../lib/hub';
+import { BASE_PATH, HUB_MODE, toolUrl, type ToolKey } from '../../lib/hub';
 
+/**
+ * D1: the one place that names the tools. Every label in the CRM (sidebar,
+ * patient page, Tool Access, Permissions) comes from here. "AI" is not part of
+ * any name.
+ */
 /**
  * HUB-3: the clinical tools in the CRM launcher. A tool is usable when the
  * clinic has the product enabled (entitlement) AND the user has the tool's
@@ -81,8 +86,34 @@ export function toolState(
   return { kind: 'open', href };
 }
 
-export const TOOL_STATE_TEXT: Record<Exclude<ToolState['kind'], 'open'>, string> = {
-  'not-in-plan': 'Not in your plan',
+/**
+ * D5/D6: a tool the plan does not include (or that has no address in this build)
+ * is hidden, so nothing about plans shows. Returns null for those; otherwise
+ * "open" or "no-access" (shown disabled with TOOL_STATE_TEXT['no-access']).
+ */
+export function visibleToolState(
+  tool: ToolDef,
+  enabledProducts: Set<string> | null | undefined,
+  capabilities: Record<string, string>,
+): Extract<ToolState, { kind: 'open' | 'no-access' }> | null {
+  const state = toolState(tool, enabledProducts, capabilities);
+  if (state.kind === 'not-in-plan' || state.kind === 'unavailable') return null;
+  return state;
+}
+
+/**
+ * Link of a tool from the patient page. Same window (no target). In hub mode the
+ * tool gets ?return= so its "Back to CRM" comes back to this patient.
+ */
+export function toolLink(key: ToolDef['key'], patientId: string): string {
+  const base = toolUrl(key) ?? '';
+  const ret = HUB_MODE ? `return=${BASE_PATH}/patients/${patientId}` : '';
+  const join = (url: string) => (ret ? `${url}${url.includes('?') ? '&' : '?'}${ret}` : url);
+  if (key === 'posture') return join(`${base}/analyze?patient_id=${patientId}`);
+  if (key === 'screening') return join(`${base}/patients/${patientId}`);
+  return join(base);
+}
+
+export const TOOL_STATE_TEXT = {
   'no-access': 'Ask your admin for access',
-  unavailable: 'Not available yet',
-};
+} as const;

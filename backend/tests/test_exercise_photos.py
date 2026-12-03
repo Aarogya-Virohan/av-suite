@@ -241,21 +241,16 @@ async def test_bad_input_and_permissions(
     assert bad.status_code == 422 and "readable photo" in bad.text
     assert (await client.put(f"{API}/exercises/{uuid.uuid4()}/photos/front", headers=headers, files=_files(_jpeg()))).status_code == 404
 
-    # A therapist with view only can see photos but not add them.
+    # D3: a therapist without the Exercise Library switch gets nothing; with it, the whole tool.
     _c, therapist, th_headers = await _clinic(db_session, UserRole.THERAPIST, clinic=clinic)
+    assert (await client.put(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers, files=_files(_jpeg()))).status_code == 403
+    assert (await client.get(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers)).status_code == 403
     db_session.add(UserPermission(user_id=therapist.id, clinic_id=clinic.id,
                                   capability_key="exercises.view", scope=CapabilityScope.ALL))
     await db_session.commit()
-    assert (await client.put(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers, files=_files(_jpeg()))).status_code == 403
-    assert (await client.put(f"{API}/exercises/{ex_id}/photos/front", headers=headers, files=_files(_jpeg()))).status_code == 200
-    assert (await client.get(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers)).status_code == 200
-    assert (await client.delete(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers)).status_code == 403
-
-    # Given exercises.edit by the admin, the therapist can add photos.
-    db_session.add(UserPermission(user_id=therapist.id, clinic_id=clinic.id,
-                                  capability_key="exercises.edit", scope=CapabilityScope.ALL))
-    await db_session.commit()
+    assert (await client.put(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers, files=_files(_jpeg()))).status_code == 200
     assert (await client.put(f"{API}/exercises/{ex_id}/photos/side", headers=th_headers, files=_files(_jpeg()))).status_code == 200
+    assert (await client.get(f"{API}/exercises/{ex_id}/photos/front", headers=th_headers)).status_code == 200
 
 
 class _FakeBucket:

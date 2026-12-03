@@ -44,6 +44,26 @@ describe('api-client error messages', () => {
   });
 });
 
+describe('403 messages (#9)', () => {
+  it('a 403 without a code never shows the raw capability key', async () => {
+    failWith(403, { detail: 'Missing required capability: documents.upload' });
+    const err = await apiClient.post('/documents', {}).catch((e) => e);
+    expect(err.message).toBe('You do not have permission for this action.');
+  });
+
+  it('a 403 with a known code keeps its own message', async () => {
+    failWith(403, { detail: { code: 'PRODUCT_NOT_ENTITLED', message: 'This clinic does not have that tool.' } });
+    const err = await apiClient.get('/prescriptions').catch((e) => e);
+    expect(err.message).toBe('This clinic does not have that tool.');
+  });
+
+  it('other statuses are not touched', async () => {
+    failWith(404, { detail: 'Patient not found' });
+    const err = await apiClient.get('/patients/x').catch((e) => e);
+    expect(err.message).toBe('Patient not found');
+  });
+});
+
 describe('temporary password (D-045)', () => {
   it('403 PASSWORD_CHANGE_REQUIRED keeps the session and switches the forced screen on', async () => {
     const { useAuthStore } = await import('../store');

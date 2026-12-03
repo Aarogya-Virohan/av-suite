@@ -279,7 +279,7 @@ function AppointmentsPageContent() {
           title="Appointments & Bookings"
           subtitle="Manage daily schedules & incoming public booking requests"
           actions={
-            canPerformAction('manageAppointments') ? (
+            canPerformAction('createAppointment') ? (
               <Button onClick={() => setIsAddOpen(true)}>
                 <Plus className="h-4 w-4" />
                 <span>Book Visit</span>

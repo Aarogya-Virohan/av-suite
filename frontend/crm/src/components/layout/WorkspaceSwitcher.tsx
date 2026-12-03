@@ -165,8 +165,8 @@ export function WorkspaceCard({ clinicName, roleText }: { clinicName: string; ro
             window.location.replace(asset('/login'));
           }}
           className="cursor-pointer rounded-md p-1.5 text-[#aab2d6] transition-colors hover:bg-white/10 hover:text-[#ffb4a8]"
-          aria-label="Logout"
-          title="Logout"
+          aria-label="Sign out"
+          title="Sign out"
         >
           <LogOut className="h-4 w-4" />
         </button>

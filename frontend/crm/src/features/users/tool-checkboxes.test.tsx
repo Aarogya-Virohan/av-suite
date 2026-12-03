@@ -18,10 +18,18 @@ describe('ToolCheckboxes (CRM-6)', () => {
     fireEvent.click(box('exercise-library'));
     expect(onChange).toHaveBeenCalledWith(['posture-tool', 'exercise-library']);
   });
-  it('disables a tool that is not in the plan', () => {
+  it('hides a tool that is not in the plan, nothing about plans is shown (D5/D6)', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="therapist" available={{ 'posture-tool': false }} />);
-    expect(box('posture-tool').disabled).toBe(true);
-    expect(screen.getByText('Not in your plan')).toBeTruthy();
+    expect(box('posture-tool')).toBeNull();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByText(/plan/i)).toBeNull();
+  });
+  it('uses the one set of tool names (D1)', () => {
+    render(<ToolCheckboxes value={[]} onChange={() => {}} role="therapist" />);
+    expect(screen.getByText('Psychosocial Screening')).toBeTruthy();
+    expect(screen.getByText('Exercise Library')).toBeTruthy();
+    expect(screen.getByText('Posture Analysis')).toBeTruthy();
+    expect(screen.queryByText(/\bAI\b/)).toBeNull();
   });
   it('marks Psychosocial as assign only for front desk', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="front_desk" />);

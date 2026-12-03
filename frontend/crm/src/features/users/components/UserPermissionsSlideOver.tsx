@@ -11,7 +11,7 @@ interface Props {
   user: User | null;
 }
 
-import { CANONICAL_CAPABILITIES } from '../../../config/permissions';
+import { PERMISSION_GRID_CAPABILITIES } from '../../../config/permissions';
 
 import { useAuthStore } from '../../../store';
 
@@ -36,7 +36,7 @@ export function UserPermissionsSlideOver({ isOpen, onClose, user }: Props) {
     if (permissions && Array.isArray(permissions)) {
       const permsMap: Record<string, string> = {};
       // Initialize with default for role (admin defaults to all/own, other roles default to none)
-      CANONICAL_CAPABILITIES.forEach((cap) => {
+      PERMISSION_GRID_CAPABILITIES.forEach((cap) => {
         permsMap[cap.key] = user?.role === 'admin' ? (cap.allowedScopes.includes('all') ? 'all' : 'own') : 'none';
       });
       // Override with existing saved permissions from user_permissions table
@@ -137,10 +137,13 @@ export function UserPermissionsSlideOver({ isOpen, onClose, user }: Props) {
             <p className="text-xs text-teal-800 dark:text-teal-200">
               Note: Explicitly configure capability scopes for this user. If set to <strong>None</strong>, access to that feature is completely blocked.
             </p>
+            <p className="mt-1.5 text-xs text-teal-800 dark:text-teal-200">
+              Exercise Library, Posture Analysis and Psychosocial Screening are not listed here. Switch them on or off with <strong>Tool Access</strong>.
+            </p>
           </div>
 
           <div className="space-y-4">
-            {CANONICAL_CAPABILITIES.map((cap) => (
+            {PERMISSION_GRID_CAPABILITIES.map((cap) => (
               <div key={cap.key} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-900 rounded-lg border border-slate-100 dark:border-slate-800">
                 <div className="flex-1">
                   <div className="flex items-center gap-1.5">

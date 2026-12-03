@@ -6,6 +6,7 @@ import { Activity, Baby, FileCheck, Heart, Loader2, Lock, Plus, Save, Stethoscop
 import { SoapAssessment } from '../../../types/api';
 import { useAssessments, useCreateAssessment, useUpdateAssessment } from '../../assessments/api';
 import { useAuthStore } from '../../../store';
+import { canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 import { Badge, Button, Card, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
 
@@ -110,6 +111,9 @@ const typeLabel = (isReassessment: boolean) => (isReassessment ? 'Re-assessment'
  * C-06). One tab now shows both, with a filter and a type badge per note.
  */
 export function SoapNotesTab({ patientId }: { patientId: string }) {
+  usePermissionSubscription();
+  const canCreate = canPerformAction('createAssessment');
+  const canEdit = canPerformAction('editAssessment');
   const [filter, setFilter] = useState<NoteFilter>('all');
   const { data: assessmentsResponse, isLoading } = useAssessments(patientId);
   const createAssessment = useCreateAssessment();
@@ -151,6 +155,8 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
   }, [dirty]);
 
   const isFinalized = draft.finalized;
+  // #8: a new note needs assessments.create, changing a saved one needs assessments.edit.
+  const locked = isFinalized || (draft.id ? !canEdit : !canCreate);
   const busy = createAssessment.isPending || updateAssessment.isPending;
   const title = draft.is_reassessment ? 'Re-assessment' : 'Initial SOAP note';
   const hasAnyNote = ((assessmentsResponse?.data || []) as SoapAssessment[]).length > 0;
@@ -173,7 +179,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
   };
 
   const edit = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    if (isFinalized) return;
+    if (locked) return;
     setDraft((prev) => ({ ...prev, [key]: value }));
     setDirty(true);
   };
@@ -229,9 +235,11 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
     <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
       {/* Note history */}
       <Card className="h-fit space-y-2 p-3">
-        <Button variant="secondary" className="h-9 w-full" onClick={startNew}>
-          <Plus className="h-4 w-4" /> New note
-        </Button>
+        {canCreate && (
+          <Button variant="secondary" className="h-9 w-full" onClick={startNew}>
+            <Plus className="h-4 w-4" /> New note
+          </Button>
+        )}
         {selectedId === 'new' && (
           <div className="rounded-lg border border-grove/30 bg-grove-wash px-3 py-2 text-xs font-semibold text-grove">New note (not saved yet)</div>
         )}
@@ -305,10 +313,12 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
             <p className="mt-0.5 text-xs text-muted">
               {isFinalized
                 ? 'Finalized notes are locked. Start a new note for corrections or follow-up.'
-                : 'Save a draft any time; finalize when the note is complete.'}
+                : locked
+                  ? 'You can read this note. Ask your admin if you need to change it.'
+                  : 'Save a draft any time; finalize when the note is complete.'}
             </p>
           </div>
-          {!isFinalized && (
+          {!locked && (
             <div className="flex items-center gap-2">
               <Button variant="secondary" onClick={() => save(false)} disabled={busy || !dirty}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -323,7 +333,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
         </Card>
 
         <Card className="space-y-5 p-5">
-          {!isFinalized && (
+          {!locked && (
             <div>
               <FieldLabel>Note type</FieldLabel>
               <div role="group" aria-label="Note type" className="flex flex-wrap gap-2">
@@ -354,7 +364,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
                   <button
                     key={a.key}
                     type="button"
-                    disabled={isFinalized}
+                    disabled={locked}
                     aria-pressed={active}
                     onClick={() => edit('area', active ? null : a.key)}
                     className={cn(
@@ -373,7 +383,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <FieldLabel>Pain VAS (0 to 10)</FieldLabel>
-              {draft.pain_vas !== null && !isFinalized && (
+              {draft.pain_vas !== null && !locked && (
                 <button type="button" onClick={() => edit('pain_vas', null)} className="cursor-pointer text-xs font-semibold text-muted hover:text-ink">
                   Clear
                 </button>
@@ -384,7 +394,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
                 <button
                   key={i}
                   type="button"
-                  disabled={isFinalized}
+                  disabled={locked}
                   aria-pressed={draft.pain_vas === i}
                   onClick={() => edit('pain_vas', i)}
                   className={cn(
@@ -404,7 +414,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
             <input
               id={'soap-dx'}
               type="text"
-              disabled={isFinalized}
+              disabled={locked}
               value={draft.diagnosis}
               onChange={(e) => edit('diagnosis', e.target.value)}
               placeholder="e.g. Lumbar disc herniation L4-L5"
@@ -420,7 +430,7 @@ export function SoapNotesTab({ patientId }: { patientId: string }) {
               <textarea
                 id={`soap-${f.key}`}
                 rows={3}
-                disabled={isFinalized}
+                disabled={locked}
                 value={draft[f.key]}
                 onChange={(e) => edit(f.key, e.target.value)}
                 placeholder={f.placeholder}

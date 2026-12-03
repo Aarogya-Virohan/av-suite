@@ -358,8 +358,8 @@ function BillingPageContent() {
       header: 'Reference',
       sortKey: 'receipt_number',
       render: (p) => (
-        <span title={p.id} className="font-mono text-xs font-semibold text-ink-2">
-          #{p.id.slice(0, 8).toUpperCase()}
+        <span className="whitespace-nowrap font-mono text-xs font-semibold text-ink-2">
+          {p.receipt_number || '-'}
         </span>
       ),
     },

@@ -119,9 +119,13 @@ PRESETS: dict[str, dict[str, str]] = {
 TOOL_CAPABILITIES: dict[str, dict[str, str]] = {
     "exercise-library": {
         "exercises.view": "all",
+        "exercises.create": "all",
+        "exercises.edit": "all",
+        "exercises.delete": "all",
         "prescriptions.view": "all",
         "prescriptions.create": "all",
         "prescriptions.edit": "own",
+        "prescriptions.delete": "own",
     },
     "posture-tool": {"posture.view": "all", "posture.create": "all"},
     "psycho-social-screening": {

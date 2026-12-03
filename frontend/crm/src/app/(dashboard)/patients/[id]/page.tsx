@@ -14,18 +14,19 @@ import { ProgressionTab } from '../../../../features/patients/components/Progres
 import { PatientBillingTab } from '../../../../features/patients/components/PatientBillingTab';
 import { EditPatientSlideOver } from '../../../../features/patients/components/EditPatientSlideOver';
 import { WhatsAppButton } from '../../../../components/ui/WhatsAppButton';
-import { ArrowLeft, FileText, CreditCard, Clock, Stethoscope, MessageSquare, Activity, FileCheck, Camera, Dumbbell, ClipboardList, Edit2, Trash2 } from 'lucide-react';
-import { API_BASE_URL, apiErrorCode } from '../../../../lib/api-client';
-import { getStoredToken } from '../../../../lib/auth';
+import { ArrowLeft, FileText, CreditCard, Clock, Stethoscope, Activity, Camera, Dumbbell, ClipboardList, Edit2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { usePrescriptions, useCreatePrescription, useGeneratePrescriptionPdf } from '../../../../features/prescriptions/api';
 import { Avatar, Button, Card } from '../../../../components/ui/brand';
 import { cn } from '../../../../lib/cn';
-import { toolUrl } from '../../../../lib/hub';
-import { documentFileName, filenameFromDisposition } from '../../../../lib/download-name';
-import { TOOLS, toolState, useEnabledProducts } from '../../../../features/hub/tools';
+import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 
-type TabKey = 'timeline' | 'documents' | 'treatments' | 'soapNotes' | 'progression' | 'rx' | 'billing';
+const TOOL_ICONS = {
+  posture: Camera,
+  exercises: Dumbbell,
+  screening: ClipboardList,
+} as const;
+
+type TabKey = 'timeline' | 'documents' | 'treatments' | 'soapNotes' | 'progression' | 'billing';
 
 export default function PatientWorkspacePage() {
   usePermissionSubscription(); // see Decisions.md D-013
@@ -36,16 +37,13 @@ export default function PatientWorkspacePage() {
   const capabilities = useAuthStore((s) => s.capabilities);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { data: enabledProducts } = useEnabledProducts(isAuthenticated);
-  // T03-3: no localhost fallback; a tool without a URL is hidden.
-  const postureUrl = toolUrl('posture');
-  const exercisesUrl = toolUrl('exercises');
-  // Same rule as the sidebar Tools launcher (HUB-3), but only once the
-  // clinic's products are known, so the button never shows for a clinic
-  // without Tool 03.
-  const screeningTool = TOOLS.find((t) => t.key === 'screening');
-  const screeningState =
-    screeningTool && enabledProducts ? toolState(screeningTool, enabledProducts, capabilities ?? {}) : null;
-  const screeningUrl = screeningState?.kind === 'open' ? screeningState.href : null;
+  // D5/D6: a tool the clinic's plan does not include is not shown; a tool the user
+  // has no access to is shown disabled with "Ask your admin for access". Nothing is
+  // shown until the clinic's products are known.
+  const toolButtons = TOOLS.map((tool) => ({
+    tool,
+    state: enabledProducts ? visibleToolState(tool, enabledProducts, capabilities ?? {}) : null,
+  })).filter((t): t is { tool: ToolDef; state: NonNullable<ReturnType<typeof visibleToolState>> } => t.state !== null);
 
   // Nothing is fetched for roles that cannot open the workspace (L-29).
   const canOpenWorkspace = canAccessModule('patients');
@@ -55,18 +53,6 @@ export default function PatientWorkspacePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('timeline');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const deletePatient = useDeletePatient();
-
-  const { data: prescriptions, isLoading: isRxLoading, error: rxError } = usePrescriptions(patientId, canOpenWorkspace && permissions.treatments);
-  // Rx is a separate product: a clinic without it gets 403 PRODUCT_NOT_ENTITLED
-  // (Decisions.md L-30). Say so instead of an empty tab and a failing button.
-  const rxBlockedMessage =
-    (rxError as any)?.response?.status === 403
-      ? apiErrorCode(rxError) === 'PRODUCT_NOT_ENTITLED'
-        ? 'Prescriptions (Rx) are not enabled for this clinic.'
-        : 'You do not have permission to use prescriptions.'
-      : null;
-  const createRx = useCreatePrescription();
-  const generatePdf = useGeneratePrescriptionPdf();
 
   if (!canOpenWorkspace) {
     // AccessRestricted renders its own AppShell (wrapping it again drew two sidebars).
@@ -104,69 +90,44 @@ export default function PatientWorkspacePage() {
     }
   };
 
-  const handleGenerateRx = async () => {
-    try {
-      let rxId: string;
-      if (prescriptions && prescriptions.length > 0) {
-        rxId = prescriptions[0].id;
-      } else {
-        const newRx = await createRx.mutateAsync({
-          patient_id: patientId,
-          physio_notes: "Auto-generated prescription.",
-          items: [],
-        });
-        rxId = newRx.id;
-      }
-
-      await generatePdf.mutateAsync(rxId);
-      toast.success('Prescription generated successfully! Downloading...');
-
-      const downloadUrl = `${API_BASE_URL}/prescriptions/${rxId}/pdf/download`;
-      
-      const token = getStoredToken();
-      const response = await fetch(downloadUrl, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      
-      if (!response.ok) throw new Error('Download failed');
-      
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      // N2: "<Patient Name> (<CODE>-RX-000007).pdf", the name the server sends.
-      const rxNumber = prescriptions?.find((r: { id: string; number?: string | null }) => r.id === rxId)?.number;
-      a.download =
-        filenameFromDisposition(response.headers.get('Content-Disposition')) ??
-        documentFileName(`${patient.first_name} ${patient.last_name}`, rxNumber || 'prescription');
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      a.remove();
-    } catch (err) {
-      toast.error('Failed to generate or download Prescription PDF');
-    }
-  };
-
   const allTabs: { key: TabKey; label: string; icon: React.ElementType }[] = [
     { key: 'timeline', label: 'Timeline', icon: Clock },
     { key: 'documents', label: 'Documents', icon: FileText },
     { key: 'treatments', label: 'Treatments', icon: Stethoscope },
     { key: 'soapNotes', label: 'SOAP & Assessments', icon: FileText },
     { key: 'progression', label: 'Progression', icon: Activity },
-    { key: 'rx', label: 'Rx Prescription', icon: FileCheck },
     { key: 'billing', label: 'Billing', icon: CreditCard },
   ];
 
   const visibleTabs = allTabs.filter((t) => {
-    if (t.key === 'progression' || t.key === 'rx') return permissions.treatments;
+    if (t.key === 'progression') return permissions.treatments;
     return permissions[t.key as keyof typeof permissions];
   });
 
   const ACTION_CLASS =
     'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-slate-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
+
+  const tabBar = (
+    <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pt-1">
+      {visibleTabs.map((tab) => {
+        const Icon = tab.icon;
+        const isActive = activeTab === tab.key;
+        return (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            className={cn(
+              'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors',
+              isActive ? 'bg-grove-wash text-grove' : 'text-muted hover:bg-slate-100 hover:text-ink',
+            )}
+          >
+            <Icon className="h-4 w-4" />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <AppShell>
@@ -181,7 +142,8 @@ export default function PatientWorkspacePage() {
         </button>
 
         {/* Sticky Patient Workspace Header */}
-        <Card className="sticky top-0 z-10 space-y-4 p-6">
+        {/* #30: from md up the whole header stays on top; on a phone only the tab bar does. */}
+        <Card className="space-y-4 p-6 md:sticky md:top-0 md:z-10">
           <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-start">
             <div className="flex items-center gap-4">
               <Avatar
@@ -221,9 +183,9 @@ export default function PatientWorkspacePage() {
             </div>
 
             {/* Record actions */}
-            {(getPermissionsForRole(role).actions.createEditPatient || getPermissionsForRole(role).actions.deletePatient) && (
+            {(getPermissionsForRole(role).actions.editPatient || getPermissionsForRole(role).actions.deletePatient) && (
               <div className="flex items-center gap-2">
-                {getPermissionsForRole(role).actions.createEditPatient && (
+                {getPermissionsForRole(role).actions.editPatient && (
                   <button onClick={() => setIsEditOpen(true)} className={ACTION_CLASS}>
                     <Edit2 className="h-3.5 w-3.5" />
                     <span>Edit</span>
@@ -244,68 +206,28 @@ export default function PatientWorkspacePage() {
             )}
           </div>
 
-          {/* Clinical tools */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Disabled until the report is built from the patient's real finalized
-                session (backend clinical summary). It used to send hardcoded pain
-                scores and treatment text to every patient. */}
-            <button
-              disabled
-              title="Coming soon: the report will be built from the latest finalized session"
-              className={ACTION_CLASS}
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-fresh" />
-              <span>WA Session Report</span>
-            </button>
-
-            {postureUrl && (
-              <a
-                href={`${postureUrl}/analyze?patient_id=${patient.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className={ACTION_CLASS}
-              >
-                <Camera className="h-3.5 w-3.5 text-logo-teal" />
-                <span>AI Posture Analysis</span>
-              </a>
-            )}
-
-            {exercisesUrl && (
-              <a
-                href={`${exercisesUrl}/prescribe?patient_id=${patient.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className={ACTION_CLASS}
-              >
-                <Dumbbell className="h-3.5 w-3.5 text-info" />
-                <span>Exercise Library</span>
-              </a>
-            )}
-
-            {screeningUrl && (
-              <a
-                href={`${screeningUrl}/patients/${patient.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className={ACTION_CLASS}
-              >
-                <ClipboardList className="h-3.5 w-3.5 text-logo-teal" />
-                <span>Psychosocial screening</span>
-              </a>
-            )}
-
-{permissions.treatments && (
-            <Button
-              onClick={handleGenerateRx}
-              disabled={!!rxBlockedMessage || isRxLoading || createRx.isPending || generatePdf.isPending}
-              title={rxBlockedMessage ?? undefined}
-              className="h-9 px-3 text-xs"
-            >
-              <FileCheck className="h-3.5 w-3.5" />
-              <span>Auto-Rx</span>
-            </Button>
-            )}
-          </div>
+          {/* Clinical tools: same window, labels from features/hub/tools.ts */}
+          {toolButtons.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {toolButtons.map(({ tool, state }) => {
+                const Icon = TOOL_ICONS[tool.key];
+                if (state.kind !== 'open') {
+                  return (
+                    <button key={tool.key} type="button" disabled title={TOOL_STATE_TEXT['no-access']} className={ACTION_CLASS}>
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{tool.label}</span>
+                    </button>
+                  );
+                }
+                return (
+                  <a key={tool.key} href={toolLink(tool.key, patient.id)} className={ACTION_CLASS}>
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{tool.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+          )}
 
           {/* Chief Complaint Banner */}
           <div className="rounded-xl border border-line bg-canvas px-4 py-3 text-[13px]">
@@ -313,27 +235,11 @@ export default function PatientWorkspacePage() {
             <span className="text-ink-2">{patient.chief_complaint}</span>
           </div>
 
-          {/* Tab Navigation */}
-          <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pt-1">
-            {visibleTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors',
-                    isActive ? 'bg-grove-wash text-grove' : 'text-muted hover:bg-slate-100 hover:text-ink',
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <div className="hidden md:block">{tabBar}</div>
         </Card>
+
+        {/* Phone: the tab bar is its own sticky strip. */}
+        <div className="sticky top-0 z-10 -mx-1 rounded-xl border border-line bg-card px-1 pb-1 md:hidden">{tabBar}</div>
 
         {/* Tab Content Body */}
         <div>
@@ -357,34 +263,6 @@ export default function PatientWorkspacePage() {
           {activeTab === 'soapNotes' && <SoapNotesTab patientId={patient.id} />}
 
           {activeTab === 'progression' && <ProgressionTab patientId={patient.id} patientName={`${patient.first_name} ${patient.last_name}`} />}
-
-          {activeTab === 'rx' && (
-            <Card className="space-y-4 p-8 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-grove-wash text-grove">
-                <FileCheck className="h-6 w-6" />
-              </span>
-              <h3 className="font-display text-base font-bold text-ink">Prescription (Rx) Generator</h3>
-              {rxBlockedMessage ? (
-                <p className="mx-auto max-w-md rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-ink-2">
-                  {rxBlockedMessage}
-                </p>
-              ) : (
-                <>
-                  <p className="mx-auto max-w-md text-xs text-muted">
-                    Generates a branded PDF prescription containing clinic logo, diagnosis history, and exercise routine.
-                  </p>
-                  <Button
-                    onClick={handleGenerateRx}
-                    disabled={generatePdf.isPending || createRx.isPending || isRxLoading}
-                    className="mx-auto"
-                  >
-                    <FileCheck className="h-4 w-4" />
-                    <span>{generatePdf.isPending ? 'Generating...' : 'Generate Prescription PDF'}</span>
-                  </Button>
-                </>
-              )}
-            </Card>
-          )}
 
           {activeTab === 'billing' && <PatientBillingTab patientId={patient.id} />}
         </div>

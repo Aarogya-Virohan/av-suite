@@ -49,7 +49,6 @@ class ClinicSettingsResponse(BaseModel):
     id: UUID
     name: str = Field(..., description="Clinic organization name.")
     branding_logo_url: str | None = Field(default=None, description="URL of clinic logo image asset.")
-    client_type: Literal["clinic", "hospital", "home_care"] = "clinic"
     code: str = Field(..., description="Prefix of the Patient ID, e.g. ADP in ADP-000003.")
     branding_color: str | None = Field(default=None, description="Primary branding color hex code (e.g. #008080).")
     plan_tier: ClinicPlanTier = Field(..., description="Read-only subscription plan tier.")
@@ -81,15 +80,18 @@ class ClinicSettingsResponse(BaseModel):
 class ClinicSettingsUpdate(BaseModel):
     """Schema for updating clinic settings and branding."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=255, description="Updated clinic name.")
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Read-only for clinics (L1): a value equal to the current name is ignored, any other value is refused with 422 CLINIC_NAME_READ_ONLY. AV support changes it in the Control Center.",
+    )
     branding_logo_url: str | None = Field(default=None, description="Updated branding logo URL.")
-    client_type: Literal["clinic", "hospital", "home_care"] = "clinic"
     code: str | None = Field(
         default=None,
         description="Read-only for clinics (D-047): a value equal to the current code is ignored, any other value is refused with 422 CLINIC_CODE_READ_ONLY. AV support changes it in the Control Center.",
     )
     branding_color: str | None = Field(default=None, max_length=32, description="Updated branding color hex string.")
-    is_documents_enabled: bool | None = Field(default=None, description="Toggle document storage bucket on/off.")
     # Lengths match the database columns (models/clinic.py); longer values
     # used to reach the database and return 500 (L-43). The address column is
     # Text; 500 matches the CRM Settings field.
