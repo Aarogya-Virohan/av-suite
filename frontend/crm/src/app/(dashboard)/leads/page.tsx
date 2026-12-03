@@ -5,7 +5,7 @@ import { AppShell } from '../../../components/layout/AppShell';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { useAssignableTherapists } from '../../../features/appointments/api';
-import { useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { logLeadExport, useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
 import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
 import type { AgeDobBody } from '../../../features/patients/ageDob';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
@@ -282,7 +282,10 @@ function LeadsPageContent() {
                   </Button>
                   <Button
                     variant="secondary"
-                    onClick={() => downloadCsv(`leads-${localToday()}.csv`, leadsToCsv(filteredLeads))}
+                    onClick={() => {
+                      downloadCsv(`leads-${localToday()}.csv`, leadsToCsv(filteredLeads));
+                      void logLeadExport(filteredLeads.length, searchQuery);
+                    }}
                     title="Download the leads shown below as a CSV file (opens in Excel)"
                   >
                     <Download className="h-4 w-4" />

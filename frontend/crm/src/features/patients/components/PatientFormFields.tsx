@@ -3,9 +3,9 @@
 import React from 'react';
 import type { Control, FieldErrors, UseFormRegister } from 'react-hook-form';
 import { ReferralSourceField } from './ReferralSourceField';
-import { MAX_PATIENT_AGE, type PatientFormValues } from '../../../lib/schemas';
+import { AGE_OR_DOB_MISSING, MAX_PATIENT_AGE, type PatientFormValues } from '../../../lib/schemas';
 import { FieldLabel, inputClass } from '../../../components/ui/brand';
-import { localToday } from '../../../lib/datetime';
+import { clinicToday } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
 
 const errorText = 'mt-1.5 text-xs font-medium text-danger';
@@ -24,6 +24,7 @@ export function PatientFormFields({
   idPrefix: string;
 }) {
   const id = (name: string) => `${idPrefix}-${name}`;
+  const ageDobMissing = errors.age?.message === AGE_OR_DOB_MISSING;
   return (
     <>
       <div className="space-y-4">
@@ -41,31 +42,46 @@ export function PatientFormFields({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <FieldLabel htmlFor={id('age')}>Age (years) *</FieldLabel>
-            <input
-              id={id('age')}
-              {...register('age')}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={MAX_PATIENT_AGE}
-              step={1}
-              placeholder="e.g. 42"
-              aria-describedby={id('age-hint')}
-              className={cn(inputClass, errors.age && 'border-danger')}
-            />
-            {errors.age ? (
-              <p id={id('age-hint')} className={errorText}>{errors.age.message}</p>
-            ) : (
-              <p id={id('age-hint')} className="mt-1.5 text-xs text-slate-500">Age or date of birth is needed for Posture reports.</p>
-            )}
+        <div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <FieldLabel htmlFor={id('age')}>Age (years)</FieldLabel>
+              <input
+                id={id('age')}
+                {...register('age')}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={MAX_PATIENT_AGE}
+                step={1}
+                placeholder="e.g. 42"
+                aria-invalid={!!errors.age}
+                aria-describedby={id('age-hint')}
+                className={cn(inputClass, errors.age && 'border-danger')}
+              />
+              {errors.age && !ageDobMissing && <p role="alert" className={errorText}>{errors.age.message}</p>}
+            </div>
+            <div>
+              <FieldLabel htmlFor={id('dob')}>Date of Birth</FieldLabel>
+              <input
+                id={id('dob')}
+                {...register('date_of_birth')}
+                type="date"
+                max={clinicToday()}
+                aria-invalid={ageDobMissing || !!errors.date_of_birth}
+                aria-describedby={id('age-hint')}
+                className={cn(inputClass, (ageDobMissing || errors.date_of_birth) && 'border-danger')}
+              />
+              {errors.date_of_birth && !ageDobMissing && <p role="alert" className={errorText}>{errors.date_of_birth.message}</p>}
+            </div>
           </div>
-          <div>
-            <FieldLabel htmlFor={id('dob')}>Date of Birth</FieldLabel>
-            <input id={id('dob')} {...register('date_of_birth')} type="date" max={localToday()} className={inputClass} />
-          </div>
+          {ageDobMissing ? (
+            <p id={id('age-hint')} role="alert" className={errorText}>{AGE_OR_DOB_MISSING}</p>
+          ) : (
+            <p id={id('age-hint')} className="mt-1.5 text-xs text-slate-500">
+              Enter the age or the date of birth. At least one is required.
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-4">

@@ -115,6 +115,15 @@ describe('audit rows in plain language', () => {
     ]);
   });
 
+  it('says how many leads were exported and with which search', () => {
+    const line = describeAudit(log('export', 'lead', { row_count: 12, filters: { search: 'knee' } }));
+    expect(line.action).toBe('exported 12 leads');
+    expect(line.changes).toEqual([{ label: 'Filter', after: 'Search: knee' }]);
+    const one = describeAudit(log('export', 'lead', { row_count: 1, filters: {} }));
+    expect(one.action).toBe('exported 1 lead');
+    expect(one.changes).toEqual([{ label: 'Filter', after: 'None' }]);
+  });
+
   it('shows time in IST, with the year only when it differs', () => {
     const now = new Date('2026-12-20T00:00:00Z');
     expect(auditTime('2026-12-03T08:10:00Z', now)).toBe('3 Dec, 1:40 pm');

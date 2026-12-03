@@ -15,6 +15,14 @@ export function localToday(date: Date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/**
+ * Today as YYYY-MM-DD in India (IST, no daylight saving), whatever zone the
+ * device is set to. The server checks a date of birth against this date.
+ */
+export function clinicToday(now: Date = new Date()): string {
+  return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
 /** A Date (or ISO string) as YYYY-MM-DDTHH:mm in local time, for datetime-local inputs. */
 export function toLocalDateTimeInput(value: Date | string = new Date()): string {
   const date = typeof value === 'string' ? new Date(value) : value;

@@ -11,7 +11,7 @@ import {
   ageDobBody,
   ageDobErrors,
   hasAgeDobError,
-  serverToday,
+  clinicToday,
 } from "@/lib/age-dob";
 
 // Name and phone: same rules as before the redesign.
@@ -147,7 +147,7 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
             <input
               className={cn(input, (dobError || missing) && "border-danger")}
               type="date"
-              max={serverToday()}
+              max={clinicToday()}
               value={dateOfBirth}
               aria-invalid={!!(dobError || missing)}
               onChange={(e) => setDateOfBirth(e.target.value)}

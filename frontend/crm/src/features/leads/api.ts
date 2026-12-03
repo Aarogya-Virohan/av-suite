@@ -7,6 +7,18 @@ import type { AgeDobBody } from '../patients/ageDob';
 
 export const LEADS_QUERY_KEY = ['leads'];
 
+/**
+ * Tells the clinic audit log that a leads CSV was downloaded. The file is
+ * already on the user's device, so a failure here is not shown to them.
+ */
+export async function logLeadExport(rowCount: number, search: string): Promise<void> {
+  try {
+    await apiClient.post('/leads/export-log', { row_count: rowCount, search: search.trim().slice(0, 200) || null });
+  } catch (err) {
+    console.error('Lead export was not recorded in the audit log', err);
+  }
+}
+
 /** Every lead (all pages), for the board, the stage counts, the monthly table and the CSV. */
 export function useLeads(stage?: LeadStage, enabled = true) {
   return useQuery<Lead[]>({

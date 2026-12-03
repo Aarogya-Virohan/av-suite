@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGE_OR_DOB_REQUIRED, ageDobBody, ageDobErrors, hasAgeDobError } from "./age-dob";
+import { AGE_OR_DOB_REQUIRED, ageDobBody, ageDobErrors, clinicToday, hasAgeDobError } from "./age-dob";
 
 const now = new Date("2026-12-03T09:00:00Z");
 
@@ -24,6 +24,17 @@ describe("age or date of birth for a new patient (same rule as the API)", () => 
     expect(ageDobErrors("", "2026-12-04", now).dob).toBe("Date of birth cannot be in the future.");
     expect(ageDobErrors("", "1896-01-01", now).dob).toBeUndefined();
     expect(ageDobErrors("", "1895-12-31", now).dob).toBe("Date of birth is not valid.");
+  });
+
+  it("takes today from India, also between midnight and 05:30 IST", () => {
+    // 18:30 UTC is midnight in India.
+    expect(clinicToday(new Date("2026-12-02T18:29:59Z"))).toBe("2026-12-02");
+    for (const at of ["2026-12-02T18:30:00Z", "2026-12-02T21:00:00Z", "2026-12-02T23:59:59Z"]) {
+      expect(clinicToday(new Date(at))).toBe("2026-12-03");
+      expect(ageDobErrors("", "2026-12-03", new Date(at)).dob).toBeUndefined();
+      expect(ageDobErrors("", "2026-12-04", new Date(at)).dob).toBe("Date of birth cannot be in the future.");
+    }
+    expect(ageDobErrors("", "2026-12-03", new Date("2026-12-02T18:29:59Z")).dob).toBeTruthy();
   });
 
   it("reports a bad value even when the other field is fine", () => {

@@ -441,6 +441,12 @@ export function describeAudit(log: AuditLog): AuditLine {
       case 'marketplace_bundle:bundle_installed':
         return `added the bundle ${words(String(d.bundle_key ?? '').replace(/-/g, ' '))}`.trim();
     }
+    if (log.action === 'export' && (log.entity_type === 'lead' || log.entity_type === 'leads')) {
+      const search = (d.filters as { search?: string } | undefined)?.search;
+      const count = typeof d.row_count === 'number' ? d.row_count : null;
+      changes = fact('Filter', search ? `Search: ${plainValue('search', search)}` : 'None');
+      return count === null ? 'exported leads' : `exported ${count} ${count === 1 ? 'lead' : 'leads'}`;
+    }
     if (log.action === 'export') {
       changes = fact('Rows', d.row_count);
       return `exported ${EXPORTS[log.entity_type] ?? words(log.entity_type)}`;

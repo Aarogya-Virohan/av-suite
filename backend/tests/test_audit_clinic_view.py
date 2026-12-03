@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.core.config import settings
 from app.models.audit import AuditLog
@@ -189,3 +189,50 @@ async def test_context_never_names_another_clinics_people_or_records(client, aut
 async def test_view_needs_audit_permission_and_a_known_value(client, auth_headers, therapist_auth_headers):
     assert (await client.get(f"{API}/audit?view=key", headers=therapist_auth_headers)).status_code == 403
     assert (await client.get(f"{API}/audit?view=secret", headers=auth_headers)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_lead_export_is_recorded_and_is_a_key_action(client, auth_headers, db_session):
+    response = await client.post(f"{API}/leads/export-log",
+                                 json={"row_count": 7, "search": "  knee  "}, headers=auth_headers)
+    assert response.status_code == 200, response.text
+
+    key = await _logs(client, auth_headers, view="key")
+    row = next(r for r in key["data"] if r["action"] == "export" and r["entity_type"] == "lead")
+    assert row["details"] == {"row_count": 7, "filters": {"search": "knee"}}
+    assert row["context"]["actor"] == "Admin User"
+    admin = await db_session.scalar(select(User).where(User.email == "admin@avtest.com"))
+    stored = await db_session.get(AuditLog, uuid.UUID(row["id"]))
+    assert (stored.clinic_id, stored.user_id) == (admin.clinic_id, admin.id)
+    # The test database is shared and another test counts this user's exports.
+    await db_session.execute(delete(AuditLog).where(AuditLog.id == stored.id))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_lead_export_log_needs_a_login_and_sane_values(client, auth_headers):
+    url = f"{API}/leads/export-log"
+    assert (await client.post(url, json={"row_count": 1})).status_code in (401, 403)
+    for body in ({"row_count": -1}, {"row_count": 1, "search": "x" * 201},
+                 {"row_count": 1, "clinic_id": str(uuid.uuid4())}, {}):
+        assert (await client.post(url, json=body, headers=auth_headers)).status_code == 422, body
+
+
+@pytest.mark.asyncio
+async def test_shared_reports_are_key_and_routine_events_are_not(client, auth_headers, db_session):
+    clinic_id = await db_session.scalar(select(User.clinic_id).where(User.email == "admin@avtest.com"))
+    key_rows = {"psychosocial.report_shared": "psychosocial_shared_report"}
+    routine = {"login_failed": "user", "password_change_failed": "user",
+               "cancel": "appointment", "generate_pdf": "prescription"}
+    ids = {}
+    for action, entity in {**key_rows, **routine}.items():
+        ids[action] = uuid.uuid4()
+        db_session.add(AuditLog(id=ids[action], clinic_id=clinic_id, user_id=None, action=action,
+                                entity_type=entity, entity_id=uuid.uuid4(), details={}))
+    await db_session.commit()
+
+    key = {r["id"] for r in (await _logs(client, auth_headers, view="key"))["data"]}
+    everything = {r["id"] for r in (await _logs(client, auth_headers))["data"]}
+    assert {str(ids[a]) for a in key_rows} <= key
+    assert not {str(ids[a]) for a in routine} & key
+    assert {str(i) for i in ids.values()} <= everything

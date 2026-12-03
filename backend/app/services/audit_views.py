@@ -45,6 +45,7 @@ KEY_ACTIONS = (
     "revoke_permission",
     "psychosocial.data_deleted",
     "psychosocial.report_generated",
+    "psychosocial.report_shared",
     "psychosocial.aggregates_exported",
 )
 
@@ -93,7 +94,7 @@ async def _discount_edits(
 
 async def key_actions_clause(session: AsyncSession, clinic_id: UUID):
     """SQL condition for the key view: password changes and resets, discounts,
-    deletes, voids and cancellations, downloads and exports, and changes to
+    deletes, voids and cancellations, downloads, exports and shared reports, and changes to
     users, permissions and tool access."""
 
     edits = await _discount_edits(session, clinic_id)

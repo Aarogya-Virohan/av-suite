@@ -13,8 +13,9 @@ export interface AgeDobErrors {
   missing?: string;
 }
 
-/** Today as YYYY-MM-DD in UTC, the date the server compares against. */
-export const serverToday = (now: Date = new Date()) => now.toISOString().slice(0, 10);
+/** Today as YYYY-MM-DD in India (IST, no daylight saving), the date the server compares against. */
+export const clinicToday = (now: Date = new Date()) =>
+  new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 export function ageDobErrors(age: string, dob: string, now: Date = new Date()): AgeDobErrors {
   const ageText = age.trim();
@@ -24,7 +25,7 @@ export function ageDobErrors(age: string, dob: string, now: Date = new Date()): 
     errors.age = `Age must be a whole number from 0 to ${MAX_PATIENT_AGE}.`;
   }
   if (dob) {
-    const today = serverToday(now);
+    const today = clinicToday(now);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) errors.dob = "Enter a valid date of birth.";
     else if (dob > today) errors.dob = "Date of birth cannot be in the future.";
     else if (Number(dob.slice(0, 4)) < Number(today.slice(0, 4)) - MAX_PATIENT_AGE) {

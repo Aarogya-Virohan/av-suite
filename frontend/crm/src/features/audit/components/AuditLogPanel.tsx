@@ -70,7 +70,7 @@ export function AuditLogPanel({ userId }: { userId: string | null }) {
       <p className="text-xs text-muted">
         {showAll
           ? 'Everything recorded in this clinic. Times are in IST.'
-          : 'Key actions: passwords, discounts, deletes, voids, downloads and exports, and changes to users and access. Times are in IST.'}
+          : 'Key actions: passwords, discounts, deletes, voids, downloads, exports, shared reports, and changes to users and access. Times are in IST.'}
       </p>
       <ListToolbar active={list.active} onClear={list.clear}>
         <SortControl

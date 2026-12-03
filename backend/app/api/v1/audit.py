@@ -84,7 +84,7 @@ async def list_audit(
     order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     view: Annotated[
         Literal["all", "key"],
-        Query(description="key = only passwords, discounts, deletes, voids, downloads and access changes"),
+        Query(description="key = only passwords, discounts, deletes, voids, downloads, exports, shared reports and access changes"),
     ] = "all",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
