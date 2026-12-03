@@ -11,7 +11,7 @@ import { ExerciseList } from "@/components/library/ExerciseList";
 import { PhotoDialog } from "@/components/library/PhotoDialog";
 import { CategoryEditDialog } from "@/components/library/CategoryEditDialog";
 import { PrescriptionBuilder } from "@/components/prescription/PrescriptionBuilder";
-import { Exercise, ExercisePhoto, PrescriptionItem } from "@/types/exercise";
+import { Exercise, ExercisePhoto, PrescriptionItem, PatientGender } from "@/types/exercise";
 import { can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup } from "@/lib/api";
 import { redirectToHubLogin } from "@/lib/hub";
 
@@ -22,6 +22,7 @@ export default function Home() {
   const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [prescription, setPrescription] = useState<PrescriptionItem[]>([]);
+  const [patientGender, setPatientGender] = useState<PatientGender | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -263,6 +264,7 @@ export default function Home() {
                 onLoadMore={loadMore}
                 onEditPhotos={canEditPhotos ? (e) => setPhotoExerciseId(e.id) : undefined}
                 onEditCategories={canEditPhotos ? (e) => setCategoryExerciseId(e.id) : undefined}
+                patientGender={patientGender}
               />
             </>
           }
@@ -272,6 +274,7 @@ export default function Home() {
               onChange={updateItem}
               onRemove={removeExercise}
               onReplace={setPrescription}
+              onPatientGender={setPatientGender}
             />
           }
         />

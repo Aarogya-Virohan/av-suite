@@ -11,6 +11,8 @@ export interface Exercise {
   isFree: boolean;
   videoUrl?: string;
   imageUrl?: string;
+  /** Library pictures by gender (EL-7). */
+  images?: GenderImages;
   /** The clinic's own photos of this exercise (front, side). */
   photos?: ExercisePhoto[];
   /** Part of the AV library (no clinic). Clinics cannot change it (EL-D-008). */
@@ -28,6 +30,13 @@ export type RxMode = "PATIENT" | "CAREGIVER" | "BLOCKED" | "HIDDEN";
 export type Side = "left" | "right";
 
 export type PhotoAngle = "front" | "side";
+
+export type PatientGender = "male" | "female" | "other";
+
+export interface GenderImages {
+  male?: string;
+  female?: string;
+}
 
 export interface ExercisePhoto {
   angle: PhotoAngle;
@@ -51,6 +60,7 @@ export interface Patient {
   last_name: string;
   phone?: string | null;
   date_of_birth?: string | null;
+  gender?: PatientGender | null;
 }
 
 /** A prescription as GET /prescriptions returns it. */

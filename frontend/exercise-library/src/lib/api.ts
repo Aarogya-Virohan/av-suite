@@ -1,4 +1,4 @@
-import { Exercise, ExercisePhoto, Patient, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
+import { Exercise, ExercisePhoto, GenderImages, Patient, PatientGender, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
@@ -230,6 +230,7 @@ export function mapBackendExerciseToFrontend(be: Record<string, unknown>): Exerc
     // (EL-D-003); a video link is never used as an image source.
     videoUrl: (be.demo_video_url as string) || "",
     imageUrl: (be.image_url as string) || "",
+    images: mapImages(be.images),
     photos: mapPhotos(be.photos),
     isGlobal: be.clinic_id == null,
     categoryIds: Array.isArray(be.categories)
@@ -240,6 +241,14 @@ export function mapBackendExerciseToFrontend(be: Record<string, unknown>): Exerc
         ? (be.rx_mode as RxMode)
         : "PATIENT",
     requiresSide: be.requires_side === true,
+  };
+}
+
+function mapImages(raw: unknown): GenderImages {
+  const value = (raw ?? {}) as Record<string, unknown>;
+  return {
+    male: typeof value.male === "string" ? value.male : undefined,
+    female: typeof value.female === "string" ? value.female : undefined,
   };
 }
 
@@ -356,6 +365,7 @@ export function createPatient(patient: {
   last_name: string;
   date_of_birth?: string;
   phone?: string;
+  gender?: PatientGender;
 }): Promise<Patient> {
   return json<Patient>("/patients", { method: "POST", body: JSON.stringify(patient) });
 }

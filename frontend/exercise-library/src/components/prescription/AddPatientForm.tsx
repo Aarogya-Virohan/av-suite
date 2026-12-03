@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Patient } from "@/types/exercise";
+import { Patient, PatientGender } from "@/types/exercise";
 import { createPatient } from "@/lib/api";
 
 // Same rules as before the redesign.
@@ -23,6 +23,7 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
+  const [gender, setGender] = useState<PatientGender | "">("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -43,6 +44,7 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
         last_name: last,
         phone: phone || undefined,
         date_of_birth: dateOfBirth || undefined,
+        gender: gender || undefined,
       });
       onCreated(created);
     } catch (err) {
@@ -98,6 +100,15 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
             value={dateOfBirth}
             onChange={(e) => setDateOfBirth(e.target.value)}
           />
+        </label>
+        <label className="block">
+          <span className={label}>Gender (optional)</span>
+          <select className={input} value={gender} onChange={(e) => setGender(e.target.value as PatientGender | "")}>
+            <option value="">Not given</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+            <option value="other">Other</option>
+          </select>
         </label>
       </div>
       {error && (

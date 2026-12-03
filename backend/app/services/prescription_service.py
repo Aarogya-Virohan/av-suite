@@ -11,7 +11,7 @@ from app.schemas.prescription import PrescriptionCreate, PrescriptionPatch
 from app.repositories.prescription import PrescriptionRepository
 from app.services.patient_number import format_patient_id
 from app.utils.whatsapp import build_whatsapp_link
-from app.services import exercise_media, exercise_photos
+from app.services import exercise_images, exercise_media, exercise_photos
 from app.services.clinic_brand import display_doctor_name
 from app.services.document_numbers import RX, next_clinical_number
 from app.services.download_names import document_disposition, document_filename
@@ -240,6 +240,18 @@ def _rx_doc(rx: Prescription) -> RxDoc:
     )
 
 
+async def _attach_library_images(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
+    """The library picture that matches the patient's gender (EL-7)."""
+    ids = {uuid.UUID(it.exercise_id) for it in doc.items if it.exercise_id}
+    by_exercise = await exercise_images.images_for(db, list(ids))
+    gender = rx.patient.gender if rx.patient else None
+    for it in doc.items:
+        images = by_exercise.get(uuid.UUID(it.exercise_id)) if it.exercise_id else None
+        urls = exercise_images.candidates(images, gender, it.image_url)
+        it.image_url = urls[0] if urls else None
+        it.alt_image_urls = urls[1:]
+
+
 async def _attach_clinic_photos(db: AsyncSession, clinic_id: uuid.UUID, doc: RxDoc) -> None:
     """The clinic's own exercise photos (front, side) for the PDF, EL-D-004.
     A photo that cannot be loaded is left out; the library picture is used."""
@@ -303,6 +315,7 @@ async def generate_prescription_pdf(
         await db.flush()
     doc = _rx_doc(rx)
     doc.display_doctor_name = await display_doctor_name(db, rx.clinic)
+    await _attach_library_images(db, rx, doc)
     await _attach_clinic_photos(db, rx.clinic_id, doc)
     pdf_bytes = await render_prescription_pdf(doc)
     pdf_key = await _store_pdf(rx, pdf_bytes)
