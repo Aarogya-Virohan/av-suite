@@ -15,7 +15,7 @@ python-multipart==0.0.32
 supabase==2.31.0
 httpx==0.28.1
 weasyprint==70.0
-mediapipe==0.10.14
+mediapipe==0.10.15
 # mediapipe pulls these in; pinned so a rebuild cannot drift (cv2 is shared
 # by opencv-contrib-python and opencv-python-headless, so both use one version).
 opencv-contrib-python==4.10.0.84
