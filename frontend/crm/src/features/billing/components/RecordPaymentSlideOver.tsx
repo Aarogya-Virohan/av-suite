@@ -45,7 +45,7 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
 
   // The invoice carries the patient's name (Decisions.md L-8 closed).
   const patientName = (inv: { patient_id: string; patient_name?: string | null }) =>
-    inv.patient_name?.trim() || `Patient #${inv.patient_id.slice(0, 8).toUpperCase()}`;
+    inv.patient_name?.trim() || 'Unnamed patient';
 
   const {
     register,

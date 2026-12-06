@@ -124,6 +124,22 @@ describe('audit rows in plain language', () => {
     expect(one.changes).toEqual([{ label: 'Filter', after: 'None' }]);
   });
 
+  it('names every filter a lead export used, never a raw id', () => {
+    const line = describeAudit(
+      log('export', 'lead', {
+        row_count: 2,
+        filters: { search: 'knee', stage: 'qualified', source: 'social_media', assigned_to: ID, start_date: '2026-12-01', end_date: '2026-12-05' },
+      }),
+    );
+    expect(line.changes).toEqual([
+      {
+        label: 'Filter',
+        after: 'Search: knee, Stage: Qualified, Source: Social media, Assigned to: a team member, Created from: 1 Dec 2026, Created up to: 5 Dec 2026',
+      },
+    ]);
+    expect(JSON.stringify(line)).not.toContain(ID);
+  });
+
   it('shows time in IST, with the year only when it differs', () => {
     const now = new Date('2026-12-20T00:00:00Z');
     expect(auditTime('2026-12-03T08:10:00Z', now)).toBe('3 Dec, 1:40 pm');

@@ -21,7 +21,7 @@ from app.repositories.clinic import ClinicRepository
 from app.repositories.patient import PatientRepository
 from app.services.clinic_status import is_clinic_active
 from app.services.patient_number import format_patient_id
-from app.schemas.age_dob import AGE_OR_DOB_REQUIRED
+from app.schemas.age_dob import AGE_OR_DOB_REQUIRED, MAX_AGE
 from app.schemas.booking import (
     AppointmentRequestApprovePayload,
     AppointmentRequestCreate,
@@ -210,7 +210,10 @@ class BookingService:
         else:
             # A new patient needs an age or a date of birth (#87 rule, CRM
             # batch 2): the request's own age, or the one staff type in now.
-            age = payload.age if payload.age is not None else req.age
+            # The public form takes ages above the patient limit, so such an
+            # age counts as missing and staff are asked for it.
+            request_age = req.age if req.age is not None and 0 <= req.age <= MAX_AGE else None
+            age = payload.age if payload.age is not None else request_age
             if age is None and payload.date_of_birth is None:
                 raise BookingValidationError(AGE_OR_DOB_REQUIRED)
             patient = await self.patient_repository.create(

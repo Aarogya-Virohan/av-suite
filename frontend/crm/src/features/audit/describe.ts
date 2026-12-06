@@ -172,6 +172,19 @@ function toolChanges(details: Details): { changes: AuditChange[]; summary: strin
 
 const EXPORTS: Record<string, string> = { lead: 'leads', leads: 'leads', patient: 'patients', patients: 'patients', invoice: 'invoices', invoices: 'invoices' };
 
+/** The filters a leads CSV was downloaded with, in the words of the Leads screen. */
+function leadFilterText(filters: Record<string, string | undefined>, names: Record<string, string>): string {
+  const day = (value: string) => plainValue('date', value);
+  const parts: string[] = [];
+  if (filters.search) parts.push(`Search: ${plainValue('search', filters.search)}`);
+  if (filters.stage) parts.push(`Stage: ${plainValue('stage', filters.stage)}`);
+  if (filters.source) parts.push(`Source: ${plainValue('source', filters.source)}`);
+  if (filters.assigned_to) parts.push(`Assigned to: ${names[filters.assigned_to] ?? 'a team member'}`);
+  if (filters.start_date) parts.push(`Created from: ${day(filters.start_date)}`);
+  if (filters.end_date) parts.push(`Created up to: ${day(filters.end_date)}`);
+  return parts.join(', ');
+}
+
 export function describeAudit(log: AuditLog): AuditLine {
   const d: Details = log.details ?? {};
   const c = log.context;
@@ -442,9 +455,9 @@ export function describeAudit(log: AuditLog): AuditLine {
         return `added the bundle ${words(String(d.bundle_key ?? '').replace(/-/g, ' '))}`.trim();
     }
     if (log.action === 'export' && (log.entity_type === 'lead' || log.entity_type === 'leads')) {
-      const search = (d.filters as { search?: string } | undefined)?.search;
+      const used = (d.filters ?? {}) as Record<string, string | undefined>;
       const count = typeof d.row_count === 'number' ? d.row_count : null;
-      changes = fact('Filter', search ? `Search: ${plainValue('search', search)}` : 'None');
+      changes = fact('Filter', leadFilterText(used, names) || 'None');
       return count === null ? 'exported leads' : `exported ${count} ${count === 1 ? 'lead' : 'leads'}`;
     }
     if (log.action === 'export') {
