@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { USERS_QUERY_KEY } from './api';
 import { TOOLS } from '../hub/tools';
@@ -50,19 +50,5 @@ export function useUserTools(userId: string | null | undefined, enabled = true) 
       return data as UserTools;
     },
     enabled: enabled && !!userId,
-  });
-}
-
-export function useSetUserTools() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ userId, tools }: { userId: string; tools: ToolKey[] }) => {
-      const res = await apiClient.put(`/users/${userId}/tools`, { tools });
-      return res.data?.data as UserTools;
-    },
-    onSuccess: (_d, { userId }) => {
-      qc.invalidateQueries({ queryKey: USERS_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: [...USERS_QUERY_KEY, userId] });
-    },
   });
 }

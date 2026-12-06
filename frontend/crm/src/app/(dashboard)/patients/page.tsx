@@ -83,7 +83,7 @@ function PatientsPageContent() {
 
   if (!isAllowed) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="Patients directory access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   const columns: Column<Patient>[] = [

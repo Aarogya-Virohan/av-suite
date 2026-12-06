@@ -40,7 +40,7 @@ export default function AnalyticsPage() {
     !!meta && meta.period === period && (period !== 'custom' || (!!range && meta.start.slice(0, 10) === range.start));
 
   if (!canAccessModule('analytics')) {
-    return <AccessRestricted message="Analytics access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   // If user only has personal performance permission, show personal performance

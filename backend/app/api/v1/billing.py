@@ -12,6 +12,8 @@ from app.core.dependencies import (
     get_async_session,
     get_current_clinic,
     get_current_user,
+    PermissionContext,
+    PermissionContextDep,
     require_capability,
 )
 from app.enums.permission import CapabilityScope
@@ -49,11 +51,22 @@ from app.schemas.billing import (
 from app.services.billing import (
     BillingNotFoundError,
     BillingConflictError,
+    BillingDiscountPermissionError,
     BillingService,
     BillingValidationError,
     BillingPayloadValidationError,
 )
 from app.services.audit import changed_fields, log_event_safely
+
+_DISCOUNT_NEEDS_PERMISSION = {
+    "code": "DISCOUNT_NEEDS_PERMISSION",
+    "message": "A discount above 20% needs an extra permission. Ask your admin.",
+}
+
+
+def _may_discount_over_limit(perm_ctx: PermissionContext) -> bool:
+    return perm_ctx.effective_scope("invoices.discount_override") != CapabilityScope.NONE
+
 
 router = APIRouter()
 
@@ -326,16 +339,22 @@ async def create_invoice(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: BillingServiceDep,
+    perm_ctx: PermissionContextDep,
     scope: CapabilityScope = Depends(require_capability("invoices.create")),
 ) -> InvoiceResponse:
     """Create a new invoice with line items for the clinic."""
 
     try:
-        invoice = await service.create_invoice(clinic.id, payload, user_id=user.id)
+        invoice = await service.create_invoice(
+            clinic.id, payload, user_id=user.id,
+            allow_large_discount=_may_discount_over_limit(perm_ctx),
+        )
         await log_event_safely(service.invoice_repository.session, clinic.id, user.id, "create", "invoice", invoice.id,
                                {"patient_id": str(invoice.patient_id), "total_amount": str(invoice.total_amount),
                                 "discount_reason": invoice.discount_reason})
         return InvoiceResponse.model_validate(invoice)
+    except BillingDiscountPermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_DISCOUNT_NEEDS_PERMISSION) from exc
     except BillingPayloadValidationError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except BillingValidationError as exc:
@@ -425,6 +444,7 @@ async def update_invoice(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: BillingServiceDep,
+    perm_ctx: PermissionContextDep,
     scope: CapabilityScope = Depends(require_capability("invoices.edit")),
 ) -> InvoiceResponse:
     """Update an existing invoice for the clinic."""
@@ -437,7 +457,9 @@ async def update_invoice(
             "cancel_reason", "discount_reason", "total_amount",
         )
         before = {key: getattr(previous, key) for key in invoice_fields}
-        invoice = await service.update_invoice(clinic.id, id, payload)
+        invoice = await service.update_invoice(
+            clinic.id, id, payload, allow_large_discount=_may_discount_over_limit(perm_ctx)
+        )
         after = {key: getattr(invoice, key) for key in before}
         details = {"changes": changed_fields(before, after)}
         if "cancel_reason" in after and invoice.status == InvoiceStatus.CANCELLED:
@@ -450,6 +472,8 @@ async def update_invoice(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    except BillingDiscountPermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_DISCOUNT_NEEDS_PERMISSION) from exc
     except BillingPayloadValidationError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except BillingConflictError as exc:

@@ -9,6 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import (
+    PermissionContext,
+    PermissionContextDep,
     get_async_session,
     get_current_clinic,
     get_current_user,
@@ -16,6 +18,7 @@ from app.core.dependencies import (
 )
 from app.enums.document import DocumentCategory
 from app.enums.permission import CapabilityScope
+from app.enums.user import UserRole
 from app.models.clinic import Clinic
 from app.models.user import User
 from app.repositories.document import PatientDocumentRepository
@@ -34,13 +37,22 @@ from app.services.document import (
 )
 from app.core.upload_limits import MAX_DOCUMENT_BYTES, read_capped, reject_oversized_request
 from app.services.audit import log_event_safely
+from app.services.document_access import (
+    can_open,
+    can_remove,
+    has_clinical_records,
+    is_clinical,
+    present,
+    uploader_names,
+)
+from app.services.download_names import attachment_disposition
 
 
 def check_documents_enabled(clinic: Clinic = Depends(get_current_clinic)) -> None:
     if not clinic.is_documents_enabled:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Documents bucket is disabled for this clinic.",
+            detail="Documents are not switched on for this clinic.",
         )
 
 
@@ -63,6 +75,54 @@ DocumentServiceDep = Annotated[DocumentService, Depends(get_document_service)]
 CurrentClinicDep = Annotated[Clinic, Depends(get_current_clinic)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 
+_CLINICAL_DOCUMENT = {
+    "code": "CLINICAL_DOCUMENT",
+    "message": "This is a clinical document. A therapist or admin can open it.",
+}
+_CANNOT_REMOVE = {
+    "code": "DOCUMENT_REMOVE_NOT_ALLOWED",
+    "message": "You can remove your own upload within 24 hours. Ask your admin to remove this one.",
+}
+_USE_UPLOAD = {
+    "code": "USE_FILE_UPLOAD",
+    "message": "Please add the document by uploading the file.",
+}
+
+
+async def _present_one(service: DocumentService, perm_ctx: PermissionContext, document) -> PatientDocumentResponse:
+    names = await uploader_names(service.document_repository.session, [document.uploaded_by])
+    return present(perm_ctx, document, names)
+
+
+async def _present_list(
+    service: DocumentService,
+    perm_ctx: PermissionContext,
+    clinic_id: UUID,
+    *,
+    patient_id: UUID | None,
+    treatment_id: UUID | None,
+    category: DocumentCategory | None,
+    offset: int,
+    limit: int,
+) -> PatientDocumentListResponse:
+    # Filtering by a clinical kind (or by treatment) would tell a viewer without
+    # Clinical records what a restricted document is.
+    clinical = has_clinical_records(perm_ctx)
+    if not clinical and ((category is not None and is_clinical(category)) or treatment_id is not None):
+        return PatientDocumentListResponse(items=[], total=0, offset=offset, limit=limit)
+    documents = await service.list_documents(
+        clinic_id, patient_id=patient_id, treatment_id=treatment_id,
+        category=category, offset=offset, limit=limit,
+    )
+    total = await service.document_repository.count_documents(
+        clinic_id=clinic_id, patient_id=patient_id, treatment_id=treatment_id, category=category
+    )
+    names = await uploader_names(service.document_repository.session, [d.uploaded_by for d in documents])
+    return PatientDocumentListResponse(
+        items=[present(perm_ctx, d, names) for d in documents],
+        total=total, offset=offset, limit=limit,
+    )
+
 
 # --- Patient Document Endpoints ---
 
@@ -84,6 +144,8 @@ async def upload_patient_document(
     treatment_id: Annotated[UUID | None, Form()] = None,
     file: UploadFile = File(...),
     scope: CapabilityScope = Depends(require_capability("documents.upload")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> PatientDocumentResponse:
     """Upload and register a document for a specific patient."""
 
@@ -115,6 +177,7 @@ async def upload_patient_document(
             file_url=path,
             file_type=file.content_type or "application/octet-stream",
             file_size=len(file_bytes),
+            uploaded_by=user.id,
         )
 
         document = await service.create_document(clinic.id, payload)
@@ -129,7 +192,7 @@ async def upload_patient_document(
                 "file_size": payload.file_size,
             },
         )
-        return PatientDocumentResponse.model_validate(document)
+        return await _present_one(service, perm_ctx, document)
     except DocumentValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -151,9 +214,22 @@ async def create_document(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: DocumentServiceDep,
+    perm_ctx: PermissionContextDep,
     scope: CapabilityScope = Depends(require_capability("documents.upload")),
 ) -> PatientDocumentResponse:
     """Register document metadata."""
+
+    # A registered path is later served by download, so it must never point at
+    # somebody else's file: front desk uploads the file itself, and a stored
+    # path has to sit under this clinic and patient.
+    if perm_ctx.membership.role == UserRole.FRONT_DESK:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_USE_UPLOAD)
+    own_folder = f"{clinic.id}/{payload.patient_id}/"
+    if not payload.file_url.startswith("http") and (
+        not payload.file_url.startswith(own_folder) or ".." in payload.file_url
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_USE_UPLOAD)
+    payload = payload.model_copy(update={"uploaded_by": user.id})
 
     try:
         document = await service.create_document(clinic.id, payload)
@@ -167,7 +243,7 @@ async def create_document(
                 "file_size": payload.file_size,
             },
         )
-        return PatientDocumentResponse.model_validate(document)
+        return await _present_one(service, perm_ctx, document)
     except DocumentValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -187,23 +263,14 @@ async def list_patient_documents_by_patient(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     scope: CapabilityScope = Depends(require_capability("documents.view")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> PatientDocumentListResponse:
     """List documents for a specific patient with optional filtering."""
 
-    documents = await service.list_documents(
-        clinic.id,
-        patient_id=patient_id,
-        treatment_id=treatment_id,
-        category=category,
-        offset=offset,
-        limit=limit,
-    )
-    items = [PatientDocumentResponse.model_validate(doc) for doc in documents]
-    total = await service.document_repository.count_documents(
-        clinic_id=clinic.id, patient_id=patient_id, treatment_id=treatment_id, category=category
-    )
-    return PatientDocumentListResponse(
-        items=items, total=total, offset=offset, limit=limit
+    return await _present_list(
+        service, perm_ctx, clinic.id, patient_id=patient_id, treatment_id=treatment_id,
+        category=category, offset=offset, limit=limit,
     )
 
 
@@ -217,23 +284,14 @@ async def list_documents(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     scope: CapabilityScope = Depends(require_capability("documents.view")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> PatientDocumentListResponse:
     """List documents for the authenticated clinic with optional filtering."""
 
-    documents = await service.list_documents(
-        clinic.id,
-        patient_id=patient_id,
-        treatment_id=treatment_id,
-        category=category,
-        offset=offset,
-        limit=limit,
-    )
-    items = [PatientDocumentResponse.model_validate(doc) for doc in documents]
-    total = await service.document_repository.count_documents(
-        clinic_id=clinic.id, patient_id=patient_id, treatment_id=treatment_id, category=category
-    )
-    return PatientDocumentListResponse(
-        items=items, total=total, offset=offset, limit=limit
+    return await _present_list(
+        service, perm_ctx, clinic.id, patient_id=patient_id, treatment_id=treatment_id,
+        category=category, offset=offset, limit=limit,
     )
 
 
@@ -243,12 +301,14 @@ async def get_document(
     clinic: CurrentClinicDep,
     service: DocumentServiceDep,
     scope: CapabilityScope = Depends(require_capability("documents.view")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> PatientDocumentResponse:
     """Retrieve document metadata by ID."""
 
     try:
         document = await service.get_document(clinic.id, id)
-        return PatientDocumentResponse.model_validate(document)
+        return await _present_one(service, perm_ctx, document)
     except DocumentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -262,6 +322,8 @@ async def download_document(
     user: CurrentUserDep,
     service: DocumentServiceDep,
     scope: CapabilityScope = Depends(require_capability("documents.view")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> Response:
     """Download or retrieve private document location (authenticated, clinic-scoped)."""
 
@@ -269,6 +331,8 @@ async def download_document(
 
     try:
         document = await service.get_document(clinic.id, id)
+        if not can_open(perm_ctx, document):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_CLINICAL_DOCUMENT)
 
         # Determine URL
         if document.file_url.startswith("http"):
@@ -292,7 +356,10 @@ async def download_document(
             )
 
             headers = {
-                "Content-Disposition": f'attachment; filename="{document.label}"',
+                "Content-Disposition": attachment_disposition(
+                    document.label, document.file_url.rsplit(".", 1)[-1] if "." in document.file_url else None
+                ),
+                "Cache-Control": "no-store",
                 "Access-Control-Expose-Headers": "Content-Disposition",
             }
             return Response(
@@ -318,12 +385,17 @@ async def update_document(
     clinic: CurrentClinicDep,
     service: DocumentServiceDep,
     scope: CapabilityScope = Depends(require_capability("documents.edit")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> PatientDocumentResponse:
     """Update document metadata."""
 
     try:
+        current = await service.get_document(clinic.id, id)
+        if not can_open(perm_ctx, current):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_CLINICAL_DOCUMENT)
         document = await service.update_document(clinic.id, id, payload)
-        return PatientDocumentResponse.model_validate(document)
+        return await _present_one(service, perm_ctx, document)
     except DocumentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -342,12 +414,16 @@ async def delete_document(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: DocumentServiceDep,
-    scope: CapabilityScope = Depends(require_capability("documents.delete")),
+    scope: CapabilityScope = Depends(require_capability("documents.view")),
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> None:
-    """Delete a patient document record."""
+    """Remove a patient document (rule 6, see services/document_access.py)."""
 
     try:
         document = await service.get_document(clinic.id, id)
+        if not can_remove(perm_ctx, document):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_CANNOT_REMOVE)
         details = {
             "patient_id": str(document.patient_id),
             "category": getattr(document.category, "value", str(document.category)),

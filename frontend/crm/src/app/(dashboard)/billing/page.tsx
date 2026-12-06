@@ -265,7 +265,7 @@ function BillingPageContent() {
   };
 
   if (!isAllowed) {
-    return <AccessRestricted message="Billing & invoices access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   const invoiceColumns: Column<Invoice>[] = [

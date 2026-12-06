@@ -9,7 +9,7 @@ import { useUsers, useDeleteUser, useResetUserPassword } from '../../../features
 import { AuditLogPanel } from '../../../features/audit/components/AuditLogPanel';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
+import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLINIC_PROFILE_KEYS,
@@ -28,9 +28,8 @@ import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNu
 import { ROLE_LABEL } from '../../../lib/workspaces';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
 import { AddUserSlideOver } from '../../../features/users/components/AddUserSlideOver';
-import { UserToolsSlideOver } from '../../../features/users/components/UserToolsSlideOver';
+import { UserAccessSlideOver } from '../../../features/users/components/UserAccessSlideOver';
 import { TOOL_KEYS, toolLabel } from '../../../features/users/tools';
-import { UserPermissionsSlideOver } from '../../../features/users/components/UserPermissionsSlideOver';
 import {
   Avatar,
   Badge,
@@ -79,6 +78,7 @@ function SettingsPageContent() {
   const canCreateUser = hasCapability('users.create');
   const canDeleteUser = hasCapability('users.delete');
   const canEditPermissions = hasCapability('permissions.edit');
+  const canEditUsers = hasCapability('users.edit');
   const canViewAudit = hasCapability('audit.view');
   // Fee list: GET needs invoices.create, writes are admin only (PR #71).
   const canViewFees = hasCapability('invoices.create');
@@ -112,9 +112,7 @@ function SettingsPageContent() {
   const [profile, setProfile] = useState<ProfileForm>(EMPTY_PROFILE);
   const [profileErrors, setProfileErrors] = useState<Partial<Record<keyof ClinicProfile, string>>>({});
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  const [toolsUser, setToolsUser] = useState<User | null>(null);
+  const [accessUser, setAccessUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
   const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
   const updateSettings = useUpdateClinicSettings();
@@ -245,26 +243,14 @@ function SettingsPageContent() {
         <div className="flex items-center gap-2">
           {canEditPermissions && (
             <button
-              onClick={() => setToolsUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
-            >
-              <Wrench className="h-3.5 w-3.5" />
-              Tool Access
-            </button>
-          )}
-          {canEditPermissions && (
-            <button
-              onClick={() => {
-                setSelectedUser(u);
-                setIsPermissionsOpen(true);
-              }}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
+              onClick={() => setAccessUser(u)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="whitespace-nowrap">Edit Permissions</span>
+              Access
             </button>
           )}
-          {isAdmin && u.id !== userId && u.is_active && (
+          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetUser(u)}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
@@ -301,7 +287,7 @@ function SettingsPageContent() {
   // My account is open to everyone, so only an empty tab list restricts the page.
   if (visibleTabs.length === 0) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="Clinic settings are restricted." />;
+    return <AccessRestricted />;
   }
 
   return (
@@ -532,12 +518,7 @@ function SettingsPageContent() {
 
       <AddUserSlideOver isOpen={isAddUserOpen} onClose={() => setIsAddUserOpen(false)} />
       <ResetPasswordSlideOver user={resetUser} onClose={() => setResetUser(null)} />
-      <UserToolsSlideOver isOpen={!!toolsUser} onClose={() => setToolsUser(null)} user={toolsUser} />
-      <UserPermissionsSlideOver
-        isOpen={isPermissionsOpen}
-        onClose={() => setIsPermissionsOpen(false)}
-        user={selectedUser}
-      />
+      {accessUser && <UserAccessSlideOver user={accessUser} onClose={() => setAccessUser(null)} />}
     </AppShell>
   );
 }

@@ -244,6 +244,12 @@ export function describeAudit(log: AuditLog): AuditLine {
         changes = tools.changes;
         return `changed tool access for ${user}${tools.summary ? `: ${tools.summary}` : ''}`;
       }
+      case 'user_permissions:set_access': {
+        const items: Details[] = Array.isArray(d.access) ? d.access : [];
+        const state: Record<string, string> = { on: 'On', off: 'Off', partial: 'Partly on' };
+        changes = items.map((i) => ({ label: String(i.label), before: state[i.before] ?? 'Off', after: state[i.after] ?? 'Off' }));
+        return d.standard ? `applied the standard access for ${user}` : `changed the access of ${user}`;
+      }
       case 'user_permissions:grant_permission': {
         const scope = SCOPE[d.scope] ?? words(String(d.scope ?? ''));
         changes = [{ label: capabilityLabel(d.capability_key), after: scope }];

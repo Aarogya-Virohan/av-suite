@@ -1,7 +1,7 @@
 import { UserRole } from '../types/api';
 
 // ---------------------------------------------------------------------------
-// CANONICAL CAPABILITY REGISTRY (64 KEYS)
+// CANONICAL CAPABILITY REGISTRY
 // Matches backend/app/core/rbac.py (Lead Dev canonical specification)
 // Format: module.action (no .manage keys)
 // ---------------------------------------------------------------------------
@@ -20,6 +20,7 @@ export type CanonicalCapabilityKey =
   | 'leads.edit'
   | 'leads.delete'
   | 'leads.convert'
+  | 'leads.export'
   // appointments
   | 'appointments.view'
   | 'appointments.create'
@@ -55,6 +56,7 @@ export type CanonicalCapabilityKey =
   | 'invoices.create'
   | 'invoices.edit'
   | 'invoices.delete'
+  | 'invoices.discount_override'
   // payments
   | 'payments.view'
   | 'payments.record'
@@ -112,6 +114,7 @@ export const CANONICAL_CAPABILITIES: CapabilityMeta[] = [
   { key: 'leads.edit', module: 'Leads', label: 'Edit Leads', allowedScopes: ['none', 'own', 'all'] },
   { key: 'leads.delete', module: 'Leads', label: 'Delete Leads', allowedScopes: ['none', 'all'] },
   { key: 'leads.convert', module: 'Leads', label: 'Convert Leads to Patients', allowedScopes: ['none', 'own', 'all'] },
+  { key: 'leads.export', module: 'Leads', label: 'Export Leads', allowedScopes: ['none', 'all'] },
   // Appointments
   { key: 'appointments.view', module: 'Appointments', label: 'View Appointments', allowedScopes: ['none', 'own', 'all'] },
   { key: 'appointments.create', module: 'Appointments', label: 'Create Appointments', allowedScopes: ['none', 'own', 'all'] },
@@ -147,6 +150,7 @@ export const CANONICAL_CAPABILITIES: CapabilityMeta[] = [
   { key: 'invoices.create', module: 'Billing', label: 'Create Invoices', allowedScopes: ['none', 'all'] },
   { key: 'invoices.edit', module: 'Billing', label: 'Edit Invoices', allowedScopes: ['none', 'all'] },
   { key: 'invoices.delete', module: 'Billing', label: 'Delete Invoices', allowedScopes: ['none', 'all'] },
+  { key: 'invoices.discount_override', module: 'Billing', label: 'Discount above 20%', allowedScopes: ['none', 'all'] },
   // Payments
   { key: 'payments.view', module: 'Billing', label: 'View Payments', allowedScopes: ['none', 'all'] },
   { key: 'payments.record', module: 'Billing', label: 'Record Payments', allowedScopes: ['none', 'all'] },
@@ -186,16 +190,6 @@ export const CANONICAL_CAPABILITIES: CapabilityMeta[] = [
   { key: 'posture.create', module: 'Posture', label: 'Run Posture Analysis', allowedScopes: ['none', 'all'] },
 ];
 
-/**
- * D3: these belong to a tool. The Tool Access switch of the user is the only
- * source for them (the API ignores single rows), so the Permissions screen does
- * not list them.
- */
-export const TOOL_MANAGED_MODULES: readonly string[] = ['Posture', 'Exercises', 'Prescriptions'];
-
-export const PERMISSION_GRID_CAPABILITIES: CapabilityMeta[] = CANONICAL_CAPABILITIES.filter(
-  (c) => !TOOL_MANAGED_MODULES.includes(c.module),
-);
 
 // ---------------------------------------------------------------------------
 // CANONICAL ROLE DEFAULT CAPABILITIES

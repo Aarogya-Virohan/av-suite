@@ -129,7 +129,7 @@ async def log_lead_export(
     clinic: CurrentClinicDep,
     user: CurrentUserDep,
     service: LeadServiceDep,
-    scope: CapabilityScope = Depends(require_capability("leads.view")),
+    scope: CapabilityScope = Depends(require_capability("leads.export")),
 ) -> dict[str, bool]:
     """Record in the clinic audit log that leads were downloaded as CSV."""
 

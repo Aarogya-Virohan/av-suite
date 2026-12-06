@@ -12,6 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access_areas import default_rows
 from app.core.config import settings
 from app.core.security import decode_token
 from app.enums.product import EntitlementSource, EntitlementStatus
@@ -167,8 +168,9 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     uid = uuid.UUID(data["id"])
     rows = {p.capability_key: p.scope.value for p in (await db_session.scalars(
         select(UserPermission).where(UserPermission.user_id == uid))).all()}
-    # D3: the switch writes the whole bundle of the tool.
-    assert rows == {"exercises.view": "all", "exercises.create": "all", "exercises.edit": "all",
+    # D3: the switch writes the whole bundle of the tool, next to the standard
+    # access of a new therapist (L-PERM).
+    assert rows == {**default_rows("therapist"), "exercises.view": "all", "exercises.create": "all", "exercises.edit": "all",
                     "exercises.delete": "all", "prescriptions.view": "all", "prescriptions.create": "all",
                     "prescriptions.edit": "own", "prescriptions.delete": "own",
                     "posture.view": "all", "posture.create": "all"}
@@ -222,7 +224,7 @@ async def test_front_desk_psychosocial_is_assign_only(client: AsyncClient, db_se
     uid = uuid.UUID(res.json()["data"]["id"])
     keys = {p.capability_key for p in (await db_session.scalars(
         select(UserPermission).where(UserPermission.user_id == uid))).all()}
-    assert keys == {"screening.assign"}
+    assert keys == set(default_rows("front_desk")) | {"screening.assign"}
     assert res.json()["data"]["tools"]["psycho-social-screening"] is True
 
 

@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from app.core.dependencies import require_capability
+from app.core.dependencies import PermissionContextDep, require_capability
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,7 @@ from app.schemas.recycle_bin import (
     RecycleBinListResponse,
     RecycleBinRestoreResponse,
 )
+from app.services.document_access import has_clinical_records
 from app.services.recycle_bin import (
     RecycleBinError,
     RecycleBinNotFoundError,
@@ -52,11 +53,15 @@ async def list_recycle_bin_items(
     service: RecycleBinServiceDep,
     _: None = Depends(require_capability("recyclebin.view")),
     resource_type: Annotated[str | None, Query(alias="resource_type")] = None,
+    *,
+    perm_ctx: PermissionContextDep,
 ) -> RecycleBinListResponse:
     """List soft-deleted resources for the authenticated clinic."""
 
     try:
-        items = await service.list_deleted(clinic.id, resource_type=resource_type)
+        items = await service.list_deleted(
+            clinic.id, resource_type=resource_type, show_clinical=has_clinical_records(perm_ctx)
+        )
         return RecycleBinListResponse(items=items, total=len(items))
     except RecycleBinError as exc:
         raise HTTPException(

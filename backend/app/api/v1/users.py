@@ -11,13 +11,30 @@ from app.core.dependencies import (
     AuthenticatedContextDep,
     PermissionContextDep,
     get_current_user,
-    require_admin,
     require_capability,
 )
 from app.enums.permission import CapabilityScope
 from app.models.user import User
 from app.models.membership import Membership
-from app.schemas.user import UserRead, UserCreate, UserToolsRead, UserToolsUpdate
+from app.schemas.user import (
+    AccessOptionsRead,
+    StandardAccessRead,
+    UserAccessRead,
+    UserAccessUpdate,
+    UserCreate,
+    UserRead,
+    UserToolsRead,
+    UserToolsUpdate,
+)
+from app.core.access_areas import INHERITED_KEYS, ITEMS, NOT_STANDARD, ROLE_DEFAULTS, default_rows
+from app.core.access_service import (
+    access_states,
+    apply_access,
+    describe_items,
+    pinned_inherited_rows,
+    standard_changes,
+    validate_changes,
+)
 from app.core.tool_capabilities import ENFORCED_KEYS, TOOL_OF_KEY
 from app.core.tool_access import (
     TOOL_LABELS,
@@ -107,10 +124,19 @@ async def create_user(
     no details about that account. Users are never attached across clinics
     from here; multi-clinic staff are a platform action (console / script).
     BE-1: optional `tools` switches on tool checkboxes (needs permissions.edit).
+    L-PERM: a new therapist or front desk user starts with the standard access of
+    the role; optional `access` switches items away from it (needs permissions.edit).
     """
     clinic_id = auth_context.clinic.id
     tools = validate_tool_keys(payload.tools or [])
-    if tools and perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
+    role = UserRole(payload.role)
+    defaults = ROLE_DEFAULTS.get(role.value, frozenset())
+    access = dict(payload.access or {})
+    validate_changes(role, access)
+    # Sending the standard itself is not a change of access. The screening switch
+    # has no standard: with the tool on, a therapist already has it.
+    access = {k: v for k, v in access.items() if k in NOT_STANDARD or v != (k in defaults)}
+    if (tools or access) and perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
         raise HTTPException(
             status_code=403, detail="Missing required capability: permissions.edit"
         )
@@ -147,6 +173,20 @@ async def create_user(
         membership = Membership(user_id=new_user.id, clinic_id=clinic_id, role=payload.role)
         db.add(membership)
         await db.flush()
+        repo = UserPermissionRepository(db)
+        for key, value in default_rows(role.value).items():
+            await repo.set_override(
+                clinic_id=clinic_id,
+                user_id=new_user.id,
+                capability_key=key,
+                scope=CapabilityScope(value),
+                granted_by=auth_context.user.id,
+            )
+        async def rows_now():
+            return (await overrides_by_user(db, clinic_id, [new_user.id])).get(new_user.id, {})
+
+        tools_before = tools_state(role, await rows_now())
+        # Tools first: "See screening answers" needs the screening tool on.
         tool_state = await apply_tools(
             db,
             clinic_id=clinic_id,
@@ -154,7 +194,20 @@ async def create_user(
             target_id=new_user.id,
             target_role=payload.role,
             enabled=tools,
+            audit=False,
         )
+        if access:
+            await apply_access(
+                db,
+                clinic_id=clinic_id,
+                actor_id=auth_context.user.id,
+                target_id=new_user.id,
+                target_role=role,
+                changes=access,
+                audit=False,
+            )
+        rows = await rows_now()
+        access_on = [ITEMS[k].label for k, state in access_states(role, rows).items() if state == "on"]
         await db.commit()
     except IntegrityError:
         # Concurrent duplicate submission raced on users.email.
@@ -169,8 +222,12 @@ async def create_user(
         db, clinic_id, auth_context.user.id, "create", "user", new_user.id,
         {"role": payload.role.value if hasattr(payload.role, "value") else str(payload.role),
          "is_active": bool(new_user.is_active),
-         "tools": [t for t, on in tool_state.items() if on]},
+         "tools": [t for t, on in tool_state.items() if on],
+         "access": access_on},
     )
+
+    if tool_state != tools_before:
+        await _log_tool_change(db, clinic_id, auth_context.user.id, new_user.id, tools_before, tool_state)
 
     u_dict = {
         "id": new_user.id,
@@ -187,6 +244,13 @@ async def create_user(
         "updated_at": new_user.updated_at
     }
     return ResponseEnvelope(data=u_dict)
+
+
+async def _log_tool_change(db, clinic_id, actor_id, target_id, before, after) -> None:
+    await log_event_safely(
+        db, clinic_id, actor_id, "set_tool_access", "user_permissions", target_id,
+        {"target_user_id": str(target_id), "tools_before": before, "tools_after": after},
+    )
 
 
 async def _member_role(db: AsyncSession, clinic_id: UUID, user_id: UUID) -> UserRole:
@@ -255,6 +319,133 @@ async def put_user_tools(
             "labels": dict(TOOL_LABELS),
         }
     )
+
+
+async def _access_response(db: AsyncSession, clinic_id: UUID, user_id: UUID) -> dict:
+    role = await _member_role(db, clinic_id, user_id)
+    user = await db.get(User, user_id)
+    overrides = (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {})
+    return {
+        "user_id": user_id,
+        "name": f"{user.first_name} {user.last_name}".strip(),
+        "role": role,
+        **describe_items(role, overrides),
+        "tools": tools_state(role, overrides),
+        "tools_available": await entitled_tools(db, clinic_id),
+    }
+
+
+@router.get("/access-options", response_model=ResponseEnvelope[AccessOptionsRead], tags=["Users"])
+async def get_access_options(
+    role: UserRole,
+    scope: CapabilityScope = Depends(require_capability("users.create")),
+):
+    """L-PERM: what a new user of this role starts with."""
+    defaults = ROLE_DEFAULTS.get(role.value, frozenset())
+    rows = {k: CapabilityScope(v) for k, v in default_rows(role.value).items()}
+    data = describe_items(role, rows)
+    for item in (*data["areas"], *data["additional"]):
+        item["state"] = "on" if item["key"] in defaults else "off"
+    return ResponseEnvelope(data={"role": role, **data})
+
+
+@router.get("/{user_id}/access", response_model=ResponseEnvelope[UserAccessRead], tags=["Users"])
+async def get_user_access(
+    user_id: UUID,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
+    scope: CapabilityScope = Depends(require_capability("permissions.view")),
+):
+    """L-PERM: access areas, additional permissions and tools of one user."""
+    return ResponseEnvelope(data=await _access_response(db, auth_context.clinic.id, user_id))
+
+
+@router.put("/{user_id}/access", response_model=ResponseEnvelope[UserAccessRead], tags=["Users"])
+async def put_user_access(
+    user_id: UUID,
+    payload: UserAccessUpdate,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
+    scope: CapabilityScope = Depends(require_capability("permissions.edit")),
+):
+    """L-PERM: switch the named access items; optionally set the tool list. All or nothing."""
+    clinic_id = auth_context.clinic.id
+    actor_id = auth_context.user.id
+    role = await _member_role(db, clinic_id, user_id)
+
+    async def tools_now():
+        return tools_state(role, (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {}))
+
+    tools_before = await tools_now()
+    try:
+        # Tools first: "See screening answers" needs the screening tool on.
+        if payload.tools is not None:
+            await apply_tools(
+                db, clinic_id=clinic_id, actor_id=actor_id, target_id=user_id,
+                target_role=role, enabled=payload.tools, audit=False,
+            )
+        tools_after = await tools_now()
+        changed = await apply_access(
+            db, clinic_id=clinic_id, actor_id=actor_id, target_id=user_id,
+            target_role=role, changes=payload.access, audit=False,
+        )
+        await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
+    if tools_after != tools_before:
+        await _log_tool_change(db, clinic_id, actor_id, user_id, tools_before, tools_after)
+    if changed:
+        await log_event_safely(
+            db, clinic_id, actor_id, "set_access", "user_permissions", user_id,
+            {"target_user_id": str(user_id), "access": changed, "standard": False},
+        )
+    return ResponseEnvelope(data=await _access_response(db, clinic_id, user_id))
+
+
+@router.get("/{user_id}/access/standard", response_model=ResponseEnvelope[StandardAccessRead], tags=["Users"])
+async def preview_standard_access(
+    user_id: UUID,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
+    scope: CapabilityScope = Depends(require_capability("permissions.view")),
+):
+    """L-PERM: what "Apply standard access" would change. Writes nothing."""
+    clinic_id = auth_context.clinic.id
+    role = await _member_role(db, clinic_id, user_id)
+    overrides = (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {})
+    states = access_states(role, overrides)
+    return ResponseEnvelope(
+        data={
+            "changes": [
+                {"label": ITEMS[k].label, "before": states[k], "after": "on" if on else "off"}
+                for k, on in standard_changes(role, overrides).items()
+            ]
+        }
+    )
+
+
+@router.post("/{user_id}/access/standard", response_model=ResponseEnvelope[UserAccessRead], tags=["Users"])
+async def apply_standard_access(
+    user_id: UUID,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
+    scope: CapabilityScope = Depends(require_capability("permissions.edit")),
+):
+    """L-PERM: give an existing user the standard access of their role. Tools are not touched."""
+    clinic_id = auth_context.clinic.id
+    role = await _member_role(db, clinic_id, user_id)
+    overrides = (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {})
+    try:
+        await apply_access(
+            db, clinic_id=clinic_id, actor_id=auth_context.user.id, target_id=user_id,
+            target_role=role, changes=standard_changes(role, overrides), standard=True,
+        )
+        await db.commit()
+    except HTTPException:
+        await db.rollback()
+        raise
+    return ResponseEnvelope(data=await _access_response(db, clinic_id, user_id))
 
 
 @router.get("/{user_id}/permissions", response_model=ResponseEnvelope[List[UserPermissionRead]], tags=["Users"])
@@ -370,8 +561,21 @@ async def update_user_permissions(
     existing_keys = {e.capability_key for e in existing}
     new_keys = {p.capability_key for p in permissions}
     
+    # L-PERM: a newer key with a stored row keeps it unless the payload names it,
+    # and one without a row never switches on just because its parent did.
+    before_rows = {e.capability_key: CapabilityScope(e.scope) for e in existing}
+    after_rows = {
+        **{k: v for k, v in before_rows.items() if k in ENFORCED_KEYS or k in INHERITED_KEYS},
+        **{p.capability_key: CapabilityScope(p.scope) for p in permissions},
+    }
+    pinned = pinned_inherited_rows(UserRole(target_role), before_rows, after_rows)
+    permissions = permissions + [
+        UserPermissionCreate(capability_key=k, scope=v) for k, v in pinned.items()
+    ]
+    new_keys = {p.capability_key for p in permissions}
+
     # Delete overrides that are not in the new payload
-    for key_to_delete in existing_keys - new_keys - ENFORCED_KEYS:
+    for key_to_delete in existing_keys - new_keys - ENFORCED_KEYS - set(INHERITED_KEYS):
         await repo.delete_for_user_capability(
             clinic_id=clinic_id,
             user_id=user_id,
@@ -497,10 +701,11 @@ async def reset_user_password(
     response: Response,
     auth_context: AuthenticatedContextDep,
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
     scope: CapabilityScope = Depends(require_capability("users.edit")),
+    *,
+    perm_ctx: PermissionContextDep,
 ):
-    """D-045: a clinic admin gives a colleague of the SAME clinic a new temporary
+    """D-045 / L-PERM: an admin, or someone with "Manage staff and access", gives a colleague of the SAME clinic a new temporary
     password. It is shown once in this response, only its hash is stored, the
     person must replace it at the next sign-in and every session they have ends.
 
@@ -527,6 +732,15 @@ async def reset_user_password(
     )
     if target_role is None or target_role == UserRole.PATIENT:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if perm_ctx.membership.role != UserRole.ADMIN:
+        if perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
+            raise HTTPException(status_code=403, detail="Missing required capability: permissions.edit")
+        if target_role == UserRole.ADMIN:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "ADMIN_PASSWORD", "message": "Only an admin can reset another admin's password."},
+            )
 
     other_workspaces = await db.scalar(
         select(func.count(Membership.id)).where(

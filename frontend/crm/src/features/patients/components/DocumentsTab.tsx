@@ -6,26 +6,28 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { patientDocumentFormSchema, PatientDocumentFormValues } from '../../../lib/schemas';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { FileText, Download, Plus, Loader2 } from 'lucide-react';
+import { FileText, Download, Eye, Plus, Loader2, Trash2 } from 'lucide-react';
 import { Button, Card, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
-import { API_BASE_URL } from '../../../lib/api-client';
-import { getStoredToken } from '../../../lib/auth';
+import { useAuthStore } from '../../../store';
 
-import { usePatientDocuments, useUploadPatientDocument } from '../api';
+import { usePatientDocuments, useRemovePatientDocument, useUploadPatientDocument } from '../api';
+import {
+  CATEGORIES,
+  CLINICAL_UPLOAD_NOTE,
+  DOCUMENT_ACCEPT,
+  categoryLabel,
+  downloadName,
+  fetchDocumentBlob,
+  fileProblem,
+  formatFileSize,
+  isClinicalCategory,
+  opensClinicalDocuments,
+} from '../documents';
+import { FilePreview } from './FilePreview';
 import { canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 
-const CATEGORIES: { value: PatientDocumentFormValues['category']; label: string }[] = [
-  { value: 'medical_report', label: 'Medical Report' },
-  { value: 'prescription', label: 'Prescription' },
-  { value: 'lab_result', label: 'Lab Result' },
-  { value: 'x_ray_scan', label: 'X-ray / Scan' },
-  { value: 'consent_form', label: 'Consent Form' },
-  { value: 'id_proof', label: 'ID Proof' },
-  { value: 'other', label: 'Other' },
-];
-const categoryLabel = (v: string) => CATEGORIES.find((c) => c.value === v)?.label ?? v.replace(/_/g, ' ');
-const docDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const docDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
 
 export function DocumentsTab({ patientId }: { patientId: string }) {
   usePermissionSubscription();
@@ -34,12 +36,17 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
   const documents = response?.items || [];
   const [isSlideOpen, setIsSlideOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [viewing, setViewing] = useState<{ label: string; blob: Blob } | null>(null);
+  const role = useAuthStore((s) => s.role);
+  const opensClinical = opensClinicalDocuments(role);
+  const removeDocument = useRemovePatientDocument();
 
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors },
+    watch,
   } = useForm<PatientDocumentFormValues>({
     resolver: zodResolver(patientDocumentFormSchema),
     defaultValues: {
@@ -57,9 +64,9 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
       return;
     }
 
-    // Client-side validation: max 10MB
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error('File size exceeds maximum limit of 10MB');
+    const problem = fileProblem(file);
+    if (problem) {
+      toast.error(problem);
       e.target.value = '';
       setSelectedFile(null);
       return;
@@ -109,11 +116,41 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
     );
   };
 
-  const formatFileSize = (bytes: number | null) => {
-    if (!bytes) return 'Unknown size';
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const view = async (id: string, label: string) => {
+    try {
+      setViewing({ label, blob: await fetchDocumentBlob(id) });
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not open this document. Try again.');
+    }
   };
+
+  const download = async (id: string, label: string, fileType: string) => {
+    try {
+      const url = URL.createObjectURL(await fetchDocumentBlob(id));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = downloadName(label, fileType);
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(url);
+      a.remove();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not download this document. Try again.');
+    }
+  };
+
+  const remove = async (id: string, label: string) => {
+    if (!window.confirm(`Remove "${label}" from this patient?`)) return;
+    try {
+      await removeDocument.mutateAsync({ documentId: id, patientId });
+      toast.success('Document removed');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not remove this document. Try again.');
+    }
+  };
+
+  const iconButton = 'grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-grove-wash hover:text-grove';
+  const category = watch('category');
 
   return (
     <div className="space-y-5">
@@ -139,58 +176,58 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
           <div className="p-8 text-center text-sm text-muted">No documents uploaded for this patient.</div>
         ) : (
           <div className="divide-y divide-line-soft">
-            {documents.map((doc) => (
-              <div key={doc.id} className="flex items-center justify-between gap-3 p-4 transition-colors hover:bg-canvas/70">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-logo-teal-wash text-logo-teal-ink">
-                    <FileText className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-ink">{doc.label}</p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-ink-2">{categoryLabel(doc.category)}</span>
-                      <span>{formatFileSize(doc.file_size)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{docDate.format(new Date(doc.created_at))}</span>
+            {documents.map((doc) => {
+              const when = docDate.format(new Date(doc.created_at));
+              const by = doc.uploaded_by_name ? `uploaded by ${doc.uploaded_by_name}` : null;
+              const title = doc.restricted ? ['Clinical document', when, by].filter(Boolean).join(' · ') : doc.label;
+              const canOpen = !doc.restricted && doc.can_open !== false;
+              return (
+                <div key={doc.id} data-testid="document-row" className="flex items-center justify-between gap-3 p-4 transition-colors hover:bg-canvas/70">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-logo-teal-wash text-logo-teal-ink">
+                      <FileText className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className={cn('text-sm font-semibold text-ink', doc.restricted ? 'break-words' : 'truncate')}>{title}</p>
+                      {!doc.restricted && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-ink-2">{categoryLabel(doc.category)}</span>
+                          <span>{formatFileSize(doc.file_size)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{when}</span>
+                          {by && <span>· {by}</span>}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
 
-                <button
-                  onClick={async () => {
-                    try {
-                      const downloadUrl = `${API_BASE_URL}/documents/${doc.id}/download`;
-                      const token = getStoredToken();
-                      const res = await fetch(downloadUrl, {
-                        headers: {
-                          'Authorization': `Bearer ${token}`
-                        }
-                      });
-                      if (!res.ok) throw new Error('Download failed');
-                      const blob = await res.blob();
-                      const url = window.URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = doc.label;
-                      document.body.appendChild(a);
-                      a.click();
-                      window.URL.revokeObjectURL(url);
-                      a.remove();
-                    } catch (err) {
-                      toast.error('Failed to download document');
-                    }
-                  }}
-                  title="Download File"
-                  aria-label={`Download ${doc.label}`}
-                  className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-grove-wash hover:text-grove"
-                >
-                  <Download className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canOpen && (
+                      <>
+                        <button onClick={() => view(doc.id, doc.label)} title="View" aria-label={`View ${doc.label}`} className={iconButton}>
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button onClick={() => download(doc.id, doc.label, doc.file_type)} title="Download" aria-label={`Download ${doc.label}`} className={iconButton}>
+                          <Download className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
+                    {doc.can_remove && (
+                      <button onClick={() => remove(doc.id, title)} disabled={removeDocument.isPending} title="Remove" aria-label={`Remove ${title}`} className={iconButton}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>
+
+      <SlideOver isOpen={!!viewing} onClose={() => setViewing(null)} title={viewing?.label ?? 'Document'}>
+        {viewing && <FilePreview blob={viewing.blob} name={viewing.label} tall />}
+      </SlideOver>
 
       {/* Upload SlideOver */}
       <SlideOver
@@ -215,6 +252,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
                 </option>
               ))}
             </select>
+            {!opensClinical && isClinicalCategory(category) && <p className="mt-1.5 text-xs text-muted">{CLINICAL_UPLOAD_NOTE}</p>}
           </div>
 
           <div>
@@ -223,10 +261,15 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
               id="doc-file"
               type="file"
               onChange={handleFileChange}
-              accept="image/*,application/pdf"
+              accept={DOCUMENT_ACCEPT}
               className="w-full cursor-pointer text-xs text-muted file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-grove-wash file:px-4 file:py-2 file:text-xs file:font-semibold file:text-grove hover:file:bg-[#d3eedc]"
             />
-            {selectedFile && <p className="mt-1.5 text-xs text-muted">{selectedFile.name} · {formatFileSize(selectedFile.size)}</p>}
+            {selectedFile && (
+              <div className="mt-2 space-y-1.5">
+                <p className="text-xs text-muted">{selectedFile.name} · {formatFileSize(selectedFile.size)}</p>
+                <FilePreview blob={selectedFile} name={selectedFile.name} />
+              </div>
+            )}
           </div>
 
           <div>
