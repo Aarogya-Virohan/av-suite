@@ -91,7 +91,7 @@ describe('audit rows in plain language', () => {
       ['create', 'prescription'], ['update', 'prescription'], ['delete', 'prescription'], ['generate_pdf', 'prescription'], ['download', 'prescription'],
       ['create', 'soap_assessment'], ['update', 'soap_assessment'], ['create', 'treatment_session'], ['update', 'treatment_session'], ['delete', 'treatment_session'],
       ['create', 'fee_item'], ['update', 'fee_item'], ['delete', 'fee_item'], ['create', 'clinic'], ['update', 'clinic'],
-      ['psychosocial.assigned', 'psychosocial_assignment'], ['psychosocial.result_viewed', 'psychosocial_session'],
+      ['psychosocial.assigned', 'psychosocial_assignment'], ['psychosocial.new_link_requested', 'psychosocial_assignment'], ['psychosocial.new_link_approved', 'psychosocial_assignment'], ['psychosocial.new_link_declined', 'psychosocial_assignment'], ['psychosocial.result_viewed', 'psychosocial_session'],
       ['psychosocial.data_deleted', 'patient'], ['psychosocial.report_generated', 'patient'], ['psychosocial.aggregates_exported', 'clinic'],
       ['product_installed', 'marketplace_product'], ['bundle_installed', 'marketplace_bundle'], ['export', 'leads'], ['something_new', 'future_thing'],
     ];
@@ -105,6 +105,13 @@ describe('audit rows in plain language', () => {
       expect(text).not.toContain('base64');
       expect(line.action.length).toBeGreaterThan(5);
     }
+  });
+
+  it('writes plain sentences for new screening link requests', () => {
+    const forPatient = { patient: 'Riya Sharma (ASC-000003)' };
+    expect(sentence(log('psychosocial.new_link_requested', 'psychosocial_assignment', {}, forPatient))).toMatch(/^Admin2 User asked for a new screening link/);
+    expect(sentence(log('psychosocial.new_link_approved', 'psychosocial_assignment', {}, forPatient))).toMatch(/^Admin2 User approved a new screening link/);
+    expect(sentence(log('psychosocial.new_link_declined', 'psychosocial_assignment', {}, forPatient))).toMatch(/^Admin2 User declined a new screening link/);
   });
 
   it('shows only the new values of a clinic settings change, never the logo data', () => {

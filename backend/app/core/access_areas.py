@@ -235,11 +235,27 @@ def available_for(item_key: str, role: str) -> bool:
     return not (role == "front_desk" and item_key in ("clinical", SCREENING_ITEM))
 
 
+STAFF_ITEM = "manage_staff"
+
+
+def grantable_to(item_key: str, role: str) -> bool:
+    """Whether the item may be switched ON for this role. Managing staff and
+    access is for the admin role only. Someone who already holds it keeps it
+    until an admin switches it off (no silent change)."""
+
+    if not available_for(item_key, role):
+        return False
+    return not (item_key == STAFF_ITEM and role != "admin")
+
+
 def shown_for(item_key: str, role: str) -> bool:
     """Clinical records is shown to front desk as not available; the screening
-    switch is not shown at all."""
+    switch is not shown at all, and neither is the staff switch for roles
+    other than admin (the service still shows it to someone who holds it)."""
 
-    return not (role == "front_desk" and item_key == SCREENING_ITEM)
+    if role == "front_desk" and item_key == SCREENING_ITEM:
+        return False
+    return not (item_key == STAFF_ITEM and role != "admin")
 
 
 def default_rows(role: str) -> dict[str, str]:

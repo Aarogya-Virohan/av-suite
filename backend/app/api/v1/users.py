@@ -520,6 +520,17 @@ async def update_user_permissions(
         existing=await repo.list_for_user_in_clinic(clinic_id, user_id),
     )
     
+    # Managing staff and access is for the admin role only; a non-admin who
+    # already holds a row keeps it until an admin switches it off.
+    if target_role != UserRole.ADMIN:
+        held = {e.capability_key for e in await repo.list_for_user_in_clinic(clinic_id, user_id) if e.scope != "none"}
+        staff_keys = set(ITEMS["manage_staff"].bundle)
+        if any(p.capability_key in staff_keys and p.scope != "none" and p.capability_key not in held for p in permissions):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "ADMIN_ONLY", "message": "Only an admin can have this. Choose the admin role to give it."},
+            )
+
     # Lockout Guard: Prevent removing 'permissions.edit' or 'users.edit' capability from last admin
     new_perms_override = next((p.scope for p in permissions if p.capability_key in ('permissions.edit', 'permissions.manage')), None)
     new_users_override = next((p.scope for p in permissions if p.capability_key in ('users.edit', 'users.manage')), None)

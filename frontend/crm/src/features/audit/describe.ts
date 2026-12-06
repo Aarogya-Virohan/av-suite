@@ -386,6 +386,15 @@ export function describeAudit(log: AuditLog): AuditLine {
         return withPatient(`cancelled a psychosocial questionnaire${forWho}`);
       case 'psychosocial_assignment:psychosocial.link_reissued':
         return withPatient(`created a new questionnaire link${forWho}`);
+      case 'psychosocial_assignment:psychosocial.new_link_requested':
+      case 'psychosocial_session:psychosocial.new_link_requested':
+        return withPatient(`asked for a new screening link${forWho}`);
+      case 'psychosocial_assignment:psychosocial.new_link_approved':
+      case 'psychosocial_session:psychosocial.new_link_approved':
+        return withPatient(`approved a new screening link${forWho}`);
+      case 'psychosocial_assignment:psychosocial.new_link_declined':
+      case 'psychosocial_session:psychosocial.new_link_declined':
+        return withPatient(`declined a new screening link${forWho}`);
       case 'psychosocial_assignment:psychosocial.consent_granted':
         return withPatient(`gave consent for a questionnaire${patient ? ` (${patient})` : ''}`);
       case 'psychosocial_assignment:psychosocial.consent_withdrawn':

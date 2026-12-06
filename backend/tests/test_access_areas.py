@@ -368,18 +368,41 @@ async def test_screening_answers_for_therapist_and_front_desk(client: AsyncClien
 
 
 @pytest.mark.asyncio
-async def test_password_reset_follows_manage_staff(client: AsyncClient):
+async def test_password_reset_follows_staff_rows(client: AsyncClient, db_session: AsyncSession):
     _, owner, _ = await register(client)
     desk_id, desk = await make(client, owner, "front_desk")
     other_id, _ = await make(client, owner, "therapist")
     admin_id, _ = await make(client, owner, "admin")
     assert (await client.post(f"{API}/users/{other_id}/reset-password", headers=desk)).status_code == 403
-    await client.put(f"{API}/users/{desk_id}/access", headers=owner, json={"access": {"manage_staff": True}})
-    res = await client.post(f"{API}/users/{other_id}/reset-password", headers=desk)
+    # an existing user who already holds the rows keeps them (no silent change)
+    holder_id, holder = await old_user(client, owner, db_session, "front_desk", {
+        "users.view": "all", "users.edit": "all", "permissions.edit": "all",
+    })
+    res = await client.post(f"{API}/users/{other_id}/reset-password", headers=holder)
     assert res.status_code == 200, res.text
-    res = await client.post(f"{API}/users/{admin_id}/reset-password", headers=desk)
+    res = await client.post(f"{API}/users/{admin_id}/reset-password", headers=holder)
     assert res.status_code == 403 and res.json()["detail"]["code"] == "ADMIN_PASSWORD", res.text
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["therapist", "front_desk"])
+async def test_manage_staff_is_admin_only(client: AsyncClient, role: str):
+    _, owner, _ = await register(client)
+    uid, _ = await make(client, owner, role)
+    # not offered in the screen for this role
+    data = (await client.get(f"{API}/users/{uid}/access", headers=owner)).json()["data"]
+    assert "manage_staff" not in {i["key"] for i in data["additional"]}
+    # rejected by the access API, the old permissions API and at creation
+    res = await client.put(f"{API}/users/{uid}/access", headers=owner, json={"access": {"manage_staff": True}})
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "ADMIN_ONLY", res.text
+    res = await client.put(f"{API}/users/{uid}/permissions", headers=owner, json=[{"capability_key": "users.edit", "scope": "all"}])
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "ADMIN_ONLY", res.text
+    res = await staff(client, owner, role=role, access={"manage_staff": True})
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "ADMIN_ONLY", res.text
+    assert "manage_staff" not in on(await access(client, owner, uid))
+    # the admin role can have it
+    aid, _ = await make(client, owner, "admin")
+    assert await access(client, owner, aid)
 
 # --------------------------------------------------------------------------
 # front desk clinical block and documents, via the API

@@ -25,6 +25,7 @@ from app.core.access_areas import (
     SUPPORT_KEYS,
     AccessItem,
     available_for,
+    grantable_to,
     shown_for,
 )
 from app.core.rbac import resolve_capability_scope
@@ -81,7 +82,11 @@ def describe_items(role: UserRole | str, overrides: Overrides) -> dict[str, list
 
     return {
         "areas": [one(i) for i in AREAS],
-        "additional": [one(i) for i in ADDITIONAL if shown_for(i.key, role.value)],
+        "additional": [
+            one(i)
+            for i in ADDITIONAL
+            if shown_for(i.key, role.value) or item_state(role, i, overrides) != "off"
+        ],
     }
 
 
@@ -96,6 +101,11 @@ def validate_changes(role: UserRole, changes: Mapping[str, bool]) -> None:
         raise HTTPException(
             status_code=422,
             detail={"code": "NOT_AVAILABLE_FOR_ROLE", "message": "This is not available for front desk."},
+        )
+    if any(on and not grantable_to(k, role.value) for k, on in changes.items()):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "ADMIN_ONLY", "message": "Only an admin can have this. Choose the admin role to give it."},
         )
 
 
@@ -263,7 +273,7 @@ def standard_changes(role: UserRole | str, overrides: Overrides) -> dict[str, bo
     states = access_states(role, overrides)
     changes: dict[str, bool] = {}
     for key in ITEMS:
-        if key in NOT_STANDARD or not available_for(key, role.value):
+        if key in NOT_STANDARD or not grantable_to(key, role.value):
             continue
         want = key in defaults
         if states[key] != ("on" if want else "off"):
