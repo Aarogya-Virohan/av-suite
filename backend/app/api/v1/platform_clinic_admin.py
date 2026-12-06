@@ -296,6 +296,51 @@ async def create_clinic_with_owner(
     }
 
 
+class OwnerTitleBody(ReasonBody):
+    name_prefix: NamePrefix | None = None
+
+    @field_validator("name_prefix", mode="before")
+    @classmethod
+    def _blank_title(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+
+@router.patch("/clinics/{clinic_id}/owner", response_model=ResponseEnvelope[dict[str, Any]])
+async def set_owner_title(
+    clinic_id: UUID,
+    body: OwnerTitleBody,
+    request: Request,
+    db: SessionDep,
+    actor: PlatformOperator = Depends(require_platform_permission("platform.organizations.manage")),
+):
+    """Set or clear the title (Dr., Mr., Ms., Mrs.) of the clinic owner."""
+    clinic = await db.get(Clinic, clinic_id)
+    if clinic is None:
+        raise BaseAppException("Clinic not found", "NOT_FOUND", 404)
+    owner_id = await clinic_owner_id(db, clinic)
+    if owner_id is None:
+        raise BaseAppException("This clinic has no admin account.", "OWNER_NOT_FOUND", 404)
+    owner = await db.get(User, owner_id)
+    before = owner.name_prefix
+    owner.name_prefix = body.name_prefix
+    reason = (body.reason.strip() if isinstance(body.reason, str) else None) or None
+    _audit_platform(
+        db, request, actor, action="clinic.owner_title_changed", clinic=clinic, reason=reason,
+        details={"owner_id": str(owner.id), "before": before, "after": owner.name_prefix},
+    )
+    await db.flush()
+    return {
+        "data": {
+            "id": owner.id,
+            "name_prefix": owner.name_prefix,
+            "name": format_person_name(owner.name_prefix, owner.first_name, owner.last_name),
+        },
+        "meta": {},
+    }
+
+
 @router.post("/clinics/{clinic_id}/owner/reset-password", response_model=ResponseEnvelope[dict[str, Any]])
 async def reset_owner_password(
     clinic_id: UUID,

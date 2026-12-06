@@ -358,6 +358,17 @@ export class MockPlatformBackend {
         });
         return item({ temp_password: this.tempPassword() });
       },
+      setOwnerTitle: async (clinicId, body) => {
+        const op = auth('platform.organizations.manage');
+        const clinic = this.findClinic(clinicId);
+        if (!clinic.owner_name) fail(404, PLATFORM_ERROR_CODES.NOT_FOUND, 'This clinic has no owner login.');
+        const plain = clinic.owner_name.replace(/^(Dr|Mr|Ms|Mrs)\.\s+/, '');
+        clinic.owner_name = body.name_prefix ? `${body.name_prefix} ${plain}` : plain;
+        this.audit(op, 'clinic.owner_title_changed', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, null, {
+          after: { name_prefix: body.name_prefix },
+        });
+        return item({ id: clinic.id, name_prefix: body.name_prefix, name: clinic.owner_name });
+      },
       changeClinicCode: async (clinicId, body) => {
         const op = auth('platform.organizations.manage');
         const reason = requireReason(body.reason);
@@ -573,7 +584,8 @@ export class MockPlatformBackend {
   private toClinicListItem(c: SeedClinic): ClinicListItem {
     const { owner_email: _ownerEmail, ...rest } = c;
     void _ownerEmail;
-    return { ...rest };
+    const title = /^(Dr|Mr|Ms|Mrs)\./.exec(rest.owner_name ?? '')?.[0] as ClinicListItem['owner_name_prefix'];
+    return { ...rest, owner_name_prefix: title ?? null };
   }
 
   private toEntitlement(e: SeedEntitlement): Entitlement {

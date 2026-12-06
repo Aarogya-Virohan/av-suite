@@ -15,6 +15,7 @@ import { TempPasswordModal } from '@/components/forms/TempPasswordModal';
 import { productLabel, useProductCatalog } from '@/features/catalog/hooks';
 import { EntitlementEditor } from '@/features/clinics/EntitlementEditor';
 import { ACCESS_LABEL, ACCESS_TONE, accessState, isoToUntilDate } from '@/features/clinics/entitlement';
+import { OwnerTitleSlideOver } from '@/features/clinics/OwnerTitleSlideOver';
 import { ChangeCodeSlideOver } from '@/features/clinics/ChangeCodeSlideOver';
 import { useClinic, useResetOwnerPassword, useSetClinicStatus } from '@/features/clinics/hooks';
 import { formatDate, formatNumber, formatRelative, STATUS_LABEL, STATUS_TONE } from '@/lib/format';
@@ -40,6 +41,7 @@ function ClinicDetail() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [titleOpen, setTitleOpen] = useState(false);
   // Held only until the operator confirms "I have saved it".
   const [issued, setIssued] = useState<string | null>(null);
   const resetOwner = useResetOwnerPassword(id);
@@ -98,6 +100,12 @@ function ClinicDetail() {
                 <Tag className="h-4 w-4" />
                 <span>Change code</span>
               </Button>
+              {clinic.owner_name ? (
+                <Button variant="secondary" onClick={() => setTitleOpen(true)}>
+                  <Pencil className="h-4 w-4" />
+                  <span>Owner title</span>
+                </Button>
+              ) : null}
               <Button variant="secondary" onClick={() => setResetOpen(true)}>
                 <KeyRound className="h-4 w-4" />
                 <span>Reset owner password</span>
@@ -262,6 +270,14 @@ function ClinicDetail() {
             },
           )
         }
+      />
+
+      <OwnerTitleSlideOver
+        clinicId={clinic.id}
+        ownerName={clinic.owner_name}
+        currentTitle={clinic.owner_name_prefix}
+        isOpen={titleOpen}
+        onClose={() => setTitleOpen(false)}
       />
 
       <ChangeCodeSlideOver

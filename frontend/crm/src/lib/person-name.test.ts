@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatPersonName } from './person-name';
+import { initialsOf } from '../components/ui/brand';
 
 describe('formatPersonName', () => {
   it('puts the title before the name', () => {
@@ -18,5 +19,13 @@ describe('formatPersonName', () => {
 
   it('is empty without a name', () => {
     expect(formatPersonName('Dr.', '', null)).toBe('');
+  });
+});
+
+describe('initials ignore the title', () => {
+  it('gives SK for Dr. Shivank Khare', () => {
+    expect(initialsOf('Dr. Shivank Khare')).toBe('SK');
+    expect(initialsOf('Mrs. Asha Rao')).toBe('AR');
+    expect(initialsOf('Mr Asha Rao')).toBe('AR');
   });
 });

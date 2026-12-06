@@ -5,6 +5,8 @@ import type {
   ClinicCreate,
   ClinicOnboardRequest,
   ClinicOnboardResponse,
+  OwnerTitleChangeRequest,
+  OwnerTitleResult,
   TempPasswordResult,
   ClinicDetail,
   ClinicListItem,
@@ -66,6 +68,8 @@ export interface PlatformApi {
   onboardClinic(body: ClinicOnboardRequest): Promise<ItemResponse<ClinicOnboardResponse>>;
   /** Owner reset (D-045). New temp password, shown once. */
   resetOwnerPassword(clinicId: string): Promise<ItemResponse<TempPasswordResult>>;
+  /** Set or clear the owner's title. Needs no reason. */
+  setOwnerTitle(clinicId: string, body: OwnerTitleChangeRequest): Promise<ItemResponse<OwnerTitleResult>>;
   /** D-047: refused (409) once the clinic has any document. */
   changeClinicCode(clinicId: string, body: ClinicCodeChangeRequest): Promise<ItemResponse<ClinicListItem>>;
   suspendClinic(id: string, body: StatusChangeRequest): Promise<ItemResponse<ClinicListItem>>;

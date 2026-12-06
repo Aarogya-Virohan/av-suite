@@ -49,3 +49,10 @@ async def clinic_owner_name(db: AsyncSession, clinic: Any) -> str | None:
         )
     ).one()
     return format_person_name(*row) or None
+
+
+async def clinic_owner_prefix(db: AsyncSession, clinic: Any) -> str | None:
+    owner_id = await clinic_owner_id(db, clinic)
+    if owner_id is None:
+        return None
+    return await db.scalar(select(User.name_prefix).where(User.id == owner_id))

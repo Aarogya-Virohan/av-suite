@@ -251,6 +251,16 @@ describe('clinic onboarding (D-045 .. D-047)', () => {
     expect(detail.data.products.map((p) => p.product_key)).toEqual(['crm']);
   });
 
+  it('lets an operator set and clear the title of an existing owner', async () => {
+    const res = await owner.onboardClinic(body({ code: 'TTL', name: 'Title Clinic', owner: { first_name: 'Ravi', last_name: 'Shah', email: 'ravi.shah@example.com' } }));
+    const id = res.data.clinic.id;
+    expect((await owner.setOwnerTitle(id, { name_prefix: 'Dr.' })).data.name).toBe('Dr. Ravi Shah');
+    const detail = (await owner.getClinic(id)).data;
+    expect(detail.owner_name).toBe('Dr. Ravi Shah');
+    expect(detail.owner_name_prefix).toBe('Dr.');
+    expect((await owner.setOwnerTitle(id, { name_prefix: null })).data.name).toBe('Ravi Shah');
+  });
+
   it('keeps the owner title and shows it with the owner name', async () => {
     const res = await owner.onboardClinic(body({ owner: { name_prefix: 'Dr.', first_name: 'Asha', last_name: 'Rao', email: 'dr.asha@example.com' } }));
     expect(res.data.owner.name).toBe('Dr. Asha Rao');

@@ -263,6 +263,8 @@ export interface ClinicListItem {
   created_at: string;
   /** The clinic owner's name with title. Older backends do not send it. */
   owner_name?: string | null;
+  /** Title of the owner (Dr., Mr., Ms., Mrs.) or null. */
+  owner_name_prefix?: NamePrefix | null;
 }
 
 /** POST /organizations/{id}/clinics. confirm in S3: the branch fields. */
@@ -315,6 +317,16 @@ export interface ClinicOnboardRequest {
  * Answer of onboarding and of owner reset. `temp_password` exists only in
  * this one response: it must be shown once and never stored, logged or cached.
  */
+export interface OwnerTitleChangeRequest {
+  name_prefix: NamePrefix | null;
+}
+
+export interface OwnerTitleResult {
+  id: string;
+  name_prefix: NamePrefix | null;
+  name: string;
+}
+
 export interface TempPasswordResult {
   temp_password: string;
 }

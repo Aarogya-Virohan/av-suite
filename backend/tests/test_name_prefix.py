@@ -114,3 +114,35 @@ async def test_branch_without_admin_has_no_owner_name(client, platform):
     )
     assert branch.status_code == 200, branch.text
     assert branch.json()["data"]["owner_name"] is None
+
+
+@pytest.mark.asyncio
+async def test_operator_can_set_and_clear_an_existing_owner_title(client, platform, db_session):
+    clinic = await _new_clinic(client, platform, owner=_owner(None))
+    url = f"{PLATFORM}/clinics/{clinic['clinic_id']}/owner"
+
+    res = await client.patch(url, json={"name_prefix": "Dr.", "reason": "Asked by owner"}, headers=platform)
+    assert res.status_code == 200, res.text
+    assert res.json()["data"]["name"] == "Dr. Asha Rao"
+    user = await db_session.get(User, clinic["owner_id"])
+    await db_session.refresh(user)
+    assert user.name_prefix == "Dr."
+
+    detail = await client.get(f"{PLATFORM}/clinics/{clinic['clinic_id']}", headers=platform)
+    assert detail.json()["data"]["owner_name"] == "Dr. Asha Rao"
+    assert detail.json()["data"]["owner_name_prefix"] == "Dr."
+
+    cleared = await client.patch(url, json={"name_prefix": None}, headers=platform)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["name"] == "Asha Rao"
+
+
+@pytest.mark.asyncio
+async def test_owner_title_edit_refuses_unknown_title_and_other_clinics(client, platform):
+    clinic = await _new_clinic(client, platform)
+    url = f"{PLATFORM}/clinics/{clinic['clinic_id']}/owner"
+    assert (await client.patch(url, json={"name_prefix": "Sir"}, headers=platform)).status_code == 422
+    missing = await client.patch(
+        f"{PLATFORM}/clinics/{uuid.uuid4()}/owner", json={"name_prefix": "Dr."}, headers=platform
+    )
+    assert missing.status_code == 404
