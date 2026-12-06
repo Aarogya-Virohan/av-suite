@@ -19,6 +19,7 @@ import { roleHas, type PlatformPermission } from '../../platform-rbac';
 import {
   ACCOUNT_STATUSES,
   CLIENT_TYPES,
+  NAME_PREFIXES,
   CLINIC_CODE_PATTERN,
   CLINIC_TYPES,
   ENTITLEMENT_STATUSES,
@@ -764,6 +765,8 @@ export class MockPlatformBackend {
     if (this.clinics.some((c) => c.owner_email === email) || this.operators.some((o) => o.email.toLowerCase() === email)) {
       fail(409, 'email_taken', 'This email already has an AV Suite login. Use the owner\'s own different email.', 'owner_email');
     }
+    const prefix = body.owner?.name_prefix ? requireOneOf(body.owner.name_prefix, NAME_PREFIXES, 'owner title') : null;
+    const ownerName = [prefix, first, last].filter(Boolean).join(' ');
     const tools = Array.isArray(body.tools) ? body.tools : [];
     for (const key of tools) {
       if (!this.catalog.some((p) => p.key === key)) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Unknown tool.', 'tools');
@@ -799,6 +802,7 @@ export class MockPlatformBackend {
       slug,
       code,
       owner_email: email,
+      owner_name: ownerName,
       type: 'clinic',
       status: 'active',
       staff_count: 1,
@@ -811,9 +815,9 @@ export class MockPlatformBackend {
     }
     this.audit(op, 'clinic.onboarded', 'clinic', clinic.id, { organization_id: org.id, clinic_id: clinic.id }, reason, {
       before: null,
-      after: { name, code, client_type: type, tools, owner_email: email, owner_name: `${first} ${last}`, organization_id: org.id },
+      after: { name, code, client_type: type, tools, owner_email: email, owner_name: ownerName, organization_id: org.id },
     });
-    return { clinic: this.toClinicListItem(clinic), owner: { id: this.newId('user'), email }, temp_password: this.tempPassword() };
+    return { clinic: this.toClinicListItem(clinic), owner: { id: this.newId('user'), email, name: ownerName }, temp_password: this.tempPassword() };
   }
 
   private requireFreeSlug(value: unknown, kind: 'organization' | 'clinic'): string {

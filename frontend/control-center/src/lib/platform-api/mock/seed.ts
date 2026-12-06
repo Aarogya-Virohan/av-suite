@@ -74,6 +74,8 @@ export interface SeedClinic {
   code?: string | null;
   /** Mock only: login email of the clinic owner created at onboarding. */
   owner_email?: string | null;
+  /** Mock only: owner's name with title, as the backend sends it. */
+  owner_name?: string | null;
   type: ClinicType;
   status: AccountStatus;
   staff_count: number;
@@ -96,6 +98,8 @@ export interface SeedData {
   clinics: SeedClinic[];
   entitlements: SeedEntitlement[];
 }
+
+const SEED_OWNER_NAMES = ['Dr. Asha Rao', 'Dr. Vikram Sethi', 'Ms. Neha Kapoor', 'Rahul Menon', 'Mrs. Farah Khan', 'Mr. Arjun Nair'];
 
 /** Small deterministic PRNG (mulberry32). */
 export function createRng(seed: number): () => number {
@@ -247,6 +251,7 @@ export function buildSeed(now: Date = new Date()): SeedData {
         organization_id: org.id,
         name: clinicName,
         slug: clinicSlug,
+        owner_name: SEED_OWNER_NAMES[clinics.length % SEED_OWNER_NAMES.length],
         type: type === 'individual' ? (rnd() > 0.5 ? 'solo' : 'personal') : 'clinic',
         status: clinicStatus,
         staff_count: type === 'individual' ? 1 : 2 + Math.floor(rnd() * 14),

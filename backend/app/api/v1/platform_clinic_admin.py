@@ -14,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Request, Response
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.v1.platform_api import ReasonBody, _clinic_row, _reason
@@ -34,6 +34,7 @@ from app.models.product import Product, WorkspaceProduct
 from app.models.user import User
 from app.schemas.envelope import ResponseEnvelope
 from app.services.clinic_code import normalize_new_clinic_code
+from app.services.clinic_owner import clinic_owner_id
 from app.services.credentials import (
     NO_STORE,
     add_audit,
@@ -41,6 +42,7 @@ from app.services.credentials import (
     generate_temp_password,
 )
 from app.services.document_numbers import _STORE as DOCUMENT_STORES
+from app.services.person_name import NamePrefix, format_person_name
 from app.services.platform_audit import record_platform_audit
 from app.services.product_entitlements import ensure_canonical_products, ensure_crm_entitlement
 
@@ -50,6 +52,7 @@ HIDDEN_PRODUCTS = {"clinical-decision-support"}
 
 
 class OwnerBody(BaseModel):
+    name_prefix: NamePrefix | None = None
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
@@ -59,6 +62,13 @@ class OwnerBody(BaseModel):
     @classmethod
     def _strip(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("name_prefix", mode="before")
+    @classmethod
+    def _blank_prefix(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
     @field_validator("phone", mode="after")
     @classmethod
@@ -210,6 +220,7 @@ async def create_clinic_with_owner(
             email=email,
             password_hash=await get_password_hash_async(temp_password),
             role=UserRole.ADMIN,
+            name_prefix=body.owner.name_prefix,
             first_name=body.owner.first_name,
             last_name=body.owner.last_name,
             phone=body.owner.phone,
@@ -274,7 +285,11 @@ async def create_clinic_with_owner(
     return {
         "data": {
             "clinic": {**row, "code": clinic.code, "client_type": clinic.client_type, "tools": tools},
-            "owner": {"id": owner.id, "email": owner.email},
+            "owner": {
+                "id": owner.id,
+                "email": owner.email,
+                "name": format_person_name(owner.name_prefix, owner.first_name, owner.last_name),
+            },
             "temp_password": temp_password,
         },
         "meta": {},
@@ -296,31 +311,13 @@ async def reset_owner_password(
     if clinic is None:
         raise BaseAppException("Clinic not found", "NOT_FOUND", 404)
 
-    candidates = (
-        await db.execute(
-            select(User.id, OrganizationMembership.role)
-            .join(Membership, Membership.user_id == User.id)
-            .outerjoin(
-                OrganizationMembership,
-                and_(
-                    OrganizationMembership.user_id == User.id,
-                    OrganizationMembership.organization_id == clinic.organization_id,
-                ),
-            )
-            .where(Membership.clinic_id == clinic.id, Membership.role == UserRole.ADMIN)
-            .order_by(
-                (OrganizationMembership.role == OrganizationRole.ORG_OWNER).desc().nulls_last(),
-                Membership.created_at,
-                User.id,
-            )
-        )
-    ).all()
-    if not candidates:
+    owner_id = await clinic_owner_id(db, clinic)
+    if owner_id is None:
         raise BaseAppException("This clinic has no admin account.", "OWNER_NOT_FOUND", 404)
 
     owner = await db.scalar(
         select(User)
-        .where(User.id == candidates[0][0])
+        .where(User.id == owner_id)
         .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )

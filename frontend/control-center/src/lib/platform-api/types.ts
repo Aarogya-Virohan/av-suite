@@ -261,6 +261,8 @@ export interface ClinicListItem {
   staff_count: number;
   last_activity_at: string | null;
   created_at: string;
+  /** The clinic owner's name with title. Older backends do not send it. */
+  owner_name?: string | null;
 }
 
 /** POST /organizations/{id}/clinics. confirm in S3: the branch fields. */
@@ -284,7 +286,12 @@ export const CLINIC_CODE_MIN = 2;
 export const CLINIC_CODE_MAX = 6;
 export const CLINIC_CODE_PATTERN = /^[A-Z0-9]{2,6}$/;
 
+/** Optional title shown before a person's name (users.name_prefix). */
+export const NAME_PREFIXES = ['Dr.', 'Mr.', 'Ms.', 'Mrs.'] as const;
+export type NamePrefix = (typeof NAME_PREFIXES)[number];
+
 export interface OwnerCreate {
+  name_prefix?: NamePrefix | null;
   first_name: string;
   last_name: string;
   /** The owner's own real email: it is the login ID. */
@@ -314,7 +321,7 @@ export interface TempPasswordResult {
 
 export interface ClinicOnboardResponse extends TempPasswordResult {
   clinic: ClinicListItem;
-  owner: { id: string; email: string };
+  owner: { id: string; email: string; name?: string };
 }
 
 /** PATCH /platform/clinics/{id}/code: 409 once the clinic has a document. */

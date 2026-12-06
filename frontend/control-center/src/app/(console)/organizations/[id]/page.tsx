@@ -7,6 +7,7 @@ import { ArrowLeft, Ban, Loader2, Play, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { RequirePermission } from '@/components/auth/RequirePermission';
 import { ReasonActionSlideOver } from '@/components/forms/ReasonActionSlideOver';
+import { ClampedName } from '@/components/ui/ClampedName';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Badge, Button, Card, CardHeader, PageHeader } from '@/components/ui/brand';
 import { ErrorCard } from '@/components/ui/ErrorCard';
@@ -57,11 +58,16 @@ function OrganizationDetail() {
       key: 'name',
       header: 'Clinic',
       render: (c) => (
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-ink">{c.name}</p>
+        <div className="min-w-[180px] max-w-[300px]">
+          <ClampedName name={c.name} className="font-semibold text-ink" />
           <p className="truncate text-xs text-muted">{c.slug}</p>
         </div>
       ),
+    },
+    {
+      key: 'owner_name',
+      header: 'Owner',
+      render: (c) => (c.owner_name ? <ClampedName name={c.owner_name} className="min-w-[130px] max-w-[220px]" /> : '-'),
     },
     { key: 'type', header: 'Type', render: (c) => CLINIC_TYPE_LABEL[c.type] },
     {
@@ -88,7 +94,7 @@ function OrganizationDetail() {
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
-            {org.name}
+            <ClampedName name={org.name} className="max-w-full" />
             <Badge tone={STATUS_TONE[org.status]}>{STATUS_LABEL[org.status]}</Badge>
           </span>
         }

@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { RequirePermission } from '@/components/auth/RequirePermission';
+import { ClampedName } from '@/components/ui/ClampedName';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Badge, Button, inputClass, PageHeader } from '@/components/ui/brand';
 import { ErrorCard } from '@/components/ui/ErrorCard';
@@ -83,8 +84,8 @@ function OrganizationList() {
       key: 'name',
       header: 'Organization',
       render: (o) => (
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-ink">{o.name}</p>
+        <div className="min-w-[180px] max-w-[340px]">
+          <ClampedName name={o.name} className="font-semibold text-ink" />
           <p className="truncate text-xs text-muted">{o.slug}</p>
         </div>
       ),

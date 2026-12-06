@@ -251,6 +251,17 @@ describe('clinic onboarding (D-045 .. D-047)', () => {
     expect(detail.data.products.map((p) => p.product_key)).toEqual(['crm']);
   });
 
+  it('keeps the owner title and shows it with the owner name', async () => {
+    const res = await owner.onboardClinic(body({ owner: { name_prefix: 'Dr.', first_name: 'Asha', last_name: 'Rao', email: 'dr.asha@example.com' } }));
+    expect(res.data.owner.name).toBe('Dr. Asha Rao');
+    expect((await owner.getClinic(res.data.clinic.id)).data.owner_name).toBe('Dr. Asha Rao');
+    await expectError(
+      owner.onboardClinic(body({ code: 'ZZ8', name: 'Other', owner: { name_prefix: 'Sir', first_name: 'A', last_name: 'B', email: 'sir@example.com' } })),
+      422,
+      'VALIDATION_ERROR',
+    );
+  });
+
   it('refuses a taken code (any case) and a taken owner email with 409', async () => {
     await owner.onboardClinic(body());
     await expectError(owner.onboardClinic(body({ name: 'Other', owner: { first_name: 'B', last_name: 'C', email: 'b@example.com' } })), 409, 'code_taken');

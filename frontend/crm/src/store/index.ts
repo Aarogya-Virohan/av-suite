@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { UserRole } from '../types/api';
 import { getStoredToken, parseJwt, clearStoredTokens } from '../lib/auth';
 import { apiClient } from '../lib/api-client';
+import { formatPersonName } from '../lib/person-name';
 
 export interface ClinicBranding {
   id: string;
@@ -31,6 +32,8 @@ interface AuthState {
   role: UserRole | null;
   /** The signed-in user's login email (from /auth/me). */
   email: string | null;
+  /** The signed-in person's name with their title, e.g. "Dr. Asha Rao" (from /auth/me). */
+  userName: string | null;
   /** D-045: first sign-in with a temporary password. Nothing else in the CRM is usable until it is changed. */
   mustChangePassword: boolean;
   isAuthenticated: boolean;
@@ -57,6 +60,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   clinicId: null,
   role: null,
   email: null,
+  userName: null,
   mustChangePassword: false,
   isAuthenticated: false,
   capabilities: {},
@@ -95,6 +99,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       clinicId: null,
       role: null,
       email: null,
+      userName: null,
       mustChangePassword: false,
       capabilities: {},
       clinic: null,
@@ -112,6 +117,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           clinicId: data.user?.clinic_id || null,
           role: data.user?.role || null,
           email: data.user?.email || null,
+          userName: formatPersonName(data.user?.name_prefix, data.user?.first_name, data.user?.last_name) || null,
           // A missing flag (older backend, or an answer without it) leaves the current value alone.
           ...(typeof mustChange === 'boolean' ? { mustChangePassword: mustChange } : {}),
           clinic: data.clinic || null,
@@ -134,6 +140,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       clinicId: null,
       role: null,
       email: null,
+      userName: null,
       mustChangePassword: false,
       capabilities: {},
       clinic: null,

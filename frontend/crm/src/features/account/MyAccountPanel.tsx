@@ -10,6 +10,7 @@ import { ChangePasswordForm } from './ChangePasswordForm';
 /** Settings > My account (D-045): who is signed in and the change-password form. */
 export function MyAccountPanel() {
   const email = useAuthStore((s) => s.email);
+  const userName = useAuthStore((s) => s.userName);
   return (
     <div className="grid max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <Card className="space-y-5 p-5 sm:p-6">
@@ -17,7 +18,13 @@ export function MyAccountPanel() {
           <h2 className="font-display text-base font-bold text-ink">Change password</h2>
           {email ? (
             <p className="mt-0.5 break-all text-xs text-muted">
-              Signed in as <span className="font-semibold text-ink-2">{email}</span>
+              Signed in as{' '}
+              {userName ? (
+                <>
+                  <span className="font-semibold text-ink-2">{userName}</span> ·{' '}
+                </>
+              ) : null}
+              <span className="font-semibold text-ink-2">{email}</span>
             </p>
           ) : null}
         </div>
