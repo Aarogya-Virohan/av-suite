@@ -100,7 +100,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
 
   const patientName =
     invoice.patient_name?.trim() ||
-    (patient ? `${patient.first_name} ${patient.last_name}` : `Patient #${invoice.patient_id.slice(0, 8).toUpperCase()}`);
+    (patient ? `${patient.first_name} ${patient.last_name}` : 'Unnamed patient');
   const clinicName = clinic?.name || 'Clinic';
   // "ADP-000003"; empty until the patient has loaded (then the line is left out).
   const patientIdText = patient ? caseId(patient.display_number) : '';

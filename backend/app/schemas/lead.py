@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -111,3 +111,8 @@ class LeadExportLog(BaseModel):
 
     row_count: int = Field(ge=0, le=100000)
     search: str | None = Field(default=None, max_length=200, description="Search text the rows were filtered by.")
+    stage: LeadStage | None = Field(default=None, description="Stage filter, if one was on.")
+    source: LeadSource | None = Field(default=None, description="Source filter, if one was on.")
+    assigned_to: UUID | None = Field(default=None, description="Assigned-to filter, if one was on.")
+    start_date: date | None = Field(default=None, description="Created on or after (India day).")
+    end_date: date | None = Field(default=None, description="Created on or before (India day).")

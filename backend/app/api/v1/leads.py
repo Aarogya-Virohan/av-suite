@@ -133,14 +133,17 @@ async def log_lead_export(
 ) -> dict[str, bool]:
     """Record in the clinic audit log that leads were downloaded as CSV."""
 
-    search = (payload.search or "").strip()
+    filters = payload.model_dump(mode="json", exclude={"row_count"}, exclude_none=True)
+    search = filters.pop("search", "").strip()
+    if search:
+        filters = {"search": search, **filters}
     await log_event_safely(
         service.lead_repository.session,
         clinic.id,
         user.id,
         "export",
         "lead",
-        details={"row_count": payload.row_count, "filters": {"search": search} if search else {}},
+        details={"row_count": payload.row_count, "filters": filters},
     )
     return {"logged": True}
 
