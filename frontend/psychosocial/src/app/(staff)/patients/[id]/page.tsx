@@ -22,6 +22,7 @@ import { SharedReports } from '@/components/screening/ShareReport';
 import { DeleteDataPanel } from '@/components/screening/DeleteDataPanel';
 import { TrendChart } from '@/components/screening/TrendChart';
 import { PatientSchedules } from '@/components/screening/Schedules';
+import { LinkRequests } from '@/components/screening/LinkRequests';
 import {
   EmptyState,
   FlagChips,
@@ -33,9 +34,9 @@ import {
 function LinkStatus({ a }: { a: Assignment }) {
   switch (a.effective_status) {
     case 'active':
-      return <Badge tone="active">Link active until {formatDate(a.expires_at)}</Badge>;
+      return <Badge tone="active">Link active until {formatDateTime(a.expires_at)}</Badge>;
     case 'expired':
-      return <Badge tone="warn">Link expired {formatDate(a.expires_at)}</Badge>;
+      return <Badge tone="warn">Link no longer active since {formatDateTime(a.expires_at)}</Badge>;
     case 'completed':
       return <Badge tone="ok">All answered</Badge>;
     default:
@@ -54,6 +55,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
     qc.invalidateQueries({ queryKey: ['schedules', a.patient_id] });
     qc.invalidateQueries({ queryKey: ['worklist'] });
     qc.invalidateQueries({ queryKey: ['due'] });
+    qc.invalidateQueries({ queryKey: ['link-requests'] });
   };
 
   const cancel = useMutation({
@@ -65,7 +67,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
     onError: (e: Error) => toast.error(e.message),
   });
   const reissue = useMutation({
-    mutationFn: () => api.post<AssignmentCreated>(`/psychosocial/assignments/${a.id}/link`, { expires_in_days: 7 }),
+    mutationFn: () => api.post<AssignmentCreated>(`/psychosocial/assignments/${a.id}/link`),
     onSuccess: (data) => {
       setReissued(data);
       refresh();
@@ -250,6 +252,8 @@ export default function PatientPage() {
           ) : null}
         </div>
       </div>
+
+      {canAssign ? <LinkRequests patientId={p.id} /> : null}
 
       {canAssign && consent.data ? <ConsentPanel patient={p} consent={consent.data} /> : null}
 

@@ -8,7 +8,7 @@ import { TOOL_NAMES, tabTitle } from '@/lib/tool-names';
 
 export const metadata: Metadata = {
   title: tabTitle(TOOL_NAMES.screening),
-  description: 'Psychosocial screening for healthcare providers',
+  description: 'Psychosocial Screening for healthcare providers',
   robots: { index: false, follow: false },
 };
 

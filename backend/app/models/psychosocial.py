@@ -14,12 +14,13 @@ b3d7e1f0c2a9).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -42,6 +43,7 @@ JSONType = JSON().with_variant(JSONB(), "postgresql")
 ASSIGNMENT_STATUSES = ("active", "completed", "cancelled")
 SESSION_STATUSES = ("pending", "in_progress", "completed", "cancelled")
 CONSENT_STATUSES = ("granted", "withdrawn")
+LINK_REQUEST_STATUSES = ("pending", "approved", "declined", "closed")
 CONSENT_REQUEST_STATUSES = ("pending", "granted", "declined", "cancelled")
 SCHEDULE_MIN_DAYS = 7
 SCHEDULE_MAX_DAYS = 364
@@ -133,6 +135,48 @@ class PsychosocialSession(Base, TimestampMixin):
     risk_item_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     assignment: Mapped[PsychosocialAssignment] = relationship(back_populates="sessions")
+
+
+class PsychosocialLinkRequest(Base):
+    """A patient asked for their link to work again after it stopped.
+
+    The clinic approves (the same assignment gets a fresh 24 hours) or
+    declines. At most one pending request per link. "closed" means the
+    question no longer applies: a new link was made, or the screener was
+    cancelled.
+    """
+
+    __tablename__ = "psychosocial_link_requests"
+    __table_args__ = (
+        CheckConstraint(_in("status", LINK_REQUEST_STATUSES), name="ck_psy_link_request_status"),
+        Index("ix_psy_link_requests_clinic_status", "clinic_id", "status"),
+        Index(
+            "uq_psy_link_requests_pending",
+            "assignment_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    clinic_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("clinics.id", ondelete="CASCADE"), nullable=False
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("patients.id", ondelete="CASCADE"), nullable=False
+    )
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("psychosocial_assignments.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class PsychosocialConsent(Base):
@@ -276,6 +320,10 @@ class PsychosocialSchedule(Base, TimestampMixin):
     )
     instrument_id: Mapped[str] = mapped_column(String(32), nullable=False)
     interval_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Date the clinic picked for the next time (IST calendar day). It decides
+    # the next due date until the screener is answered on or after that day;
+    # from then on interval_days applies. None = interval only.
+    first_due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

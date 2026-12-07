@@ -12,6 +12,7 @@ import { asset, redirectToHubLogin, toolUrl } from '@/lib/hub';
 import { BackToCrm } from '@/components/BackToCrm';
 import { roleLabel } from '@/lib/roles';
 import { TOOL_NAMES } from '@/lib/tool-names';
+import { useLinkRequests } from '@/components/screening/LinkRequests';
 
 const NAV = [
   { href: '/sessions', label: 'Screenings', icon: ClipboardList, capability: 'screening.view' },
@@ -28,6 +29,7 @@ const CRM_ACCESS_URL = crmBase ? `${crmBase}/settings` : null;
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const me = useMe();
+  const waiting = useLinkRequests().data?.length ?? 0;
   return (
     <nav aria-label="Main" className="space-y-1">
       {NAV.filter((n) => me.capabilities.includes(n.capability)).map(({ href, label, icon: Icon }) => {
@@ -45,6 +47,12 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className={cn('h-[18px] w-[18px]', active ? 'text-lime' : '')} strokeWidth={1.8} aria-hidden="true" />
             {label}
+            {href === '/links' && waiting > 0 ? (
+              <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-lime px-1.5 text-xs font-bold text-midnight">
+                {waiting}
+                <span className="sr-only"> new link {waiting === 1 ? 'request' : 'requests'}</span>
+              </span>
+            ) : null}
           </Link>
         );
       })}
@@ -106,6 +114,7 @@ function UserFooter() {
 
 export function StaffShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const waiting = useLinkRequests().data?.length ?? 0;
   return (
     <div className="min-h-screen bg-canvas lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       <a
@@ -131,11 +140,12 @@ export function StaffShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="grid h-11 w-11 cursor-pointer place-items-center rounded-lg text-white hover:bg-white/10"
-          aria-label="Open menu"
+          className="relative grid h-11 w-11 cursor-pointer place-items-center rounded-lg text-white hover:bg-white/10"
+          aria-label={waiting > 0 ? 'Open menu, new link requests waiting' : 'Open menu'}
           aria-expanded={open}
         >
           <Menu className="h-5 w-5" />
+          {waiting > 0 ? <span aria-hidden="true" className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-lime" /> : null}
         </button>
       </header>
       {open ? (

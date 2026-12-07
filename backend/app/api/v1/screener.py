@@ -18,6 +18,7 @@ from app.schemas.psychosocial import (
     ConsentOut,
     ConsentRequest,
     InstrumentOut,
+    NewLinkRequestedOut,
     ReconsentAnswer,
     ReportGateOut,
     ReportLineOut,
@@ -37,6 +38,7 @@ from app.screening.rate_limit import enforce_screener_rate_limit
 from app.screening.registry import get_instrument
 from app.screening.types import Instrument
 from app.services import psychosocial as svc
+from app.services import psychosocial_link_requests as link_requests
 from app.services import psychosocial_share as sharing
 from app.screening.share import RESOURCES_BY_KEY, link_domain
 
@@ -175,6 +177,13 @@ async def open_screener(db: SessionDep, token: str = TokenPath):
             current_instrument_id=current.instrument_id if current else None,
         )
     )
+
+
+@router.post("/{token}/request-link", response_model=ResponseEnvelope[NewLinkRequestedOut])
+async def request_new_link(db: SessionDep, token: str = TokenPath):
+    """The link stopped working before the answers were sent: ask the clinic."""
+    await link_requests.ask(db, token)
+    return ResponseEnvelope(data=NewLinkRequestedOut(requested=True))
 
 
 @router.post("/{token}/consent", response_model=ResponseEnvelope[dict])

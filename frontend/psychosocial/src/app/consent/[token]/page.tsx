@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
 import type { ReconsentState } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
-import { ERROR_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { ERROR_COPY, FALLBACK_COPY, Shell, errorClinic } from '@/components/screening/public';
 
 type Phase =
   | { kind: 'loading' }
@@ -87,7 +87,7 @@ export default function ReconsentPage() {
     const copy =
       phase.code === 'CONSENT_TEXT_CHANGED'
         ? { title: 'The text has been updated', body: 'Please reload this page and read it again.' }
-        : (phase.code && ERROR_COPY[phase.code]) || { title: 'Something went wrong', body: phase.message };
+        : (phase.code && ERROR_COPY[phase.code]) || FALLBACK_COPY;
     const done = phase.code === 'ALREADY_ANSWERED';
     return (
       <Shell clinic={state?.clinic_name || phase.clinic}>

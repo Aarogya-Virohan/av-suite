@@ -18,16 +18,19 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.timezone import CLINIC_TZ, clinic_today
 from app.models.patient import Patient
 from app.models.psychosocial import (
     PsychosocialAssignment,
     PsychosocialConsent,
+    SCHEDULE_MAX_DAYS,
+    SCHEDULE_MIN_DAYS,
     PsychosocialSchedule,
     PsychosocialSession,
 )
@@ -36,6 +39,31 @@ from app.screening.trend import INSTRUMENT_ORDER
 from app.services import psychosocial as svc
 
 STATES = ("consent_withdrawn", "retired", "waiting", "due", "upcoming")
+
+REPEAT_MAX_MONTHS = 12
+
+
+def add_months(day: date, months: int) -> date:
+    """Same day of the month, or the last day when that month is shorter."""
+    year, month = divmod(day.month - 1 + months, 12)
+    year, month = day.year + year, month + 1
+    last = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).day
+    return date(year, month, min(day.day, last))
+
+
+def interval_until(repeat_on: date, today: date | None = None) -> int:
+    """Check a picked repeat date and return the gap, in days, it repeats at.
+
+    The date must be after today and at most 12 months ahead (IST). The gap
+    is kept within what a schedule can store (1 to 52 weeks); the picked date
+    itself is stored as it is.
+    """
+    today = today or clinic_today()
+    if repeat_on <= today:
+        raise svc.error(422, "INVALID_REPEAT_DATE", "Please choose a date after today.")
+    if repeat_on > add_months(today, REPEAT_MAX_MONTHS):
+        raise svc.error(422, "INVALID_REPEAT_DATE", "Please choose a date within the next 12 months.")
+    return min(max((repeat_on - today).days, SCHEDULE_MIN_DAYS), SCHEDULE_MAX_DAYS)
 
 
 def schedule_state(
@@ -47,6 +75,7 @@ def schedule_state(
     consent_withdrawn: bool,
     now: datetime,
     retired: bool = False,
+    first_due_on: date | None = None,
 ) -> tuple[str, datetime | None]:
     """Return (state, next due date). Next date is None while a link is open."""
     if consent_withdrawn:
@@ -55,7 +84,10 @@ def schedule_state(
         return "retired", None
     if open_link:
         return "waiting", None
-    if last_completed_at is not None:
+    picked = datetime.combine(first_due_on, time.min, CLINIC_TZ) if first_due_on else None
+    if picked is not None and (last_completed_at is None or svc.aware(last_completed_at) < picked):
+        next_due = picked
+    elif last_completed_at is not None:
         next_due = svc.aware(last_completed_at) + timedelta(days=interval_days)
     else:
         next_due = svc.aware(started_at)
@@ -78,6 +110,7 @@ async def upsert_schedules(
     patient_id: uuid.UUID,
     instrument_ids: list[str],
     interval_days: int,
+    first_due_on: date | None = None,
 ) -> list[PsychosocialSchedule]:
     """Start or change the repeat for each screener. The caller commits."""
     existing = {
@@ -103,11 +136,13 @@ async def upsert_schedules(
                 patient_id=patient_id,
                 instrument_id=instrument_id,
                 interval_days=interval_days,
+                first_due_on=first_due_on,
                 created_by=user_id,
             )
             db.add(schedule)
         else:
             schedule.interval_days = interval_days
+            schedule.first_due_on = first_due_on
         out.append(schedule)
     return out
 
@@ -177,6 +212,7 @@ async def _evaluate(
             consent_withdrawn=latest_consent.get(s.patient_id) == "withdrawn",
             now=now,
             retired=not is_sendable(s.instrument_id),
+            first_due_on=s.first_due_on,
         )
         views.append(ScheduleView(s, state, next_due, last.get(key)))
     return views

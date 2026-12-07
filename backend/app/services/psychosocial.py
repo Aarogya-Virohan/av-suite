@@ -11,7 +11,7 @@ import hashlib
 import secrets
 import uuid
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -26,6 +26,7 @@ from app.models.psychosocial import (
     PsychosocialAssignment,
     PsychosocialConsent,
     PsychosocialConsentRequest,
+    PsychosocialLinkRequest,
     PsychosocialReferralAction,
     PsychosocialSchedule,
     PsychosocialSession,
@@ -45,8 +46,13 @@ from app.services.clinic_status import ensure_clinic_active
 from app.services.product_entitlements import active_entitlement_clause
 from app.services.usage_events import record_usage
 
-LINK_TTL_DAYS_DEFAULT = 7  # F5 default, pending founder sign-off
+# Screener links work for exactly 24 hours from sending (founder decision,
+# 6 Dec 2026). The server sets it; no client value is read.
+SCREENER_LINK_TTL = timedelta(hours=24)
+# Re-consent and shared-report links keep their own choice of days.
 LINK_TTL_DAYS_MAX = 30
+LINK_NO_LONGER_ACTIVE = "This link is no longer active. You can ask the clinic for a new one."
+ANSWERS_RECEIVED = "Your answers have been received. Thank you."
 PRODUCT_ID = "psycho-social-screening"
 # Founders' suggestion (7 Nov): warn before sending the same screener again
 # within this window. PHQ-9 and GAD-7 ask about the last 2 weeks.
@@ -186,8 +192,8 @@ async def create_assignment(
     user_id: uuid.UUID,
     patient_id: uuid.UUID,
     instrument_ids: list[str],
-    expires_in_days: int,
     repeat_every_days: int | None = None,
+    repeat_on: date | None = None,
     allow_recent: bool = False,
 ) -> tuple[PsychosocialAssignment, str]:
     await get_patient(db, clinic_id, patient_id)
@@ -207,8 +213,10 @@ async def create_assignment(
                 "INSTRUMENT_RETIRED",
                 f"{instruments[-1].short_name} is no longer sent. Choose PHQ-9 and GAD-7.",
             )
-    if not 1 <= expires_in_days <= LINK_TTL_DAYS_MAX:
-        raise error(422, "INVALID_EXPIRY", f"Link expiry must be 1 to {LINK_TTL_DAYS_MAX} days.")
+    if repeat_on is not None:
+        from app.services.psychosocial_schedule import interval_until
+
+        repeat_every_days = interval_until(repeat_on)
 
     consent = await latest_consent(db, clinic_id, patient_id)
     if consent is not None and consent.status == "withdrawn":
@@ -242,7 +250,7 @@ async def create_assignment(
         assigned_by=user_id,
         token_hash=token_hash,
         status="active",
-        expires_at=utcnow() + timedelta(days=expires_in_days),
+        expires_at=utcnow() + SCREENER_LINK_TTL,
     )
     assignment.sessions = [
         PsychosocialSession(
@@ -274,6 +282,7 @@ async def create_assignment(
             patient_id=patient_id,
             instrument_ids=instrument_ids,
             interval_days=repeat_every_days,
+            first_due_on=repeat_on,
         )
     await db.commit()
     await audit(
@@ -297,7 +306,8 @@ async def create_assignment(
                 "patient_id": str(patient_id),
                 "instruments": instrument_ids,
                 "interval_days": repeat_every_days,
-            },
+            }
+            | ({"next_on": repeat_on.isoformat()} if repeat_on else {}),
         )
     return assignment, token
 
@@ -338,6 +348,7 @@ async def cancel_assignment(
     assignment.cancelled_by = user_id
     for session in assignment.sessions:
         session.status = "cancelled"
+    await close_link_requests(db, clinic_id, [assignment.id], user_id)
     await db.commit()
     await audit(
         db,
@@ -357,20 +368,18 @@ async def rotate_link(
     clinic_id: uuid.UUID,
     user_id: uuid.UUID,
     assignment_id: uuid.UUID,
-    expires_in_days: int,
 ) -> tuple[PsychosocialAssignment, str]:
     """Issue a fresh link. The old token stops working immediately."""
     assignment = await get_assignment_for_staff(db, clinic_id, assignment_id)
     if assignment.status != "active":
         raise error(status.HTTP_409_CONFLICT, "NOT_ACTIVE", "This screener is no longer active.")
-    if not 1 <= expires_in_days <= LINK_TTL_DAYS_MAX:
-        raise error(422, "INVALID_EXPIRY", f"Link expiry must be 1 to {LINK_TTL_DAYS_MAX} days.")
     consent = await latest_consent(db, clinic_id, assignment.patient_id)
     if consent is not None and consent.status == "withdrawn":
         raise error(status.HTTP_409_CONFLICT, "CONSENT_WITHDRAWN", "This patient has withdrawn consent.")
     token, token_hash = new_token()
     assignment.token_hash = token_hash
-    assignment.expires_at = utcnow() + timedelta(days=expires_in_days)
+    assignment.expires_at = utcnow() + SCREENER_LINK_TTL
+    await close_link_requests(db, clinic_id, [assignment.id], user_id)
     await db.commit()
     await audit(
         db,
@@ -704,6 +713,11 @@ async def delete_patient_screening_data(
             .execution_options(synchronize_session="fetch")
         )
     await db.execute(
+        delete(PsychosocialLinkRequest)
+        .where(*scoped(PsychosocialLinkRequest))
+        .execution_options(synchronize_session="fetch")
+    )
+    await db.execute(
         delete(PsychosocialSession)
         .where(*scoped(PsychosocialSession))
         .execution_options(synchronize_session="fetch")
@@ -854,12 +868,12 @@ async def resolve_consent_request(db: AsyncSession, token: str) -> PsychosocialC
     await ensure_public_link_available(db, request.clinic_id, "This screening is not available right now.")
     if request.status == "cancelled":
         raise error(
-            status.HTTP_410_GONE, "LINK_CANCELLED", "This link is no longer active.",
+            status.HTTP_410_GONE, "LINK_CANCELLED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, request.clinic_id),
         )
     if consent_request_state(request) == "expired":
         raise error(
-            status.HTTP_410_GONE, "LINK_EXPIRED", "This link has expired.",
+            status.HTTP_410_GONE, "LINK_EXPIRED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, request.clinic_id),
         )
     return request
@@ -1093,33 +1107,57 @@ async def ensure_public_link_available(db: AsyncSession, clinic_id: uuid.UUID, m
 # patient side (public, token)
 # ---------------------------------------------------------------------------
 async def resolve_token(
-    db: AsyncSession, token: str, *, allow_completed: bool = False
+    db: AsyncSession, token: str, *, allow_completed: bool = False, allow_expired: bool = False
 ) -> PsychosocialAssignment:
     assignment = await db.scalar(
         select(PsychosocialAssignment).where(PsychosocialAssignment.token_hash == hash_token(token))
     )
     if assignment is None:
         raise error(status.HTTP_404_NOT_FOUND, "LINK_NOT_FOUND", "This link is not valid.")
+    # Already submitted: the patient always hears that the answers arrived,
+    # whatever happened to the link or the clinic since. Nothing is collected
+    # or shown, so this comes before the availability gate.
+    if assignment.status == "completed" and not allow_completed:
+        raise error(
+            status.HTTP_409_CONFLICT, "ALREADY_COMPLETED", ANSWERS_RECEIVED,
+            clinic_name=await clinic_name(db, assignment.clinic_id),
+        )
     # Lapsed, expired, uninstalled or suspended: no provider would see new
     # answers, so a risk answer must not be collected (S-D-034, U3). Checked
-    # before every other state so the patient gets one clear message.
+    # before every other open state so the patient gets one clear message.
     await ensure_public_link_available(db, assignment.clinic_id, "This screening is not available right now.")
     if assignment.status == "cancelled":
         raise error(
-            status.HTTP_410_GONE, "LINK_CANCELLED", "This link is no longer active.",
+            status.HTTP_410_GONE, "LINK_CANCELLED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, assignment.clinic_id),
         )
-    if assignment.status == "completed" and not allow_completed:
+    if not allow_expired and assignment.status == "active" and aware(assignment.expires_at) <= utcnow():
+        from app.services.psychosocial_link_requests import pending_for
+
         raise error(
-            status.HTTP_409_CONFLICT, "ALREADY_COMPLETED", "These questions have already been answered.",
+            status.HTTP_410_GONE, "LINK_EXPIRED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, assignment.clinic_id),
-        )
-    if assignment.status == "active" and aware(assignment.expires_at) <= utcnow():
-        raise error(
-            status.HTTP_410_GONE, "LINK_EXPIRED", "This link has expired.",
-            clinic_name=await clinic_name(db, assignment.clinic_id),
+            new_link_requested=await pending_for(db, assignment.id) is not None,
         )
     return assignment
+
+
+async def close_link_requests(
+    db: AsyncSession, clinic_id: uuid.UUID, assignment_ids: list[uuid.UUID], user_id: uuid.UUID | None
+) -> None:
+    """A pending "new link" request no longer applies. The caller commits."""
+    if not assignment_ids:
+        return
+    await db.execute(
+        update(PsychosocialLinkRequest)
+        .where(
+            PsychosocialLinkRequest.clinic_id == clinic_id,
+            PsychosocialLinkRequest.assignment_id.in_(assignment_ids),
+            PsychosocialLinkRequest.status == "pending",
+        )
+        .values(status="closed", decided_at=utcnow(), decided_by=user_id)
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 def current_session(assignment: PsychosocialAssignment) -> PsychosocialSession | None:
@@ -1213,6 +1251,7 @@ async def withdraw_consent(db: AsyncSession, token: str) -> None:
         for session in open_assignment.sessions:
             if session.status in ("pending", "in_progress"):
                 session.status = "cancelled"
+    await close_link_requests(db, assignment.clinic_id, [a.id for a in open_assignments], None)
     await db.commit()
     await audit(
         db,
@@ -1279,7 +1318,7 @@ async def submit_session(db: AsyncSession, token: str, instrument_id: str) -> Ps
         return assignment  # retry after a successful submit: same answer
     if assignment.status == "completed":
         raise error(
-            status.HTTP_409_CONFLICT, "ALREADY_COMPLETED", "These questions have already been answered.",
+            status.HTTP_409_CONFLICT, "ALREADY_COMPLETED", ANSWERS_RECEIVED,
             clinic_name=await clinic_name(db, assignment.clinic_id),
         )
     await require_consent(db, assignment)

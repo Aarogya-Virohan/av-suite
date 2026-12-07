@@ -300,7 +300,7 @@ export function ShareWithPatient({ assignmentId, patientId }: { assignmentId: st
 
 const STATE: Record<ShareState, { label: string; tone: BadgeTone }> = {
   active: { label: 'Active', tone: 'ok' },
-  expired: { label: 'Expired', tone: 'neutral' },
+  expired: { label: 'No longer active', tone: 'neutral' },
   revoked: { label: 'Stopped', tone: 'neutral' },
   locked: { label: 'Locked after wrong year of birth', tone: 'warn' },
 };

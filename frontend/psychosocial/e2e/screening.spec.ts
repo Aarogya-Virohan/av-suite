@@ -99,8 +99,8 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   // 409 below, so a stray conflict mid-flow would still fail the test).
   expect(patientProblems).toEqual([]);
   await p.goto(url);
-  await expect(p.getByRole('heading', { name: 'You have already completed this screening' })).toBeVisible();
-  await expect(p.getByText('If you need to update your answers, please contact your healthcare provider.')).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'Your answers have been received. Thank you.' })).toBeVisible();
+  await expect(p.getByRole('button')).toHaveCount(0);
   await patientCtx.close();
 
   // --- physio: Priority review pins the risk until it is opened -----------
@@ -232,7 +232,7 @@ test('physio sees the score trend and downloads the PDF summary', async ({ page,
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'PDF summary' }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(new RegExp(`^screening-summary-ritu-sharma${c.patientLast.slice(6).toLowerCase()}-\\d{4}-\\d{2}-\\d{2}\\.pdf$`));
+  expect(download.suggestedFilename()).toMatch(new RegExp(`^Ritu ${c.patientLast} \\(.+\\)\\.pdf$`));
   const bytes = readFileSync(await download.path());
   expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
   expect(problems).toEqual([]);
@@ -248,7 +248,7 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
   await page.getByRole('button', { name: 'Send screener' }).first().click();
   const drawer = page.getByRole('dialog', { name: 'Send a screener' });
   await drawer.getByText('PHQ-9').click();
-  await drawer.getByLabel('Repeat').selectOption({ label: 'Every 4 weeks' });
+  await drawer.getByText('Every 4 weeks', { exact: true }).click();
   await shot(page, '18-repeat');
   await drawer.getByRole('button', { name: 'Create link' }).click();
   await page.getByRole('dialog', { name: 'Send the link' }).getByRole('button', { name: 'Close' }).click();
@@ -303,7 +303,7 @@ test('admin sets a default repeat that prefills the send form and never override
   await expect(page.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
 
   await page.getByLabel('PHQ-9', { exact: true }).selectOption({ label: 'Every 4 weeks' });
-  await page.getByLabel('GAD-7', { exact: true }).selectOption({ label: 'Every 8 weeks' });
+  await page.getByLabel('GAD-7', { exact: true }).selectOption({ label: 'Every 6 months' });
   await page.getByRole('button', { name: 'Save defaults' }).click();
   await expect(page.getByText('Default repeat saved.')).toBeVisible();
   await expect(page.getByText('by Neha Kapoor')).toHaveCount(2);
@@ -323,16 +323,16 @@ test('admin sets a default repeat that prefills the send form and never override
   await physio.goto(`/patients/${c.patientId}`);
   await physio.getByRole('button', { name: 'Send screener' }).first().click();
   const drawer = physio.getByRole('dialog', { name: 'Send a screener' });
-  const repeat = drawer.getByLabel('Repeat');
-  await expect(repeat).toHaveValue('');
+  const repeat = drawer.getByRole('group', { name: 'Repeat' }).getByRole('radio', { checked: true });
+  await expect(repeat).toHaveAccessibleName('Just once');
   await drawer.locator('label').filter({ hasText: 'PHQ-9' }).click();
-  await expect(repeat).toHaveValue('4');
+  await expect(repeat).toHaveAccessibleName('Every 4 weeks');
   await expect(drawer.getByText('Clinic default for PHQ-9: every 4 weeks.')).toBeVisible();
   await drawer.locator('label').filter({ hasText: 'GAD-7' }).click();
-  await expect(repeat).toHaveValue('');
-  await expect(drawer.getByText(/Clinic defaults differ \(PHQ-9 every 4 weeks, GAD-7 every 8 weeks\)/)).toBeVisible();
+  await expect(repeat).toHaveAccessibleName('Just once');
+  await expect(drawer.getByText(/Clinic defaults differ \(PHQ-9 every 4 weeks, GAD-7 every 6 months\)/)).toBeVisible();
   await drawer.locator('label').filter({ hasText: 'GAD-7' }).click();
-  await expect(repeat).toHaveValue('4');
+  await expect(repeat).toHaveAccessibleName('Every 4 weeks');
   await shot(physio, '21-default-prefill');
   await drawer.getByRole('button', { name: 'Create link' }).click();
   await physio.getByRole('dialog', { name: 'Send the link' }).getByRole('button', { name: 'Close' }).click();
@@ -352,7 +352,7 @@ test('admin sets a default repeat that prefills the send form and never override
   await physio.getByRole('button', { name: 'Send due screeners' }).click();
   const again = physio.getByRole('dialog', { name: 'Send a screener' });
   await expect(again.getByText('Already repeating for this patient: PHQ-9 every 4 weeks.', { exact: false })).toBeVisible();
-  await expect(again.getByLabel('Repeat')).toHaveValue('');
+  await expect(again.getByRole('radio', { name: 'Just once' })).toBeChecked();
   await shot(physio, '22-running-repeat');
   await again.getByRole('button', { name: 'Create link' }).click();
   await physio.getByRole('dialog', { name: 'Send the link' }).getByRole('button', { name: 'Close' }).click();
@@ -370,7 +370,7 @@ test('admin sees anonymised statistics with small groups hidden and exports CSV'
   // Five patients answer PHQ-9 with no symptoms.
   const ids: string[] = [];
   for (let n = 0; n < 6; n++) {
-    const res = await request.post(`${API}/patients`, { headers: admin, data: { first_name: 'Stat', last_name: `Case${n}` } });
+    const res = await request.post(`${API}/patients`, { headers: admin, data: { first_name: 'Stat', last_name: `Case${n}`, phone: `987650000${n}`, date_of_birth: '1990-01-01' } });
     expect(res.ok()).toBeTruthy();
     ids.push(((await res.json()) as { data: { id: string } }).data.id);
   }
@@ -559,7 +559,7 @@ test('a link stops working when the clinic turns screening off', async ({ page, 
   const problems = watch(page, [403]);
   await page.goto(path);
   await expect(page.getByRole('heading', { name: 'This screening is not available right now' })).toBeVisible();
-  await expect(page.getByText('Please contact your healthcare provider directly.')).toBeVisible();
+  await expect(page.getByText('Please contact your clinic.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await shot(page, '28-screening-unavailable');
   expect(problems).toEqual([]);
