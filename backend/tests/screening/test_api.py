@@ -117,8 +117,7 @@ async def test_validation_of_assign_payload(client, db_session, env, therapist_a
         {"instruments": []},
         {"instruments": ["phq9", "phq9"]},
         {"instruments": ["bdi"]},
-        {"instruments": ["phq9"], "expires_in_days": 0},
-        {"instruments": ["phq9"], "expires_in_days": 31},
+        {"instruments": ["phq9"], "repeat_every_weeks": 4, "repeat_on": "2099-01-01"},
     ):
         res = await client.post(
             f"{API}/patients/{patient.id}/psychosocial/sessions", json=payload, headers=therapist_auth_headers

@@ -90,7 +90,7 @@ export function SessionStatusBadge({
   linkStatus?: AssignmentStatus;
 }) {
   if (linkStatus === 'expired' && status !== 'completed') {
-    return <Badge tone="warn">Link expired</Badge>;
+    return <Badge tone="warn">Link no longer active</Badge>;
   }
   const s = SESSION_STATUS[status];
   return <Badge tone={s.tone}>{s.label}</Badge>;

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -61,16 +61,53 @@ class InstrumentOut(BaseModel):
 class AssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     instruments: list[InstrumentId] = Field(min_length=1, max_length=3)
-    expires_in_days: int = Field(default=7, ge=1, le=30)
+    # Ignored: a screener link always works for 24 hours. Still accepted so an
+    # already open page does not fail while a new version is going live.
+    expires_in_days: Any = Field(default=None, exclude=True, deprecated=True)
     # Repeat these screeners every N weeks (SRS 4.1.1). None = just once.
     repeat_every_weeks: int | None = Field(default=None, ge=1, le=52)
+    # Or repeat from a picked date: after today, at most 12 months ahead.
+    repeat_on: date | None = None
     # Send even when the same screener went out in the last 14 days (S-D-038).
     allow_recent: bool = False
+
+    @model_validator(mode="after")
+    def one_kind_of_repeat(self):
+        if self.repeat_on is not None and self.repeat_every_weeks is not None:
+            raise ValueError("Please choose either a repeat interval or a date, not both.")
+        return self
 
 
 class ReissueLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    expires_in_days: int = Field(default=7, ge=1, le=30)
+    # Ignored, see AssignRequest.expires_in_days.
+    expires_in_days: Any = Field(default=None, exclude=True, deprecated=True)
+
+
+class LinkRequestOut(BaseModel):
+    """A pending "new link" request. No scores, answers or flags."""
+
+    id: uuid.UUID
+    assignment_id: uuid.UUID
+    patient_id: uuid.UUID
+    patient_name: str
+    screeners: list[str]
+    sent_at: datetime
+    requested_at: datetime
+
+
+class LinkRequestDecisionOut(BaseModel):
+    id: uuid.UUID
+    status: Literal["approved", "declined"]
+    patient_name: str
+    patient_first_name: str
+    # Only on approval, to tell the patient on WhatsApp.
+    patient_phone: str | None = None
+    expires_at: datetime | None = None
+
+
+class NewLinkRequestedOut(BaseModel):
+    requested: bool
 
 
 class ScaleOut(BaseModel):

@@ -5,15 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCircle2, Clock, CloudOff, HeartHandshake, Loader2, Phone, ShieldCheck } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDate } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { PATIENT_TITLES } from '@/lib/severity';
 import type { InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
-import { ERROR_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { ERROR_COPY, FALLBACK_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { LinkStopped } from '@/components/screening/LinkStopped';
 
 type Phase =
   | { kind: 'loading' }
-  | { kind: 'error'; code: string | null; message: string; clinic?: string }
+  | { kind: 'error'; code: string | null; clinic?: string; requested?: boolean }
   | { kind: 'consent' }
   | { kind: 'intro' }
   | { kind: 'question' }
@@ -85,9 +86,9 @@ export default function ScreenerPage() {
 
   const fail = useCallback((err: unknown) => {
     if (err instanceof ApiError) {
-      setPhase({ kind: 'error', code: err.code, message: err.message, clinic: errorClinic(err) });
+      setPhase({ kind: 'error', code: err.code, clinic: errorClinic(err), requested: err.details?.new_link_requested === true });
     } else {
-      setPhase({ kind: 'error', code: null, message: 'Something went wrong.' });
+      setPhase({ kind: 'error', code: null });
     }
   }, []);
 
@@ -272,7 +273,7 @@ export default function ScreenerPage() {
       <div className="space-y-3 border-t border-line pt-4 text-center text-xs text-muted">
         <p className="inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Only your healthcare provider sees your answers. Link valid until {formatDate(state.expires_at)}.
+          Only your healthcare provider sees your answers. This link works until {formatDateTime(state.expires_at)}.
         </p>
         {isDass ? (
           <p>
@@ -304,11 +305,16 @@ export default function ScreenerPage() {
     );
   }
 
+  if (phase.kind === 'error' && phase.code === 'LINK_EXPIRED') {
+    return (
+      <Shell clinic={state?.clinic_name || phase.clinic}>
+        <LinkStopped token={token} requested={phase.requested === true} headingRef={headingRef} onReload={reload} onError={fail} />
+      </Shell>
+    );
+  }
+
   if (phase.kind === 'error') {
-    const copy = (phase.code && ERROR_COPY[phase.code]) || {
-      title: 'Something went wrong',
-      body: phase.message,
-    };
+    const copy = (phase.code && ERROR_COPY[phase.code]) || FALLBACK_COPY;
     const done = phase.code === 'ALREADY_COMPLETED';
     return (
       <Shell clinic={state?.clinic_name || phase.clinic}>
@@ -319,7 +325,7 @@ export default function ScreenerPage() {
           <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
             {copy.title}
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p>
+          {copy.body ? <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p> : null}
           {phase.code === 'NETWORK' || phase.code === 'RATE_LIMITED' || phase.code === null ? (
             <Button className="mt-6 h-12 px-6" onClick={reload}>
               Try again
@@ -433,7 +439,7 @@ export default function ScreenerPage() {
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              Each answer is saved as you go, so you can stop and come back with the same link
+              Each answer is saved as you go, so you can stop and come back with the same link while it is active
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
@@ -519,7 +525,7 @@ export default function ScreenerPage() {
           <p className="mt-2 text-[15px] text-ink-2">Send your answers to your healthcare provider.</p>
           {saveState === 'failed' ? (
             <p role="alert" className="mt-4 flex items-center gap-2 rounded-xl bg-warn-wash p-3 text-sm text-warn">
-              <CloudOff className="h-4 w-4 shrink-0" /> We could not reach the server. Check your connection and press Send again.
+              <CloudOff className="h-4 w-4 shrink-0" /> We could not connect. Check your internet connection and press Send again.
             </p>
           ) : null}
           <Button className="mt-6 h-12 w-full text-base" onClick={submit} disabled={busy || !scoredDone(q)}>

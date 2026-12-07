@@ -55,7 +55,7 @@ describe('repeatOptionsWith', () => {
   });
 
   it('adds a non-standard stored value in order', () => {
-    expect(repeatOptionsWith(3).map((o) => o.weeks)).toEqual([null, 2, 3, 4, 6, 8, 12]);
+    expect(repeatOptionsWith(3).map((o) => o.weeks)).toEqual([null, 2, 3, 4, 26]);
     expect(repeatOptionsWith(1).find((o) => o.weeks === 1)?.label).toBe('Every week');
   });
 });
