@@ -208,6 +208,8 @@ export function buildSeed(now: Date = new Date()): SeedData {
     is_active: true,
     mfa_enabled: o.mfa,
     mockNeedsEnrolment: !o.mfa,
+    // The newest operator was made with the CLI: first sign-in must choose a password.
+    must_change_password: o.email === 'new.support@av-console.mock',
     last_login_at: o.mfa ? iso(nowMs - (i + 1) * 3600_000) : null,
     created_at: iso(nowMs - 40 * DAY),
     updated_at: iso(nowMs - 40 * DAY),

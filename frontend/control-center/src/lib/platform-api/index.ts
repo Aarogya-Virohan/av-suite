@@ -1,6 +1,6 @@
 import type { PlatformApi } from './api';
 import { createHttpPlatformApi } from './http';
-import { getAccessToken, handleUnauthorized } from '@/store/session';
+import { getAccessToken, handleUnauthorized, handlePasswordChangeRequired } from '@/store/session';
 
 export type PlatformApiMode = 'mock' | 'http';
 
@@ -41,7 +41,7 @@ export function resolveApiBaseUrl(value: string | undefined, nodeEnv: string | u
 async function loadMockApi(): Promise<PlatformApi> {
   if (process.env.NEXT_PUBLIC_PLATFORM_API_MODE === 'mock' || process.env.NODE_ENV !== 'production') {
     const { createMockPlatformApi } = await import('./mock/adapter');
-    return createMockPlatformApi(getAccessToken, { onUnauthorized: handleUnauthorized });
+    return createMockPlatformApi(getAccessToken, { onUnauthorized: handleUnauthorized, onPasswordChangeRequired: handlePasswordChangeRequired });
   }
   throw new Error('Mock data is not available in this build.');
 }
@@ -68,7 +68,7 @@ export function platformApi(): PlatformApi {
     instance =
       API_MODE === 'mock'
         ? lazyApi(loadMockApi)
-        : createHttpPlatformApi(resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, process.env.NODE_ENV), getAccessToken, handleUnauthorized);
+        : createHttpPlatformApi(resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, process.env.NODE_ENV), getAccessToken, handleUnauthorized, handlePasswordChangeRequired);
   }
   return instance;
 }

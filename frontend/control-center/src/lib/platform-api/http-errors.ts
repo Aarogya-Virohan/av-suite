@@ -53,6 +53,14 @@ const KNOWN_BY_CODE: Record<string, Mapped> = {
   email_taken: { message: 'This email already has an AV Suite login. Use the owner\'s own different email.', field: 'owner_email' },
 };
 
+/** Field a backend code points at, so the form can show the message under the right input. */
+const FIELD_BY_CODE: Record<string, string> = {
+  password_policy: 'new_password',
+  current_password_incorrect: 'current_password',
+  mfa_required: 'mfa_code',
+  mfa_invalid: 'mfa_code',
+};
+
 function normalise(message: string): string {
   return message.trim().replace(/\.+$/, '').toLowerCase();
 }
@@ -108,7 +116,7 @@ export function toPlatformApiError(status: number, body: unknown): PlatformApiEr
     return new PlatformApiError(status, {
       code: envelope.code,
       message: unauthorised ? FALLBACK_BY_STATUS[401] : message,
-      field: known?.field ?? null,
+      field: known?.field ?? FIELD_BY_CODE[envelope.code.toLowerCase()] ?? null,
     });
   }
 

@@ -122,6 +122,13 @@ export interface MfaRequest {
   code: string;
 }
 
+/** Change password (signed-in operator). The code is required while two-step sign-in is on. */
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+  mfa_code: string;
+}
+
 /** confirm in S2: token response shape. */
 export interface PlatformTokenResponse {
   access_token: string;
@@ -143,6 +150,8 @@ export interface Operator {
   role: OperatorRole;
   is_active: boolean;
   mfa_enabled: boolean;
+  /** True until an operator made with the CLI has chosen their own password. */
+  must_change_password?: boolean;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;

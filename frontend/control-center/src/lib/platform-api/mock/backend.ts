@@ -17,6 +17,7 @@ import type { PlatformApi } from '../api';
 import { PLATFORM_ERROR_CODES, PlatformApiError } from '../errors';
 import { roleHas, type PlatformPermission } from '../../platform-rbac';
 import {
+  type ChangePasswordRequest,
   ACCOUNT_STATUSES,
   CLIENT_TYPES,
   NAME_PREFIXES,
@@ -225,6 +226,7 @@ export class MockPlatformBackend {
     return {
       login: async (body) => item(this.login(body.email, body.password)),
       verifyMfa: async (body) => item(this.verifyMfa(body.challenge_token, body.code)),
+      changePassword: async (body) => item(this.changePassword(getToken(), body)),
 
       getOverview: async () => {
         auth('platform.usage.read');
@@ -550,8 +552,57 @@ export class MockPlatformBackend {
     if (!operator || !operator.is_active || (this.tokenVersions.get(operator.id) ?? 0) !== session.version) {
       fail(401, PLATFORM_ERROR_CODES.UNAUTHORIZED, 'Please sign in again.');
     }
+    // Same rule as the server: while a new password is due, only change-password works.
+    if (operator.must_change_password) {
+      fail(403, PLATFORM_ERROR_CODES.PASSWORD_CHANGE_REQUIRED, 'Please choose a new password before you continue.');
+    }
     if (!roleHas(operator.role, permission)) fail(403, PLATFORM_ERROR_CODES.FORBIDDEN, 'Your role cannot do this.');
     return operator;
+  }
+
+  /**
+   * Mock of POST /auth/change-password. The mock keeps no passwords, so any
+   * current password of 8 or more characters counts as correct (same as sign-in).
+   */
+  private changePassword(token: string | null, body: ChangePasswordRequest) {
+    const session = token ? this.sessions.get(token) : undefined;
+    if (!session || session.expiresAt <= this.now().getTime()) fail(401, PLATFORM_ERROR_CODES.UNAUTHORIZED, 'Please sign in again.');
+    const operator = this.operators.find((o) => o.id === session.operatorId);
+    if (!operator || !operator.is_active || (this.tokenVersions.get(operator.id) ?? 0) !== session.version) {
+      fail(401, PLATFORM_ERROR_CODES.UNAUTHORIZED, 'Please sign in again.');
+    }
+    const next = typeof body.new_password === 'string' ? body.new_password : '';
+    if (next.length < 10) fail(422, PLATFORM_ERROR_CODES.PASSWORD_POLICY, 'Use at least 10 characters.', 'new_password');
+    if (!next.trim()) fail(422, PLATFORM_ERROR_CODES.PASSWORD_POLICY, 'The password cannot be only spaces.', 'new_password');
+    if (next.trim().toLowerCase() === operator.email) {
+      fail(422, PLATFORM_ERROR_CODES.PASSWORD_POLICY, 'The password cannot be your email address.', 'new_password');
+    }
+    const code = (body.mfa_code ?? '').trim();
+    if (operator.mfa_enabled && !code) {
+      fail(422, PLATFORM_ERROR_CODES.MFA_REQUIRED, 'Enter the 6-digit code from your authenticator app.', 'mfa_code');
+    }
+    if (typeof body.current_password !== 'string' || body.current_password.length < 8) {
+      fail(400, PLATFORM_ERROR_CODES.CURRENT_PASSWORD_INCORRECT, 'The current password is not correct.', 'current_password');
+    }
+    if (operator.mfa_enabled && !/^\d{6}$/.test(code)) {
+      fail(400, PLATFORM_ERROR_CODES.MFA_INVALID, 'That code did not work. Wait for a new code in your authenticator app and try again.', 'mfa_code');
+    }
+    if (next === body.current_password) {
+      fail(422, PLATFORM_ERROR_CODES.PASSWORD_POLICY, 'Choose a password different from your current one.', 'new_password');
+    }
+    const forced = !!operator.must_change_password;
+    // Every earlier session of this operator ends; this one gets a fresh token.
+    this.tokenVersions.set(operator.id, (this.tokenVersions.get(operator.id) ?? 0) + 1);
+    this.operators = this.operators.map((o) => (o.id === operator.id ? { ...o, must_change_password: false } : o));
+    const fresh = this.operators.find((o) => o.id === operator.id)!;
+    const newToken = this.newToken('access');
+    this.sessions.set(newToken, {
+      operatorId: operator.id,
+      version: this.tokenVersions.get(operator.id) ?? 0,
+      expiresAt: this.now().getTime() + TOKEN_TTL_SECONDS * 1000,
+    });
+    this.audit(fresh, 'operator.password_changed', 'operator', fresh.id, {}, null, { forced_first_change: forced, other_sessions_ended: true });
+    return { access_token: newToken, token_type: 'bearer' as const, expires_in: TOKEN_TTL_SECONDS, operator: this.toOperator(fresh) };
   }
 
   /* ---------------- reads ---------------- */

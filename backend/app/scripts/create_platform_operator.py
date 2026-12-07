@@ -44,11 +44,12 @@ async def run(args):
                     raise SystemExit("Operator already exists")
                 operator = PlatformOperator(email=email, name=args.name.strip(), role=args.role,
                                             password_hash=get_password_hash(password), mfa_secret=None,
-                                            mfa_enabled=False, is_active=True)
+                                            mfa_enabled=False, is_active=True,
+                                            must_change_password=True)
                 db.add(operator)
                 await db.flush()
                 record_platform_audit(db, action="cli.operator.created", target_type="operator", target_id=operator.id,
-                                      details={"after": {"email": email, "name": operator.name, "role": operator.role}})
+                                      details={"after": {"email": email, "name": operator.name, "role": operator.role, "must_change_password": True}})
                 return
             try:
                 operator_id = UUID(args.operator_id)

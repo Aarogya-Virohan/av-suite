@@ -25,6 +25,8 @@ interface SessionState {
   hydrate: () => void;
   signIn: (token: string, operator: Operator, expiresInSeconds: number) => void;
   signOut: () => void;
+  /** The server says this account still has to choose a password: remember it, the console then shows that screen only. */
+  markPasswordChangeRequired: () => void;
 }
 
 function readStored(): StoredSession | null {
@@ -58,6 +60,17 @@ export const useSession = create<SessionState>((set) => ({
     }
     set({ token, operator, expiresAt, hydrated: true });
   },
+  markPasswordChangeRequired: () => {
+    const { token, operator, expiresAt } = useSession.getState();
+    if (!token || !operator || !expiresAt) return;
+    const next = { ...operator, must_change_password: true };
+    try {
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ token, operator: next, expiresAt } satisfies StoredSession));
+    } catch {
+      // ignore
+    }
+    set({ operator: next });
+  },
   signOut: () => {
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
@@ -77,6 +90,18 @@ export function getAccessToken(): string | null {
 /** Called by the HTTP adapter on any 401: drop the session, AuthGuard sends to /login. */
 export function handleUnauthorized(): void {
   useSession.getState().signOut();
+}
+
+/** Called by the HTTP adapter on a 403 that asks for a new password. */
+export function handlePasswordChangeRequired(): void {
+  useSession.getState().markPasswordChangeRequired();
+}
+
+export const CHANGE_PASSWORD_PATH = '/account/password';
+
+/** Where a signed-in operator starts: the password screen when a new password is still due. */
+export function homePathFor(operator: Operator | null | undefined): string {
+  return operator?.must_change_password ? CHANGE_PASSWORD_PATH : '/overview';
 }
 
 /** UI permission check for the signed-in operator. */

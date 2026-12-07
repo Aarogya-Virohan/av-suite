@@ -3,14 +3,13 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, ChevronLeft, ChevronRight, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3 } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
-import { Avatar } from '@/components/ui/brand';
 import { cn } from '@/lib/cn';
-import { OPERATOR_ROLE_LABEL } from '@/lib/format';
 import { roleHas, type PlatformPermission } from '@/lib/platform-rbac';
-import { useSession } from '@/store/session';
+import { CHANGE_PASSWORD_PATH, useSession } from '@/store/session';
+import { AccountMenu } from './AccountMenu';
 import { MockModeBadge } from './MockModeBadge';
 
 interface NavItem {
@@ -47,29 +46,70 @@ function isActive(pathname: string, href: string): boolean {
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
-      <ShellFrame>{children}</ShellFrame>
+      <ShellSwitch>{children}</ShellSwitch>
     </AuthGuard>
+  );
+}
+
+/** While a new password is still due the console shows the bare frame: no menu, no links, only sign out. */
+function ShellSwitch({ children }: { children: React.ReactNode }) {
+  const forced = useSession((s) => !!s.operator?.must_change_password);
+  return forced ? <ForcedFrame>{children}</ForcedFrame> : <ShellFrame>{children}</ShellFrame>;
+}
+
+function useSignOut() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const signOut = useSession((s) => s.signOut);
+  return () => {
+    signOut();
+    queryClient.clear();
+    router.replace('/login');
+  };
+}
+
+function ForcedFrame({ children }: { children: React.ReactNode }) {
+  const operator = useSession((s) => s.operator);
+  const handleSignOut = useSignOut();
+  return (
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      <header className="flex h-16 items-center gap-3 border-b border-line bg-canvas/85 px-4 md:px-8">
+        <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white p-1 shadow-card">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/av-logo-mark.png" alt="" className="h-full w-full object-contain" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-display text-sm font-bold tracking-tight">AV Suite</p>
+          <p className="text-[11px] font-medium text-muted">Control Center</p>
+        </div>
+        <MockModeBadge />
+        <div className="ml-auto flex items-center gap-3">
+          <p className="hidden truncate text-xs text-muted sm:block">{operator?.email}</p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-line bg-card px-3 py-2 text-xs font-semibold text-ink-2 transition-colors hover:border-slate-300"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </header>
+      <main className="flex-1 px-4 py-8 md:px-8">{children}</main>
+    </div>
   );
 }
 
 function ShellFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const operator = useSession((s) => s.operator);
-  const signOut = useSession((s) => s.signOut);
+  const handleSignOut = useSignOut();
   // ShellFrame only mounts on the client (after AuthGuard has the session),
   // so reading the viewport here cannot cause a hydration mismatch.
   const [open, setOpen] = useState(() => typeof window === 'undefined' || !window.matchMedia('(max-width: 767px)').matches);
 
   const closeOnPhone = () => {
     if (window.matchMedia('(max-width: 767px)').matches) setOpen(false);
-  };
-
-  const handleSignOut = () => {
-    signOut();
-    queryClient.clear();
-    router.replace('/login');
   };
 
   const sections = NAV_SECTIONS.map((s) => ({ ...s, items: s.items.filter((i) => roleHas(operator?.role, i.permission)) })).filter(
@@ -158,12 +198,8 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
 
         <div className={cn('relative border-t border-white/10', open ? 'p-3' : 'p-2')}>
           {open ? (
-            <div className="flex items-center gap-3 rounded-xl bg-white/[0.06] p-2.5">
-              <Avatar name={operator?.name} size={34} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{operator?.name}</p>
-                <p className="text-[11px] text-[#aab2d6]">{operator ? OPERATOR_ROLE_LABEL[operator.role] : ''} · Super admin</p>
-              </div>
+            <div className="flex items-center gap-2 rounded-xl bg-white/[0.06] p-2.5">
+              <AccountMenu onNavigate={closeOnPhone} />
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -175,15 +211,25 @@ function ShellFrame({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="flex w-full cursor-pointer justify-center rounded-[9px] py-2.5 text-[#ffb4a8] transition-colors hover:bg-white/10"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut className="h-[18px] w-[18px]" />
-            </button>
+            <div className="space-y-0.5">
+              <Link
+                href={CHANGE_PASSWORD_PATH}
+                className="flex w-full cursor-pointer justify-center rounded-[9px] py-2.5 text-[#c3c9e6] transition-colors hover:bg-white/10 hover:text-white"
+                title="Change password"
+                aria-label="Change password"
+              >
+                <KeyRound className="h-[18px] w-[18px]" />
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="flex w-full cursor-pointer justify-center rounded-[9px] py-2.5 text-[#ffb4a8] transition-colors hover:bg-white/10"
+                title="Sign out"
+                aria-label="Sign out"
+              >
+                <LogOut className="h-[18px] w-[18px]" />
+              </button>
+            </div>
           )}
         </div>
       </aside>

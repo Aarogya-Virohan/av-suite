@@ -350,8 +350,13 @@ async def require_front_desk(
     )
 
 
-async def get_platform_operator(token: TokenDep, session: SessionDep, request: Request):
-    """Authenticate only AV platform tokens; clinic identities never cross this boundary."""
+async def _authenticate_platform_operator(token: str, session, request: Request):
+    """Decode a platform token and load its operator. Returns (operator, claims).
+
+    Clinic identities never cross this boundary: audience, token type and the
+    operator's token_version are all checked. Whether the operator still has to
+    choose a new password is decided by the callers below.
+    """
     import jwt
     from app.core.config import settings
     from app.exceptions import BaseAppException
@@ -369,4 +374,33 @@ async def get_platform_operator(token: TokenDep, session: SessionDep, request: R
     if operator is None or not operator.is_active or claims.get("ver") != operator.token_version:
         raise BaseAppException("Unauthorized", "UNAUTHORIZED", 401)
     request.state.platform_operator_token_version = claims["ver"]
+    return operator, claims
+
+
+async def get_platform_operator(token: TokenDep, session: SessionDep, request: Request):
+    """Authenticate only AV platform tokens; clinic identities never cross this boundary.
+
+    Every Control Center route depends on this. While the operator still has to
+    choose a new password (must_change_password, set for operators made with the
+    CLI), the token only works for change-password: everything else is 403
+    PASSWORD_CHANGE_REQUIRED. Both the flag and the token's own scope are checked,
+    so a token issued before the flag was raised is stopped too.
+    """
+    from app.core.platform_security import PASSWORD_CHANGE_SCOPE
+    from app.exceptions import BaseAppException
+
+    operator, claims = await _authenticate_platform_operator(token, session, request)
+    if operator.must_change_password or claims.get("scp") == PASSWORD_CHANGE_SCOPE:
+        raise BaseAppException(
+            "Please choose a new password before you continue.",
+            "PASSWORD_CHANGE_REQUIRED",
+            403,
+        )
+    return operator
+
+
+async def get_platform_operator_for_password_change(token: TokenDep, session: SessionDep, request: Request):
+    """Same authentication, without the forced-change gate. Only the
+    change-password route uses this."""
+    operator, _claims = await _authenticate_platform_operator(token, session, request)
     return operator
