@@ -48,6 +48,9 @@ class _BookingRequestRepo:
 
 
 class _BookingPatientRepo:
+    async def find_by_phone(self, phone: str, clinic_id: UUID | None = None) -> list[SimpleNamespace]:
+        return []
+
     async def search_by_phone(
         self, phone: str, clinic_id: UUID | None = None
     ) -> list[SimpleNamespace]:

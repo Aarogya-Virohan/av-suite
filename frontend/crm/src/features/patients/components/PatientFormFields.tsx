@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
-import type { Control, FieldErrors, UseFormRegister } from 'react-hook-form';
+import { Controller, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form';
 import { ReferralSourceField } from './ReferralSourceField';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { AGE_OR_DOB_MISSING, MAX_PATIENT_AGE, type PatientFormValues } from '../../../lib/schemas';
 import { FieldLabel, inputClass } from '../../../components/ui/brand';
 import { clinicToday } from '../../../lib/datetime';
@@ -111,15 +112,18 @@ export function PatientFormFields({
 
       <div className="space-y-4">
         <h3 className={sectionTitle}>Contact & Source</h3>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <FieldLabel htmlFor={id('phone')}>Phone Number *</FieldLabel>
-            <input id={id('phone')} {...register('phone')} type="tel" placeholder="10-digit mobile" className={cn(inputClass, errors.phone && 'border-danger')} />
-            {errors.phone && <p className={errorText}>{errors.phone.message}</p>}
-          </div>
-          <div>
-            <ReferralSourceField control={control} idPrefix={idPrefix} />
-          </div>
+        <div>
+          <FieldLabel htmlFor={id('phone')}>Phone Number *</FieldLabel>
+          <Controller
+            control={control}
+            name="phone"
+            render={({ field }) => (
+              <PhoneInput id={id('phone')} value={field.value} onChange={field.onChange} onBlur={field.onBlur} errorMessage={errors.phone?.message} />
+            )}
+          />
+        </div>
+        <div>
+          <ReferralSourceField control={control} idPrefix={idPrefix} />
         </div>
       </div>
     </>

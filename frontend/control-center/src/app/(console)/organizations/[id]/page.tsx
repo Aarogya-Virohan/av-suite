@@ -17,6 +17,7 @@ import { formatDate, formatRelative, ORGANIZATION_TYPE_LABEL, STATUS_LABEL, STAT
 import { errorMessage } from '@/lib/platform-api/errors';
 import type { ClinicListItem } from '@/lib/platform-api/types';
 import { useCan } from '@/store/session';
+import { displayPhone } from '@/lib/phone';
 
 export default function OrganizationDetailPage() {
   return (
@@ -133,7 +134,7 @@ function OrganizationDetail() {
         <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Detail label="Type" value={ORGANIZATION_TYPE_LABEL[org.type]} />
           <Detail label="Billing contact email" value={org.contact_email ?? '-'} />
-          <Detail label="Billing contact phone" value={org.contact_phone ?? '-'} />
+          <Detail label="Billing contact phone" value={org.contact_phone ? displayPhone(org.contact_phone) : '-'} />
           <Detail label="Customer since" value={formatDate(org.created_at)} />
         </dl>
       </Card>

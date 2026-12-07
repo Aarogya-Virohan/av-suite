@@ -31,6 +31,7 @@ import {
   SegmentTab,
 } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
+import { displayPhone, phoneMatchesQuery } from '../../../lib/phone';
 
 const STAGES: { key: LeadStage; label: string; tone: BadgeTone; dot: string }[] = [
   { key: 'new', label: 'New', tone: 'info', dot: 'bg-info' },
@@ -226,6 +227,7 @@ function LeadsPageContent() {
     const q = searchQuery.toLowerCase();
     return (
       lead.name.toLowerCase().includes(q) ||
+      phoneMatchesQuery(lead.phone, q) ||
       lead.phone.includes(q) ||
       (lead.email && lead.email.toLowerCase().includes(q))
     );
@@ -486,7 +488,7 @@ function LeadsPageContent() {
                           <div className="space-y-1 text-sm text-ink-2">
                             <div className="flex items-center gap-2">
                               <Phone className="h-3.5 w-3.5 text-slate-400" />
-                              <span className="tabular-nums">{lead.phone}</span>
+                              <span className="tabular-nums">{displayPhone(lead.phone)}</span>
                             </div>
                             {lead.email && (
                               <div className="flex items-center gap-2">
@@ -573,7 +575,7 @@ function LeadsPageContent() {
                           <div className="space-y-1.5 rounded-lg bg-canvas p-2.5 text-xs text-ink-2">
                             <div className="flex items-center gap-2">
                               <Phone className="h-3.5 w-3.5 text-slate-400" />
-                              <span className="font-medium tabular-nums">{lead.phone}</span>
+                              <span className="font-medium tabular-nums">{displayPhone(lead.phone)}</span>
                             </div>
                             {lead.email && (
                               <div className="flex items-center gap-2 truncate">

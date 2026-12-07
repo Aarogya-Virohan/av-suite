@@ -15,6 +15,7 @@ import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { localDateTimeInputToISO, localToday, toLocalDateTimeInput } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
 import { ROLE_LABEL } from '../../../lib/workspaces';
+import { displayPhone } from '../../../lib/phone';
 
 interface AddAppointmentSlideOverProps {
   isOpen: boolean;
@@ -154,7 +155,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
             <option value="">Select patient…</option>
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.first_name} {p.last_name} ({p.phone})
+                {p.first_name} {p.last_name} ({displayPhone(p.phone)})
               </option>
             ))}
           </select>

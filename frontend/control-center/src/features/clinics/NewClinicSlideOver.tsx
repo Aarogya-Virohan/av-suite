@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { SlideOver } from '@/components/ui/SlideOver';
+import { PhoneInput } from '@/components/ui/PhoneInput';
+import { INVALID_PHONE_MESSAGE, isValidPhone, normalizePhone } from '@/lib/phone';
 import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
 import { TempPasswordModal } from '@/components/forms/TempPasswordModal';
 import { reasonField, REASON_MAX } from '@/components/forms/reason';
@@ -33,7 +35,11 @@ const schema = z.object({
   first_name: z.string().trim().min(1, 'Enter the first name').max(100, 'Keep it under 100 characters'),
   last_name: z.string().trim().min(1, 'Enter the last name').max(100, 'Keep it under 100 characters'),
   email: z.string().trim().min(1, 'Enter the owner email').email('Enter a valid email address').max(255, 'Keep the email under 255 characters'),
-  phone: z.string().trim().max(32, 'Keep the phone under 32 characters').optional(),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || isValidPhone(v), { message: INVALID_PHONE_MESSAGE })
+    .optional(),
   organization_id: z.string().optional(),
   reason: reasonField,
 });
@@ -125,7 +131,7 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
           first_name: values.first_name.trim(),
           last_name: values.last_name.trim(),
           email,
-          ...(values.phone?.trim() ? { phone: values.phone.trim() } : {}),
+          ...(values.phone?.trim() ? { phone: normalizePhone(values.phone) ?? values.phone.trim() } : {}),
         },
         ...(values.organization_id ? { organization_id: values.organization_id } : {}),
         reason: values.reason.trim(),
@@ -295,16 +301,13 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
             </div>
             <div>
               <FieldLabel htmlFor="owner-phone">Phone (optional)</FieldLabel>
-              <input
-                id="owner-phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                {...register('phone')}
-                aria-invalid={!!errors.phone}
-                className={cn(inputClass, errors.phone && 'border-danger')}
+              <Controller
+                control={control}
+                name="phone"
+                render={({ field }) => (
+                  <PhoneInput id="owner-phone" value={field.value} onChange={field.onChange} onBlur={field.onBlur} errorMessage={errors.phone?.message} />
+                )}
               />
-              {errors.phone && <p className="mt-1.5 text-xs font-medium text-danger">{errors.phone.message}</p>}
             </div>
           </div>
 

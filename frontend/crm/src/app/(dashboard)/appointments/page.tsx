@@ -32,6 +32,7 @@ import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/L
 import { useRouter, useSearchParams } from 'next/navigation';
 import { localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
+import { displayPhone } from '../../../lib/phone';
 
 const dayTitle = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const isDateParam = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime());
@@ -513,7 +514,7 @@ function AppointmentsPageContent() {
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
                           <span className="flex items-center gap-1">
                             <Phone className="h-3.5 w-3.5" />
-                            <strong className="font-semibold text-ink-2">{req.phone}</strong>
+                            <strong className="font-semibold text-ink-2">{displayPhone(req.phone)}</strong>
                           </span>
                           <WhatsAppButton phone={req.phone} name={req.name} />
                           <span aria-hidden="true">·</span>

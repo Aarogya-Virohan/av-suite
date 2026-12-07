@@ -34,7 +34,7 @@ async def _clinic(client, name):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "field,limit",
-    [("city", 120), ("state", 120), ("phone", 50), ("registration_number", 120),
+    [("city", 120), ("state", 120), ("registration_number", 120),
      ("authorised_person", 255), ("address_line", 500)],
 )
 async def test_clinic_profile_lengths_return_422_not_500(client, field, limit):

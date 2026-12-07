@@ -29,6 +29,7 @@ from app.enums.permission import CapabilityScope
 from app.models.clinic import Clinic
 from app.screening.registry import get_instrument
 from app.screening.trend import TrendSeries, build_series
+from app.utils.phone import display_phone
 from app.services import psychosocial as svc
 from app.services.brand import (
     INK,
@@ -200,7 +201,7 @@ async def build_report_data(
     if patient.gender:
         details.append(str(getattr(patient.gender, "value", patient.gender)).replace("_", " ").title())
     if patient.phone:
-        details.append(patient.phone)
+        details.append(display_phone(patient.phone))
 
     by_id = {s.id: s for s in sessions}
     rows = []

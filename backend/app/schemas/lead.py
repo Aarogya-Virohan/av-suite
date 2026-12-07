@@ -9,13 +9,14 @@ from app.enums.lead import LeadStage, LeadSource, LeadLostReason
 from pydantic import model_validator
 
 from app.schemas.age_dob import RequiredAgeOrDob
+from app.utils.phone import OptionalPhoneNumber, PhoneNumber
 
 
 class LeadBase(BaseModel):
     """Base schema for lead payload data."""
 
     name: str = Field(..., min_length=1, max_length=255, description="Full name of prospective patient lead.")
-    phone: str = Field(..., min_length=1, max_length=50, description="Contact phone number.")
+    phone: PhoneNumber = Field(..., description="Contact phone number. Stored with the country code.")
     email: EmailStr | str | None = Field(default=None, max_length=255, description="Contact email address.")
     source: LeadSource | None = Field(default=None, description="Lead acquisition source.")
     stage: LeadStage = Field(default=LeadStage.NEW, description="Lifecycle stage of lead.")
@@ -49,7 +50,7 @@ class LeadUpdate(BaseModel):
     """Schema for updating an existing lead."""
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
-    phone: str | None = Field(default=None, min_length=1, max_length=50)
+    phone: PhoneNumber | None = Field(default=None)
     email: EmailStr | str | None = Field(default=None, max_length=255)
     source: LeadSource | None = Field(default=None)
     stage: LeadStage | None = Field(default=None)
@@ -72,6 +73,8 @@ class LeadUpdate(BaseModel):
 class LeadResponse(LeadBase):
     """Schema representing full details of a lead."""
 
+    # Output is never re-validated (an old row stays readable as typed).
+    phone: str
     id: UUID
     clinic_id: UUID
     assigned_to: UUID | None

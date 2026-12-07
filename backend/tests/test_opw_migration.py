@@ -114,7 +114,8 @@ async def test_opw_migration_up_down_up_keeps_existing_operators(test_database_u
         finally:
             await conn.close()
         assert _alembic(database_url, "heads").count("(head)") == 1
-        assert OPW_REVISION in _alembic(database_url, "current")
+        head_id = _alembic(database_url, "heads").split()[0]
+        assert head_id in _alembic(database_url, "current")
     finally:
         admin = await asyncpg.connect(admin_dsn)
         try:

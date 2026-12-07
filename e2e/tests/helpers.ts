@@ -102,6 +102,7 @@ export async function ensureSharedPatient(): Promise<string> {
       first_name: SHARED_PATIENT.first,
       last_name: SHARED_PATIENT.last,
       phone: "9000000899",
+      age: 38,
       chief_complaint: "Smoke test patient (shared)",
     }),
   });

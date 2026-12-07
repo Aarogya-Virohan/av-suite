@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
+from app.utils.phone import normalize_phone
 from app.enums.lead import LeadStage
 from app.enums.patient import PatientStatus
 from app.models.lead import Lead
@@ -163,7 +164,9 @@ class LeadService:
         patient_data = {
             "clinic_id": clinic_id,
             "full_name": lead.name,
-            "phone": lead.phone,
+            # A stored number is already E.164; an old one that could not be
+            # read by the migration is copied as it was.
+            "phone": normalize_phone(lead.phone) or lead.phone,
             "status": PatientStatus.ACTIVE,
             "age": age,
             "date_of_birth": date_of_birth,

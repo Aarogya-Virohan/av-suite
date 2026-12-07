@@ -47,6 +47,8 @@ import { asset } from '../../../lib/hub';
 import { LogoLetterheadField } from '../../../features/settings/components/LogoLetterheadField';
 import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
 import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
+import { displayPhone, normalizePhone } from '../../../lib/phone';
 
 type TabKey = 'clinic' | 'fees' | 'users' | 'audit' | 'account';
 
@@ -167,7 +169,7 @@ function SettingsPageContent() {
     const profilePayload: Partial<ClinicProfile> = {};
     for (const key of CLINIC_PROFILE_KEYS) {
       const value = profile[key].trim();
-      profilePayload[key] = value ? (key === 'gstin' ? value.toUpperCase() : value) : null;
+      profilePayload[key] = value ? (key === 'gstin' ? value.toUpperCase() : key === 'phone' ? (normalizePhone(value) ?? value) : value) : null;
     }
     try {
       await updateSettings.mutateAsync({
@@ -413,7 +415,7 @@ function SettingsPageContent() {
                       logoMode === (clinicSettings?.logo_bg_mode ?? 'as_is')
                     }
                     doctorName={profile.display_doctor_name}
-                    phone={profile.phone}
+                    phone={displayPhone(profile.phone)}
                     email={profile.email}
                     onLogoChange={setLogoBase64}
                     onModeChange={setLogoMode}
@@ -441,6 +443,17 @@ function SettingsPageContent() {
                               disabled={!canEditClinic}
                               className={`${inputClass} h-auto py-2`}
                             />
+                          ) : field.key === 'phone' ? (
+                            <PhoneInput
+                              id={`clinic-${field.key}`}
+                              value={profile.phone}
+                              disabled={!canEditClinic}
+                              errorMessage={profileErrors.phone}
+                              onChange={(v) => {
+                                setProfile((p) => ({ ...p, phone: v }));
+                                setProfileErrors((errs) => ({ ...errs, phone: undefined }));
+                              }}
+                            />
                           ) : (
                             <input
                               id={`clinic-${field.key}`}
@@ -457,7 +470,7 @@ function SettingsPageContent() {
                               className={`${inputClass}${profileErrors[field.key] ? ' border-danger' : ''}`}
                             />
                           )}
-                          {profileErrors[field.key] && (
+                          {field.key !== 'phone' && profileErrors[field.key] && (
                             <p className="mt-1.5 text-xs font-medium text-danger">{profileErrors[field.key]}</p>
                           )}
                         </div>

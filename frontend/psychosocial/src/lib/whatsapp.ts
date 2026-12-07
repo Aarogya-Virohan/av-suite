@@ -6,6 +6,10 @@
 export function whatsappLink(phone: string | null | undefined, text: string): string | null {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, '');
+  // The API stores E.164 (+ and the country code): those digits are used as they are.
+  if (phone.trim().startsWith('+') && digits.length >= 8) {
+    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  }
   if (digits.length < 10) return null;
   const withCode = digits.startsWith('91') && digits.length > 10 ? digits : `91${digits.slice(-10)}`;
   return `https://wa.me/${withCode}?text=${encodeURIComponent(text)}`;

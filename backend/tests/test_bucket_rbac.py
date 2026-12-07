@@ -60,7 +60,7 @@ async def seeded_patient(client: AsyncClient, auth_headers: dict) -> str:
         "first_name": "Test",
         "last_name": "Bucket",
         "date_of_birth": "1990-01-01",
-        "phone": "5555555555",
+        "phone": "9876500555",
         "gender": "male"
     }, headers=headers)
     assert res.status_code == 201

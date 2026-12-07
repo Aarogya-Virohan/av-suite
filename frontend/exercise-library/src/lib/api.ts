@@ -443,7 +443,7 @@ export async function downloadPrescriptionPDF(
 /**
  * wa.me link for the prescription message (EL-3). The backend builds it from
  * the patient's phone with no public link in the text (L-4). Without a usable
- * number (only "91" left) WhatsApp opens its contact picker instead.
+ * number WhatsApp opens its contact picker instead.
  */
 export function whatsAppLink(raw: string | undefined): string {
   if (!raw) return "";
@@ -451,7 +451,8 @@ export function whatsAppLink(raw: string | undefined): string {
     const url = new URL(raw);
     if (url.hostname !== "wa.me") return "";
     const digits = url.pathname.replace(/\D/g, "");
-    if (digits.length < 12) return `https://wa.me/${url.search}`;
+    // The backend sends the full E.164 digits, or none at all (WhatsApp then asks who to send to).
+    if (digits.length < 8) return `https://wa.me/${url.search}`;
     return url.toString();
   } catch {
     return "";

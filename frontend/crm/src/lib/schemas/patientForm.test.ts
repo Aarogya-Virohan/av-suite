@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { patientFormSchema, toPatientPayload, MAX_PATIENT_AGE } from './index';
+import { leadFormSchema, patientFormSchema, toPatientPayload, MAX_PATIENT_AGE } from './index';
 
 const base = {
   first_name: 'Rajesh',
@@ -54,5 +54,28 @@ describe('toPatientPayload', () => {
     const payload = toPatientPayload({ ...base, date_of_birth: '1984-02-01' });
     expect(payload.age).toBeNull();
     expect(payload.date_of_birth).toBe('1984-02-01');
+  });
+});
+
+describe('patient and lead form: one phone rule', () => {
+  const withAge = { ...base, age: '42' };
+
+  it.each(['9876543210', '098765 43210', '+91 98765 43210', '+44 20 7183 8750'])('accepts %s', (phone) => {
+    expect(messages({ ...withAge, phone })).toEqual([]);
+  });
+
+  it.each(['', '12345', '98765 4321O', '+91 12345'])('rejects %j with the calm message', (phone) => {
+    expect(messages({ ...withAge, phone })).toEqual(['phone: Please enter a valid phone number.']);
+  });
+
+  it('sends the number as E.164', () => {
+    expect(toPatientPayload({ ...withAge, phone: '098765 43210' } as never).phone).toBe('+919876543210');
+  });
+
+  it('lead form uses the same rule', () => {
+    const lead = { name: 'Amit', phone: '12345', email: '', source: '', stage: 'new', assigned_to: null, notes: '' };
+    const result = leadFormSchema.safeParse(lead);
+    expect(result.success ? [] : result.error.issues.map((i) => i.message)).toEqual(['Please enter a valid phone number.']);
+    expect(leadFormSchema.safeParse({ ...lead, phone: '09876543210' }).success).toBe(true);
   });
 });

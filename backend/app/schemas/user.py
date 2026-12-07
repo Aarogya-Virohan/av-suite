@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from app.core.security import check_password_byte_length
 from app.enums.user import UserRole, normalize_user_role
+from app.utils.phone import OptionalPhoneNumber, PhoneNumber
 
 
 class UserBase(BaseModel):
@@ -15,7 +16,7 @@ class UserBase(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     email: EmailStr
-    phone: str | None = Field(default=None, max_length=32)
+    phone: OptionalPhoneNumber = None
     role: UserRole
     is_active: bool = True
 
@@ -70,7 +71,7 @@ class UserUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, max_length=32)
+    phone: OptionalPhoneNumber = None
     role: UserRole | None = None
     is_active: bool | None = None
 
@@ -93,6 +94,8 @@ class UserRead(UserBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # Output is never re-validated (an old row stays readable as typed).
+    phone: str | None = None
     id: UUID
     clinic_id: UUID
     first_name: str | None = None

@@ -1,11 +1,13 @@
 'use client';
 
 import React from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
+import { normalizePhone } from '../../../lib/phone';
 import { leadFormSchema, LeadFormValues } from '../../../lib/schemas';
 import { useCreateLead } from '../api';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
@@ -35,6 +37,7 @@ export function AddLeadSlideOver({ isOpen, onClose }: AddLeadSlideOverProps) {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     watch,
@@ -68,7 +71,7 @@ export function AddLeadSlideOver({ isOpen, onClose }: AddLeadSlideOverProps) {
       await createLead.mutateAsync({
         ...values,
         name: values.name.trim(),
-        phone: values.phone.trim(),
+        phone: normalizePhone(values.phone) ?? values.phone.trim(),
         email: values.email?.trim() ? values.email.trim() : null,
         source: values.source ? values.source : null,
         ...(values.stage === 'lost'
@@ -92,17 +95,20 @@ export function AddLeadSlideOver({ isOpen, onClose }: AddLeadSlideOverProps) {
           {errors.name && <p className={errorText}>{errors.name.message}</p>}
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <FieldLabel htmlFor="lead-phone">Phone Number *</FieldLabel>
-            <input id="lead-phone" {...register('phone')} type="tel" placeholder="10-digit mobile" className={cn(inputClass, errors.phone && 'border-danger')} />
-            {errors.phone && <p className={errorText}>{errors.phone.message}</p>}
-          </div>
-          <div>
-            <FieldLabel htmlFor="lead-email">Email Address</FieldLabel>
-            <input id="lead-email" {...register('email')} type="email" placeholder="name@example.com" className={cn(inputClass, errors.email && 'border-danger')} />
-            {errors.email && <p className={errorText}>{errors.email.message}</p>}
-          </div>
+        <div>
+          <FieldLabel htmlFor="lead-phone">Phone Number *</FieldLabel>
+          <Controller
+            control={control}
+            name="phone"
+            render={({ field }) => (
+              <PhoneInput id="lead-phone" value={field.value} onChange={field.onChange} onBlur={field.onBlur} errorMessage={errors.phone?.message} />
+            )}
+          />
+        </div>
+        <div>
+          <FieldLabel htmlFor="lead-email">Email Address</FieldLabel>
+          <input id="lead-email" {...register('email')} type="email" placeholder="name@example.com" className={cn(inputClass, errors.email && 'border-danger')} />
+          {errors.email && <p className={errorText}>{errors.email.message}</p>}
         </div>
 
         <div className="grid grid-cols-2 gap-4">

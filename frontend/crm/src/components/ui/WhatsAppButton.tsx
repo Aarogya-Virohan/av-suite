@@ -5,6 +5,7 @@ import { MessageSquare } from 'lucide-react';
 import { useAuthStore } from '../../store';
 import { useClinicSettings } from '../../features/settings/api';
 import { hasCapability } from '../../config/permissions';
+import { whatsappDigits } from '../../lib/phone';
 
 interface WhatsAppButtonProps {
   phone?: string | null;
@@ -22,9 +23,10 @@ export function openWhatsApp(
   clinicName?: string | null,
   patientId?: string | null,
 ) {
-  if (!phone) return;
-  const cleanPhone = phone.replace(/\D/g, '');
-  const formattedPhone = cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`;
+  // The stored number is E.164; the link carries its digits only, country code included.
+  // No readable number = nothing to open.
+  const formattedPhone = whatsappDigits(phone);
+  if (!formattedPhone) return;
   // Neutral greeting from the user's own clinic. It used to say "reminder for
   // your appointment with Aarogya Virohan Clinic" for every clinic, even where
   // no appointment existed. The text opens in WhatsApp for staff to edit.

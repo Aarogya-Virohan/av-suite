@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import SessionDep, get_client_ip, get_platform_operator
+from app.utils.phone import OptionalPhoneNumber
 from app.core.platform_rbac import require_platform_permission
 from app.core.timezone import CLINIC_TZ
 from app.enums.product import EntitlementSource, EntitlementStatus
@@ -47,13 +48,13 @@ class OrganizationCreateBody(ReasonBody):
     slug: str = Field(min_length=1, max_length=120)
     type: Literal["individual", "clinic", "chain", "franchise", "hospital", "government", "partner_platform"]
     contact_email: str | None = None
-    contact_phone: str | None = None
+    contact_phone: OptionalPhoneNumber = None
 
 class OrganizationUpdateBody(ReasonBody):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     type: Literal["individual", "clinic", "chain", "franchise", "hospital", "government", "partner_platform"] | None = None
     contact_email: str | None = None
-    contact_phone: str | None = None
+    contact_phone: OptionalPhoneNumber = None
 
 class ClinicCreateBody(ReasonBody):
     name: str = Field(min_length=1, max_length=255)

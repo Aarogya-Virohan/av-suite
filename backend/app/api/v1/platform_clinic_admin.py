@@ -33,6 +33,7 @@ from app.models.platform import PlatformOperator
 from app.models.product import Product, WorkspaceProduct
 from app.models.user import User
 from app.schemas.envelope import ResponseEnvelope
+from app.utils.phone import OptionalPhoneNumber
 from app.services.clinic_code import normalize_new_clinic_code
 from app.services.clinic_owner import clinic_owner_id
 from app.services.credentials import (
@@ -56,9 +57,9 @@ class OwnerBody(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    phone: str | None = Field(default=None, max_length=32)
+    phone: OptionalPhoneNumber = None
 
-    @field_validator("first_name", "last_name", "phone", mode="before")
+    @field_validator("first_name", "last_name", mode="before")
     @classmethod
     def _strip(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
@@ -69,11 +70,6 @@ class OwnerBody(BaseModel):
         if isinstance(value, str):
             return value.strip() or None
         return value
-
-    @field_validator("phone", mode="after")
-    @classmethod
-    def _blank_phone(cls, value: str | None) -> str | None:
-        return value or None
 
 
 def _code_field(value: object) -> str:

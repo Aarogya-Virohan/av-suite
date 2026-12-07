@@ -9,6 +9,8 @@ import type { PostureReport } from "@/types/posture"
 
 export function normalisePhone(phone: string | null | undefined): string | null {
   const digits = (phone ?? "").replace(/\D/g, "")
+  // The API stores E.164 (+ and the country code): those digits are used as they are.
+  if ((phone ?? "").trim().startsWith("+") && digits.length >= 8) return digits
   if (digits.length < 10) return null
   return digits.startsWith("91") && digits.length > 10 ? digits : `91${digits.slice(-10)}`
 }

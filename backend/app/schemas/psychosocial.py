@@ -8,11 +8,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.utils.phone import OptionalPhoneNumber
 from app.models.psychosocial import (
     CONTACT_EMAIL_MAX,
     CONTACT_NAME_MAX,
     CONTACT_NOTE_MAX,
-    CONTACT_PHONE_MAX,
     CONTACT_ROLE_MAX,
     REFERRAL_ACTIONS,
 )
@@ -476,8 +476,7 @@ class ReferralContactIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(max_length=CONTACT_NAME_MAX)
     role: str = Field(max_length=CONTACT_ROLE_MAX)
-    # Digits with optional +, spaces and hyphens, 6 to 20 digits.
-    phone: str | None = Field(default=None, max_length=CONTACT_PHONE_MAX)
+    phone: OptionalPhoneNumber = None
     email: EmailStr | None = Field(default=None, max_length=CONTACT_EMAIL_MAX)
     note: str | None = Field(default=None, max_length=CONTACT_NOTE_MAX)
 
@@ -489,7 +488,7 @@ class ReferralContactIn(BaseModel):
             raise ValueError("must not be empty")
         return value
 
-    @field_validator("phone", "note", mode="before")
+    @field_validator("note", mode="before")
     @classmethod
     def _optional_text(cls, value):
         return _blank_to_none(value) if isinstance(value, str) or value is None else value
@@ -498,17 +497,6 @@ class ReferralContactIn(BaseModel):
     @classmethod
     def _optional_email(cls, value):
         return _blank_to_none(value) if isinstance(value, str) or value is None else value
-
-    @field_validator("phone")
-    @classmethod
-    def _phone_shape(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        digits = [c for c in value if c.isdigit()]
-        allowed = set("0123456789+- ")
-        if any(c not in allowed for c in value) or "+" in value[1:] or not 6 <= len(digits) <= 20:
-            raise ValueError("enter a phone number with 6 to 20 digits")
-        return value
 
     @model_validator(mode="after")
     def _reachable(self):

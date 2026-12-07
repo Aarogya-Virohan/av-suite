@@ -15,6 +15,7 @@ import { Plus, Phone } from 'lucide-react';
 import { canAccessModule, canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, inputClass } from '../../../components/ui/brand';
+import { displayPhone } from '../../../lib/phone';
 
 const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
   active: 'ok',
@@ -115,7 +116,7 @@ function PatientsPageContent() {
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 text-xs text-ink-2 tabular-nums">
             <Phone className="h-3.5 w-3.5 text-slate-400" />
-            {patient.phone}
+            {displayPhone(patient.phone)}
           </span>
           <WhatsAppButton phone={patient.phone} name={`${patient.first_name} ${patient.last_name}`} patientId={caseId(patient.display_number)} />
         </div>

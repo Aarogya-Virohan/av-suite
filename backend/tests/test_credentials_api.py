@@ -188,7 +188,7 @@ async def test_create_clinic_with_owner_one_transaction(client, platform, db_ses
     assert clinic.code == code.upper() and clinic.status == "active"
     assert owner.must_change_password is True and owner.token_version == 0 and owner.role == UserRole.ADMIN
     assert owner.password_hash != temp and verify_password(temp, owner.password_hash)
-    assert owner.first_name == "Asha" and owner.phone == "9876500001"
+    assert owner.first_name == "Asha" and owner.phone == "+919876500001"
     membership = await db_session.scalar(select(Membership).where(Membership.user_id == owner.id))
     assert membership.clinic_id == clinic.id and membership.role == UserRole.ADMIN
     org_role = await db_session.scalar(

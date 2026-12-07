@@ -4,8 +4,9 @@ import uuid
 from typing import Optional
 from datetime import date, datetime
 
+from app.utils.phone import OptionalPhoneNumber
+
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$")
-PHONE_PATTERN = re.compile(r"^[0-9]{10}$")
 
 
 from app.core.timezone import clinic_today
@@ -15,7 +16,7 @@ class PatientBase(BaseModel):
     first_name: str
     last_name: str
     date_of_birth: Optional[date] = None
-    phone: Optional[str] = None
+    phone: OptionalPhoneNumber = None
     gender: Optional[Gender] = None
     chief_complaint: Optional[str] = None
     referral_source: Optional[str] = None
@@ -35,17 +36,6 @@ class PatientBase(BaseModel):
                 "Name may only contain letters, spaces, hyphens, apostrophes, and periods"
             )
         return v
-
-    @field_validator("phone")
-    @classmethod
-    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
-        if v is None or v == "":
-            return None
-        cleaned = re.sub(r"[\s\-]", "", v.strip())
-        match = re.match(r"^(?:\+91|91)?([0-9]{10})$", cleaned)
-        if not match:
-            raise ValueError("Phone number must be a valid 10-digit number (e.g. 9876543210 or +919876543210)")
-        return match.group(1)
 
     @field_validator("date_of_birth", mode="before")
     @classmethod
@@ -85,7 +75,7 @@ class PatientUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     date_of_birth: Optional[date] = None
-    phone: Optional[str] = None
+    phone: OptionalPhoneNumber = None
     user_id: Optional[uuid.UUID] = None
     gender: Optional[Gender] = None
     chief_complaint: Optional[str] = None
@@ -118,17 +108,6 @@ class PatientUpdate(BaseModel):
             )
         return v
 
-    @field_validator("phone")
-    @classmethod
-    def validate_phone(cls, v: Optional[str]) -> Optional[str]:
-        if v is None or v == "":
-            return None
-        cleaned = re.sub(r"[\s\-]", "", v.strip())
-        match = re.match(r"^(?:\+91|91)?([0-9]{10})$", cleaned)
-        if not match:
-            raise ValueError("Phone number must be a valid 10-digit number (e.g. 9876543210 or +919876543210)")
-        return match.group(1)
-
     @field_validator("date_of_birth", mode="before")   
     @classmethod
     def validate_dob(cls, v):
@@ -144,6 +123,8 @@ class PatientUpdate(BaseModel):
 
 
 class PatientRead(PatientBase):
+    # Output is never re-validated (an old row stays readable as typed).
+    phone: Optional[str] = None
     id: uuid.UUID
     clinic_id: uuid.UUID
     display_number: int

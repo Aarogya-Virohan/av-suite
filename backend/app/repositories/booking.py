@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enums.booking import AppointmentRequestStatus
 from app.models.booking import AppointmentRequest
 from app.repositories.base import BaseRepository
+from app.utils.phone import looks_like_phone_query, phone_match
 
 
 class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
@@ -37,12 +38,13 @@ class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
 
         if search:
             search_pattern = f"%{search.strip()}%"
-            statement = statement.where(
-                or_(
-                    AppointmentRequest.name.ilike(search_pattern),
-                    AppointmentRequest.phone.ilike(search_pattern),
-                )
-            )
+            conditions = [
+                AppointmentRequest.name.ilike(search_pattern),
+                AppointmentRequest.phone.ilike(search_pattern),
+            ]
+            if looks_like_phone_query(search):
+                conditions.append(phone_match(AppointmentRequest.phone, search))
+            statement = statement.where(or_(*conditions))
 
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)

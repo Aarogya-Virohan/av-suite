@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { apiClient } from '../../../../lib/api-client';
 import { Button, FieldLabel, inputClass } from '../../../../components/ui/brand';
 import { cn } from '../../../../lib/cn';
+import { PhoneInput } from '../../../../components/ui/PhoneInput';
+import { INVALID_PHONE_MESSAGE, displayPhone, normalizePhone } from '../../../../lib/phone';
 
 interface ClinicBranding {
   clinic_id: string;
@@ -49,6 +51,7 @@ export default function PublicBookingPage() {
   const [preferredSlot, setPreferredSlot] = useState('10:00 AM');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [age, setAge] = useState('');
   const [gender, setGender] = useState('male');
   const [chiefComplaint, setChiefComplaint] = useState('');
@@ -134,13 +137,18 @@ export default function PublicBookingPage() {
       toast.error('Please fill in all required fields');
       return;
     }
+    const phoneE164 = normalizePhone(phone);
+    if (!phoneE164) {
+      setPhoneError(INVALID_PHONE_MESSAGE);
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       // Submit to the exact clinic verified on load and shown to the patient.
       await apiClient.post(`/booking/request?clinic_id=${clinic.clinic_id}`, {
         name: name,
-        phone: phone,
+        phone: phoneE164,
         age: age ? parseInt(age) : null,
         gender: gender,
         chief_complaint: chiefComplaint,
@@ -222,7 +230,7 @@ export default function PublicBookingPage() {
           <p className="text-sm leading-relaxed text-muted">
             Thank you, <strong className="text-ink">{name}</strong>. The team at{' '}
             <span className="font-semibold text-grove">{clinic.name}</span> will contact you at{' '}
-            <strong className="text-ink">{phone}</strong> to confirm your slot for {prettyDate(preferredDate)} at{' '}
+            <strong className="text-ink">{displayPhone(phone)}</strong> to confirm your slot for {prettyDate(preferredDate)} at{' '}
             {preferredSlot}.
           </p>
         </div>
@@ -341,18 +349,20 @@ export default function PublicBookingPage() {
                 />
               </div>
 
+              <div>
+                <FieldLabel htmlFor="bk-phone">Phone Number *</FieldLabel>
+                <PhoneInput
+                  id="bk-phone"
+                  value={phone}
+                  onChange={(v) => {
+                    setPhone(v);
+                    setPhoneError(null);
+                  }}
+                  errorMessage={phoneError}
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <FieldLabel htmlFor="bk-phone">Phone Number *</FieldLabel>
-                  <input
-                    id="bk-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="10-digit mobile"
-                    className={inputClass}
-                  />
-                </div>
                 <div>
                   <FieldLabel htmlFor="bk-age">Age</FieldLabel>
                   <input
