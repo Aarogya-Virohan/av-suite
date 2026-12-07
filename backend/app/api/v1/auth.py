@@ -91,7 +91,6 @@ async def get_me(
         "slug": perm_ctx.clinic.slug,
         "code": perm_ctx.clinic.code,
         "branding_logo_url": perm_ctx.clinic.branding_logo_url,
-        "client_type": perm_ctx.clinic.client_type,
         "branding_color": perm_ctx.clinic.branding_color,
         "address_line": perm_ctx.clinic.address_line,
         "city": perm_ctx.clinic.city,

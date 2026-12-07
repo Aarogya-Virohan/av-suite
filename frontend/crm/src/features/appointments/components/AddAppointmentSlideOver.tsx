@@ -14,6 +14,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { localDateTimeInputToISO, localToday, toLocalDateTimeInput } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
+import { ROLE_LABEL } from '../../../lib/workspaces';
 
 interface AddAppointmentSlideOverProps {
   isOpen: boolean;
@@ -166,7 +167,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
             <option value="">Select therapist…</option>
             {therapists.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.name} ({u.role.replace(/_/g, ' ')})
+                {u.name} ({ROLE_LABEL[u.role] ?? u.role})
               </option>
             ))}
           </select>

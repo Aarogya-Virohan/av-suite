@@ -12,6 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access_areas import default_rows
 from app.core.config import settings
 from app.core.security import decode_token
 from app.enums.product import EntitlementSource, EntitlementStatus
@@ -167,8 +168,12 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     uid = uuid.UUID(data["id"])
     rows = {p.capability_key: p.scope.value for p in (await db_session.scalars(
         select(UserPermission).where(UserPermission.user_id == uid))).all()}
-    assert rows == {"exercises.view": "all", "prescriptions.view": "all", "prescriptions.create": "all",
-                    "prescriptions.edit": "own", "posture.view": "all", "posture.create": "all"}
+    # D3: the switch writes the whole bundle of the tool, next to the standard
+    # access of a new therapist (L-PERM).
+    assert rows == {**default_rows("therapist"), "exercises.view": "all", "exercises.create": "all", "exercises.edit": "all",
+                    "exercises.delete": "all", "prescriptions.view": "all", "prescriptions.create": "all",
+                    "prescriptions.edit": "own", "prescriptions.delete": "own",
+                    "posture.view": "all", "posture.create": "all"}
 
     listed = (await client.get(f"{API}/users", headers=headers)).json()["data"]
     me = next(u for u in listed if u["id"] == data["id"])
@@ -179,7 +184,11 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
 
     got = (await client.get(f"{API}/users/{uid}/tools", headers=headers)).json()["data"]
     assert got["available"] == {t: True for t in TOOLS}
-    assert got["labels"]["psycho-social-screening"] == "Psychosocial"
+    assert got["labels"] == {
+        "psycho-social-screening": "Psychosocial Screening",
+        "exercise-library": "Exercise Library",
+        "posture-tool": "Posture Analysis",
+    }
 
 
 @pytest.mark.asyncio
@@ -215,7 +224,7 @@ async def test_front_desk_psychosocial_is_assign_only(client: AsyncClient, db_se
     uid = uuid.UUID(res.json()["data"]["id"])
     keys = {p.capability_key for p in (await db_session.scalars(
         select(UserPermission).where(UserPermission.user_id == uid))).all()}
-    assert keys == {"screening.assign"}
+    assert keys == set(default_rows("front_desk")) | {"screening.assign"}
     assert res.json()["data"]["tools"]["psycho-social-screening"] is True
 
 
@@ -226,9 +235,12 @@ async def test_tools_need_permissions_edit(client: AsyncClient, db_session: Asyn
     # a front desk user who may create users but not edit permissions
     fd_email = f"fd-{uuid.uuid4()}@avtest.com"
     fd_id = (await staff(client, headers, role="front_desk", email=fd_email)).json()["data"]["id"]
-    put = await client.put(f"{API}/users/{fd_id}/permissions",
-                           json=[{"capability_key": "users.create", "scope": "all"}], headers=headers)
-    assert put.status_code == 200, put.text
+    # Existing row (managing staff can no longer be given to front desk through the API).
+    from app.core.rbac import CapabilityScope
+    from app.models.user_permission import UserPermission
+    db_session.add(UserPermission(clinic_id=clinic_id, user_id=uuid.UUID(fd_id),
+                                  capability_key="users.create", scope=CapabilityScope.ALL))
+    await db_session.commit()
     token = (await login(client, fd_email)).json()["data"]["access_token"]
     # D-049: admin-created staff must set their own password first.
     changed = await client.post(

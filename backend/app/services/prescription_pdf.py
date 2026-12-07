@@ -117,6 +117,8 @@ class RxItem:
     # EL-D-013 / EL-D-014: caregiver label and the side the therapist picked.
     rx_mode: str = "PATIENT"
     side: str | None = None
+    # Tried in turn when image_url cannot be fetched (EL-7 fallback order).
+    alt_image_urls: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -490,5 +492,13 @@ async def render_prescription_pdf(doc: RxDoc) -> bytes:
     doc.clinic_logo_src = logo
     for it in doc.items:
         it.image_src = images.get(it.image_url or "", "")
+    pending = [it for it in doc.items if not it.image_src and not it.photo_srcs]
+    for depth in range(max((len(it.alt_image_urls) for it in pending), default=0)):
+        pending = [it for it in pending if not it.image_src and depth < len(it.alt_image_urls)]
+        if not pending:
+            break
+        more = await embed_images([it.alt_image_urls[depth] for it in pending])
+        for it in pending:
+            it.image_src = more.get(it.alt_image_urls[depth], "")
     html_content = build_prescription_html(doc)
     return await asyncio.to_thread(_render, html_content)

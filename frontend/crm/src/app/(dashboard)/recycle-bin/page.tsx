@@ -96,13 +96,13 @@ export default function RecycleBinPage() {
 
   if (!hasAccess) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="Recycle bin access is restricted." />;
+    return <AccessRestricted />;
   }
 
   const deletedByName = (userId: string | null | undefined) => {
     if (!userId) return '-';
     const u = users.find((user) => user.id === userId);
-    return u ? `${u.first_name} ${u.last_name}` : `User #${userId.slice(0, 8).toUpperCase()}`;
+    return u ? `${u.first_name} ${u.last_name}` : 'Former user';
   };
 
   const columns: Column<DeletedItem>[] = [

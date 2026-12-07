@@ -4,8 +4,21 @@ import { fetchAllPages, fetchPage, Page } from '../../lib/paged';
 import { Lead, LeadStage } from '../../types/api';
 import { LeadFormValues } from '../../lib/schemas';
 import type { AgeDobBody } from '../patients/ageDob';
+import type { LeadExportFilters } from './export';
 
 export const LEADS_QUERY_KEY = ['leads'];
+
+/**
+ * Tells the clinic audit log that a leads CSV was downloaded. The file is
+ * already on the user's device, so a failure here is not shown to them.
+ */
+export async function logLeadExport(rowCount: number, filters: LeadExportFilters): Promise<void> {
+  try {
+    await apiClient.post('/leads/export-log', { row_count: rowCount, ...filters });
+  } catch (err) {
+    console.error('Lead export was not recorded in the audit log', err);
+  }
+}
 
 /** Every lead (all pages), for the board, the stage counts, the monthly table and the CSV. */
 export function useLeads(stage?: LeadStage, enabled = true) {

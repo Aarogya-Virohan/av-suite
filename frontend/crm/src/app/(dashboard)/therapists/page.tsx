@@ -67,7 +67,7 @@ export default function TherapistsPage() {
 
   if (!hasAccess) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="Therapists directory is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   // The old "Monthly Salary" column showed a hardcoded Rs 35,000 for every
@@ -193,6 +193,8 @@ export default function TherapistsPage() {
                 className={inputClass}
               />
             </div>
+
+            <p className="text-xs text-muted">New therapists get standard access. You can change it in Settings &gt; User Management.</p>
 
             <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
               <Button type="button" variant="ghost" onClick={() => setIsSlideOpen(false)}>

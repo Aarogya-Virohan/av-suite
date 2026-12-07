@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+from app.core.access_areas import FRONT_DESK_BLOCKED, INHERITED_KEYS
+from app.core.tool_capabilities import TOOL_GATE, TOOL_OF_KEY, explicit_keys, tool_bundle
 from app.enums.permission import CapabilityScope
 from app.enums.user import UserRole
 
@@ -51,6 +53,8 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "leads.edit": CapabilityDefinition("leads.edit", _NA),
         "leads.delete": CapabilityDefinition("leads.delete", _NA),
         "leads.convert": CapabilityDefinition("leads.convert", _NOA),
+        # L-PERM: download leads as a file (inherits leads.view for older users).
+        "leads.export": CapabilityDefinition("leads.export", _NA),
         # --- appointments -------------------------------------------------
         "appointments.view": CapabilityDefinition("appointments.view", _NOA),
         "appointments.create": CapabilityDefinition("appointments.create", _NOA),
@@ -86,6 +90,8 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "invoices.create": CapabilityDefinition("invoices.create", _NA),
         "invoices.edit": CapabilityDefinition("invoices.edit", _NA),
         "invoices.delete": CapabilityDefinition("invoices.delete", _NA),
+        # L-PERM: discount above the D-041 limit (inherits invoices.create).
+        "invoices.discount_override": CapabilityDefinition("invoices.discount_override", _NA),
         # --- payments -----------------------------------------------------
         "payments.view": CapabilityDefinition("payments.view", _NA),
         "payments.record": CapabilityDefinition("payments.record", _NA),
@@ -230,22 +236,61 @@ def validate_capability_scope(
     return normalized_scope
 
 
+def _raw_scope(
+    role: UserRole,
+    capability_key: str,
+    user_permissions: Mapping[str, CapabilityScope | str] | None,
+) -> CapabilityScope:
+    """Explicit override, then role template, then none (no tool rule).
+
+    L-PERM: front desk never holds Clinical records, and a newer key without a
+    stored row follows its parent key (see core/access_areas.py).
+    """
+
+    if UserRole(role) == UserRole.FRONT_DESK and capability_key in FRONT_DESK_BLOCKED:
+        return CapabilityScope.NONE
+    if user_permissions is not None and capability_key in user_permissions:
+        return validate_capability_scope(
+            capability_key, user_permissions[capability_key]
+        )
+    template = get_role_template(role).get(capability_key, CapabilityScope.NONE)
+    parent = INHERITED_KEYS.get(capability_key)
+    if parent is not None and template == CapabilityScope.NONE:
+        if _raw_scope(role, parent, user_permissions) != CapabilityScope.NONE:
+            return CapabilityScope.ALL
+    return template
+
+
 def resolve_capability_scope(
     role: UserRole,
     capability_key: str,
     user_permissions: Mapping[str, CapabilityScope | str] | None = None,
 ) -> CapabilityScope:
-    """Resolve effective scope using explicit override, then role template, then none."""
+    """Resolve effective scope using explicit override, then role template, then none.
+
+    D3: a capability that belongs to a tool (exercises.*, prescriptions.*,
+    posture.*, screening.*) follows that tool's switch only (see
+    app/core/tool_capabilities.py). Every caller goes through here, so the
+    API checks, /auth/me, /me and the Tool Access screen always agree.
+    """
 
     if capability_key not in CAPABILITY_REGISTRY:
         return CapabilityScope.NONE
 
-    if user_permissions is not None and capability_key in user_permissions:
-        return validate_capability_scope(
-            capability_key, user_permissions[capability_key]
-        )
+    tool = TOOL_OF_KEY.get(capability_key)
+    if tool is None:
+        return _raw_scope(role, capability_key, user_permissions)
 
-    return get_role_template(role).get(capability_key, CapabilityScope.NONE)
+    role_value = UserRole(role).value
+    gate_key = TOOL_GATE[tool]
+    if _raw_scope(role, gate_key, user_permissions) == CapabilityScope.NONE:
+        return CapabilityScope.NONE
+    bundle = tool_bundle(tool, role_value)
+    if capability_key in bundle:
+        return validate_capability_scope(capability_key, bundle[capability_key])
+    if capability_key in explicit_keys(tool, role_value):
+        return _raw_scope(role, capability_key, user_permissions)
+    return CapabilityScope.NONE
 
 
 def validate_role_templates() -> None:

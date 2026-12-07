@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.enums.booking import AppointmentRequestStatus
+from app.schemas.age_dob import AgeOrDob
 
 
 class AppointmentRequestBase(BaseModel):
@@ -34,17 +35,18 @@ class AppointmentRequestUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class AppointmentRequestApprovePayload(BaseModel):
-    """Payload for approving an appointment request and scheduling an appointment."""
+class AppointmentRequestApprovePayload(AgeOrDob):
+    """Payload for approving an appointment request and scheduling an appointment.
+
+    `age` and `date_of_birth` are needed only when approving creates a new
+    patient and the request has no age (same rule as creating a patient, #87;
+    "required" is checked in the service). Their values follow AgeOrDob: not a
+    future day in India, and no older than the patient age limit."""
 
     therapist_id: UUID | None = Field(default=None, description="Assigned therapist staff user UUID.")
     scheduled_date: date | None = Field(default=None, description="Confirmed appointment date.")
     start_time: str | None = Field(default=None, description="Confirmed start time (HH:MM:SS format).")
     notes: str | None = Field(default=None, max_length=2000, description="Staff notes.")
-    # Needed only when approving creates a new patient and the request has no
-    # age (same rule as creating a patient, #87). Checked in the service.
-    age: int | None = Field(default=None, ge=0, le=130, description="Patient age, when the request has none.")
-    date_of_birth: date | None = Field(default=None, description="Patient date of birth, when the request has no age.")
 
 
 class AppointmentRequestResponse(AppointmentRequestBase):

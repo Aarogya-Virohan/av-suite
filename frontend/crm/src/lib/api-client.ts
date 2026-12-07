@@ -12,6 +12,8 @@ const NO_SIGNOUT_PATHS = ['/auth/change-password'];
 
 const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
+export const FORBIDDEN_MESSAGE = "You don't have access to this. Ask your admin.";
+
 export const API_BASE_URL = `${BASE_URL}/api/v1`;
 
 export const apiClient = axios.create({
@@ -84,6 +86,12 @@ apiClient.interceptors.response.use(
 
     if (detailMessage) {
       error.message = detailMessage;
+    }
+
+    // #9: a 403 without a known code carries the raw capability key
+    // ("Missing required capability: documents.upload"). Never show that.
+    if (error.response?.status === 403 && !error.apiErrorCode) {
+      error.message = FORBIDDEN_MESSAGE;
     }
 
     // U4: clinic or organization paused. Clear the session and show the

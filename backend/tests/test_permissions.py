@@ -76,15 +76,24 @@ async def test_role_template_permission(client: AsyncClient, therapist_auth_head
     assert response.status_code == 200
     assert response.json()["scope"] == "own"
 
-async def test_explicit_user_override_overrides_template(client: AsyncClient, frontdesk_auth_headers: dict, db_session: AsyncSession, override_router):
-    # Front desk has no template for analytics.my_performance. Override to OWN
+async def test_explicit_user_override_overrides_template(client: AsyncClient, therapist_auth_headers: dict, db_session: AsyncSession, override_router):
+    # Therapist template is OWN. Override to ALL
+    stmt = select(User).where(User.email == "therapist@avtest.com")
+    therapist_user = (await db_session.execute(stmt)).scalar_one()
+
+    await create_user_permission(db_session, therapist_user.id, therapist_user.clinic_id, "analytics.my_performance", CapabilityScope.ALL)
+    response = await client.get("/test-perm", headers=therapist_auth_headers)
+    assert response.status_code == 200
+    assert response.json()["scope"] == "all"
+
+async def test_front_desk_override_never_opens_clinical(client: AsyncClient, frontdesk_auth_headers: dict, db_session: AsyncSession, override_router):
+    # L-PERM rule 5: an old override changes nothing for front desk.
     stmt = select(User).where(User.email == "frontdesk@avtest.com")
     front_desk_user = (await db_session.execute(stmt)).scalar_one()
-    
+
     await create_user_permission(db_session, front_desk_user.id, front_desk_user.clinic_id, "analytics.my_performance", CapabilityScope.OWN)
     response = await client.get("/test-perm", headers=frontdesk_auth_headers)
-    assert response.status_code == 200
-    assert response.json()["scope"] == "own"
+    assert response.status_code == 403
 
 async def test_explicit_user_override_scope_none(client: AsyncClient, therapist_auth_headers: dict, db_session: AsyncSession, override_router):
     # Therapist template is OWN. Override to NONE -> 403

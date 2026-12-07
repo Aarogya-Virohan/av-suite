@@ -11,7 +11,9 @@ import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
-import { type ToolKey, useUserTools } from '../tools';
+import { TOOL_KEYS, type ToolKey, useUserTools } from '../tools';
+import { type AccessChanges, changesToSend, summarise, useAccessOptions } from '../access';
+import { AccessFields, AccessSummary } from './AccessFields';
 import { ToolCheckboxes } from './ToolCheckboxes';
 
 interface Props {
@@ -46,6 +48,17 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
   const canSetTools = hasCapability('permissions.edit');
   const myId = useAuthStore((s) => s.userId);
   const { data: myTools } = useUserTools(myId, isOpen && canSetTools);
+  const [access, setAccess] = useState<AccessChanges>({});
+  const { data: options, error: optionsError } = useAccessOptions(role, isOpen && canSetTools);
+
+  // A new role starts from its standard: an admin gets every tool in the plan.
+  React.useEffect(() => {
+    setAccess({});
+    setTools(role === 'admin' ? TOOL_KEYS.filter((k) => myTools?.available?.[k] === true) : []);
+  }, [role, myTools]);
+
+  const context = { role, tools, toolsBefore: [] as ToolKey[], toolsAvailable: myTools?.available };
+  const displayName = `${firstName} ${lastName}`.trim() || 'This user';
 
   React.useEffect(() => {
     if (isOpen) {
@@ -55,6 +68,7 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
       setPassword('');
       setRole('');
       setTools([]);
+      setAccess({});
       setErrors({});
     }
   }, [isOpen]);
@@ -82,6 +96,7 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
         password,
         role,
         ...(canSetTools && tools.length ? { tools: tools.filter((t) => myTools?.available?.[t] !== false) } : {}),
+        ...(canSetTools && Object.keys(changesToSend(access, tools)).length ? { access: changesToSend(access, tools) } : {}),
       });
       toast.success(`${firstName.trim()} ${lastName.trim()} added`);
       onClose();
@@ -138,7 +153,18 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
           {errors.role && <p className={errorText}>{errors.role}</p>}
         </div>
         {canSetTools && role && (
-          <ToolCheckboxes value={tools} onChange={setTools} available={myTools?.available} labels={myTools?.labels} role={role} />
+          <>
+            {options ? (
+              <AccessFields options={options} changes={access} onChange={setAccess} context={context} />
+            ) : (
+              <p className="text-sm text-muted">{optionsError ? (optionsError as Error).message : 'Loading access options...'}</p>
+            )}
+            <ToolCheckboxes value={tools} onChange={setTools} available={myTools?.available} role={role} />
+            {options && <AccessSummary name={displayName} role={role} summary={summarise(options, access, context)} />}
+          </>
+        )}
+        {!canSetTools && role && (
+          <p className="text-sm text-muted">They start with the standard access for this role.</p>
         )}
         <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
           <Button type="button" variant="ghost" onClick={onClose}>

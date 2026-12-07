@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { Loader2, SearchX } from "lucide-react";
-import { Exercise } from "@/types/exercise";
+import { Exercise, PatientGender } from "@/types/exercise";
 import { ExerciseCard } from "./ExerciseCard";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,8 @@ interface ExerciseListProps {
   onEditPhotos?: (exercise: Exercise) => void;
   /** Shown only for the clinic's own exercises, to users with exercises.edit. */
   onEditCategories?: (exercise: Exercise) => void;
+  /** Picks the male or female picture (EL-7). */
+  patientGender?: PatientGender | null;
 }
 
 /**
@@ -40,6 +42,7 @@ export function ExerciseList({
   onLoadMore,
   onEditPhotos,
   onEditCategories,
+  patientGender,
 }: ExerciseListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -101,6 +104,7 @@ export function ExerciseList({
           onAdd={onAdd}
           onEditPhotos={onEditPhotos}
           onEditCategories={onEditCategories}
+          patientGender={patientGender}
         />
       ))}
 

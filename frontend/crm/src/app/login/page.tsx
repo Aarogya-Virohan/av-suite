@@ -120,7 +120,7 @@ export default function LoginPage() {
     } catch (err: unknown) {
       if (apiErrorCode(err) === SUSPENDED_CODE) return;
       console.error('Login error:', err);
-      toast.error(err instanceof Error ? err.message : 'Could not open this workspace.');
+      toast.error(err instanceof Error ? err.message : 'Could not open this clinic.');
     } finally {
       setPendingClinicId(null);
     }
@@ -200,7 +200,7 @@ export default function LoginPage() {
           {workspaces ? (
             <div className="space-y-4">
               <div>
-                <p className="text-sm font-semibold text-ink">Choose a workspace</p>
+                <p className="text-sm font-semibold text-ink">Choose a clinic</p>
                 <p className="mt-1 text-xs text-muted">This account belongs to more than one clinic.</p>
               </div>
               <ul className="space-y-2">

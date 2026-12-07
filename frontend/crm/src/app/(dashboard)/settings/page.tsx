@@ -1,22 +1,18 @@
 'use client';
 
-import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
-import { ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
-import { AuditLog, User } from '../../../types/api';
+import { User } from '../../../types/api';
 import { useUsers, useDeleteUser, useResetUserPassword } from '../../../features/users/api';
-import { useAuditLogs } from '../../../features/audit/api';
+import { AuditLogPanel } from '../../../features/audit/components/AuditLogPanel';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { Settings as SettingsIcon, IndianRupee, Wrench, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
+import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CLIENT_TYPE_OPTIONS,
   CLINIC_PROFILE_KEYS,
-  type ClientType,
   type LogoBgMode,
   type ClinicProfile,
   useClinicSettings,
@@ -29,12 +25,11 @@ import {
   clinicProfileErrors,
 } from '../../../features/settings/profile';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
+import { ROLE_LABEL } from '../../../lib/workspaces';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
 import { AddUserSlideOver } from '../../../features/users/components/AddUserSlideOver';
-import { UserToolsSlideOver } from '../../../features/users/components/UserToolsSlideOver';
+import { UserAccessSlideOver } from '../../../features/users/components/UserAccessSlideOver';
 import { TOOL_KEYS, toolLabel } from '../../../features/users/tools';
-import { UserPermissionsSlideOver } from '../../../features/users/components/UserPermissionsSlideOver';
-import { JsonViewerSlideOver } from '../../../components/ui/JsonViewerSlideOver';
 import {
   Avatar,
   Badge,
@@ -64,42 +59,7 @@ const ROLE_TONE: Record<string, BadgeTone> = {
   front_desk: 'warn',
 };
 
-const timestampFormat = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-function formatTimestamp(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : timestampFormat.format(date);
-}
-
-function actionTone(action: string): BadgeTone {
-  if (action.includes('delete')) return 'danger';
-  if (action.includes('update')) return 'warn';
-  return 'ok';
-}
-
-const AUDIT_LIST: ListStateConfig = {
-  prefix: 'audit',
-  sorts: ['created', 'action', 'entity'],
-  defaultSort: 'created',
-  defaultOrder: 'desc',
-  orderFor: { created: 'desc', action: 'asc', entity: 'asc' },
-  filters: { mine: ['1'] },
-  pageSizes: [50],
-  defaultSize: 50,
-};
-const AUDIT_SORT_OPTIONS = [
-  { value: 'created', label: 'Time' },
-  { value: 'action', label: 'Action' },
-  { value: 'entity', label: 'Entity' },
-];
-
-// useSearchParams (the audit log's sort and page live in the URL) needs a Suspense boundary.
+// useSearchParams (the audit log's sort, filters and page live in the URL) needs a Suspense boundary.
 export default function SettingsPage() {
   return (
     <React.Suspense fallback={null}>
@@ -118,6 +78,7 @@ function SettingsPageContent() {
   const canCreateUser = hasCapability('users.create');
   const canDeleteUser = hasCapability('users.delete');
   const canEditPermissions = hasCapability('permissions.edit');
+  const canEditUsers = hasCapability('users.edit');
   const canViewAudit = hasCapability('audit.view');
   // Fee list: GET needs invoices.create, writes are admin only (PR #71).
   const canViewFees = hasCapability('invoices.create');
@@ -143,7 +104,6 @@ function SettingsPageContent() {
 
   const [clinicName, setClinicName] = useState('');
   const [patientCode, setPatientCode] = useState('');  // read-only (D-047)
-  const [clientType, setClientType] = useState<ClientType>('clinic');
   // null = no clinic colour, the AV Suite theme applies.
   const [brandColor, setBrandColor] = useState<string | null>(null);
   const [colorDirty, setColorDirty] = useState(false);
@@ -152,15 +112,8 @@ function SettingsPageContent() {
   const [profile, setProfile] = useState<ProfileForm>(EMPTY_PROFILE);
   const [profileErrors, setProfileErrors] = useState<Partial<Record<keyof ClinicProfile, string>>>({});
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<User | null>(null);
-  const [toolsUser, setToolsUser] = useState<User | null>(null);
+  const [accessUser, setAccessUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
-  const auditList = useListState(AUDIT_LIST);
-  const auditPage = auditList.state.page;
-  const auditOnlyMine = auditList.state.filters.mine === '1';
-  const [selectedLogForDetails, setSelectedLogForDetails] = useState<AuditLog | null>(null);
-
   const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
   const updateSettings = useUpdateClinicSettings();
   const deleteUser = useDeleteUser();
@@ -170,7 +123,6 @@ function SettingsPageContent() {
     if (clinicSettings) {
       setClinicName(clinicSettings.name || '');
       setPatientCode(clinicSettings.code || '');
-      setClientType(clinicSettings.client_type ?? 'clinic');
       setBrandColor(clinicSettings.branding_color ?? null);
       setColorDirty(false);
       setLogoBase64(clinicSettings.branding_logo_url ?? null);
@@ -199,24 +151,6 @@ function SettingsPageContent() {
   const { data: usersResponse, isLoading: isLoadingUsers } = useUsers(canViewUsers);
   const users = usersResponse || [];
 
-  // Audit logs are clinic-scoped by the backend. Previously the page always
-  // filtered to the signed-in user, so admins only saw their own actions.
-  const { data: auditResponse, isLoading: isLoadingAudit } = useAuditLogs(
-    auditPage,
-    50,
-    auditOnlyMine ? userId : null,
-    canViewAudit,
-    { sort: auditList.state.sort, order: auditList.state.order },
-  );
-  const auditLogs = auditResponse?.data || [];
-  const auditTotal = auditResponse?.meta?.total ?? auditLogs.length;
-
-  const userName = (id: string | null | undefined) => {
-    if (!id) return 'System';
-    const u = users.find((user) => user.id === id);
-    return u ? `${u.first_name} ${u.last_name}` : `User #${id.slice(0, 8).toUpperCase()}`;
-  };
-
   const handleSaveClinic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditClinic) {
@@ -237,10 +171,7 @@ function SettingsPageContent() {
     }
     try {
       await updateSettings.mutateAsync({
-        name: clinicName,
-        // D-047: the clinic code is set by AV only and is never sent from here.
-        // Only sent when it was changed (the API treats a missing value as unchanged).
-        ...(clientType !== (clinicSettings?.client_type ?? 'clinic') ? { client_type: clientType } : {}),
+        // The clinic name and code are set by AV only (L1, D-047) and are never sent from here.
         ...profilePayload,
         // Only send the colour when it was changed, so saving the name never
         // writes a default colour over the theme (null resets to the theme).
@@ -254,57 +185,6 @@ function SettingsPageContent() {
       toast.error(err?.message || 'Failed to save clinic settings');
     }
   };
-
-  const auditColumns: Column<AuditLog>[] = [
-    {
-      key: 'action',
-      header: 'Action',
-      sortKey: 'action',
-      render: (log) => (
-        <Badge tone={actionTone(log.action)} className="font-mono uppercase">
-          {log.action}
-        </Badge>
-      ),
-    },
-    {
-      key: 'entity_type',
-      header: 'Entity',
-      sortKey: 'entity',
-      render: (log) => <span className="font-semibold capitalize text-ink">{log.entity_type.replace(/_/g, ' ')}</span>,
-    },
-    {
-      key: 'entity_id',
-      header: 'Entity Ref',
-      render: (log) =>
-        log.entity_id ? (
-          <span title={log.entity_id} className="font-mono text-xs text-muted">
-            #{log.entity_id.slice(0, 8).toUpperCase()}
-          </span>
-        ) : (
-          <span className="text-slate-400">-</span>
-        ),
-    },
-    { key: 'user_id', header: 'By', render: (log) => <span className="text-ink-2">{userName(log.user_id)}</span> },
-    {
-      key: 'details',
-      header: 'Details',
-      render: (log) => (
-        <button
-          onClick={() => setSelectedLogForDetails(log)}
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
-        >
-          <FileText className="h-3.5 w-3.5" />
-          View Payload
-        </button>
-      ),
-    },
-    {
-      key: 'created_at',
-      header: 'Time',
-      sortKey: 'created',
-      render: (log) => <span className="whitespace-nowrap text-xs tabular-nums text-muted">{formatTimestamp(log.created_at)}</span>,
-    },
-  ];
 
   const userColumns: Column<User>[] = [
     {
@@ -328,7 +208,7 @@ function SettingsPageContent() {
       header: 'Role',
       render: (u) => (
         <Badge tone={ROLE_TONE[u.role] ?? 'neutral'} className="whitespace-nowrap capitalize">
-          {u.role.replace(/_/g, ' ')}
+          {ROLE_LABEL[u.role] ?? u.role}
         </Badge>
       ),
     },
@@ -363,26 +243,14 @@ function SettingsPageContent() {
         <div className="flex items-center gap-2">
           {canEditPermissions && (
             <button
-              onClick={() => setToolsUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
-            >
-              <Wrench className="h-3.5 w-3.5" />
-              Tool Access
-            </button>
-          )}
-          {canEditPermissions && (
-            <button
-              onClick={() => {
-                setSelectedUser(u);
-                setIsPermissionsOpen(true);
-              }}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
+              onClick={() => setAccessUser(u)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="whitespace-nowrap">Edit Permissions</span>
+              Access
             </button>
           )}
-          {isAdmin && u.id !== userId && u.is_active && (
+          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetUser(u)}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
@@ -419,7 +287,7 @@ function SettingsPageContent() {
   // My account is open to everyone, so only an empty tab list restricts the page.
   if (visibleTabs.length === 0) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="Clinic settings are restricted." />;
+    return <AccessRestricted />;
   }
 
   return (
@@ -442,11 +310,6 @@ function SettingsPageContent() {
           {visibleTabs.map((tab) => (
             <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => setSelectedTab(tab.key)} icon={tab.icon}>
               {tab.label}
-              {tab.key === 'audit' && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted">
-                  {auditTotal}
-                </span>
-              )}
             </SegmentTab>
           ))}
         </SegmentGroup>
@@ -458,8 +321,8 @@ function SettingsPageContent() {
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Your clinic name, colour and logo appear in this CRM&apos;s sidebar and header, and on your public
-                  booking page.
+                  Your clinic name and logo appear in this CRM&apos;s sidebar, on your public booking page and on
+                  invoices and reports. The colour is used in the CRM sidebar.
                 </span>
               </div>
 
@@ -475,10 +338,14 @@ function SettingsPageContent() {
                       id="clinic-name"
                       type="text"
                       value={clinicName}
-                      onChange={(e) => setClinicName(e.target.value)}
-                      disabled={!canEditClinic}
-                      className={inputClass}
+                      readOnly
+                      aria-readonly="true"
+                      aria-describedby="clinic-name-help"
+                      className={`${inputClass} cursor-default bg-canvas`}
                     />
+                    <p id="clinic-name-help" className="mt-1.5 text-xs text-muted">
+                      Contact AV support to change.
+                    </p>
                   </div>
 
                   <div>
@@ -501,24 +368,6 @@ function SettingsPageContent() {
                       </span>
                       . Set by AV Suite when your clinic was set up and it cannot be changed here. Contact AV support if it is wrong.
                     </p>
-                  </div>
-
-                  <div>
-                    <FieldLabel htmlFor="client-type">Client type</FieldLabel>
-                    <select
-                      id="client-type"
-                      value={clientType}
-                      onChange={(e) => setClientType(e.target.value as ClientType)}
-                      disabled={!canEditClinic}
-                      className={`${inputClass} max-w-[14rem]`}
-                    >
-                      {CLIENT_TYPE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1.5 text-xs text-muted">Clinic, hospital or home care service.</p>
                   </div>
 
                   <div>
@@ -664,75 +513,12 @@ function SettingsPageContent() {
         {activeTab === 'users' && <DataTable columns={userColumns} data={users} isLoading={isLoadingUsers} />}
 
         {/* Audit Log Tab */}
-        {activeTab === 'audit' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <SegmentGroup aria-label="Audit log scope">
-                <SegmentTab
-                  active={!auditOnlyMine}
-                  onClick={() => auditList.update({ filters: { mine: '' } })}
-                  icon={Users}
-                >
-                  All users
-                </SegmentTab>
-                <SegmentTab
-                  active={auditOnlyMine}
-                  onClick={() => auditList.update({ filters: { mine: '1' } })}
-                  icon={ShieldCheck}
-                >
-                  Only my actions
-                </SegmentTab>
-              </SegmentGroup>
-              <span className="text-xs font-medium text-muted">{auditTotal} entries</span>
-            </div>
-            <ListToolbar active={auditList.active} onClear={auditList.clear}>
-              <SortControl
-                options={AUDIT_SORT_OPTIONS}
-                sort={auditList.state.sort}
-                order={auditList.state.order}
-                onChange={(sort, order) =>
-                  auditList.update({ sort, order: sort === auditList.state.sort ? order : orderForSort(AUDIT_LIST, sort) })
-                }
-              />
-            </ListToolbar>
-            {/* No search box: the audit API pages on the server and has no search
-                parameter, so a client-side box would only filter the current page. */}
-            <DataTable
-              columns={auditColumns}
-              data={auditLogs}
-              isLoading={isLoadingAudit}
-              totalItems={auditTotal}
-              currentPage={auditPage}
-              pageSize={50}
-              onPageChange={(page) => auditList.update({ page })}
-              sort={{ key: auditList.state.sort, order: auditList.state.order }}
-              onSortChange={(key) =>
-                auditList.update(
-                  key === auditList.state.sort
-                    ? { order: auditList.state.order === 'asc' ? 'desc' : 'asc' }
-                    : { sort: key, order: orderForSort(AUDIT_LIST, key) },
-                )
-              }
-              emptyMessage="No audit entries yet."
-            />
-          </div>
-        )}
+        {activeTab === 'audit' && <AuditLogPanel userId={userId} />}
       </div>
 
       <AddUserSlideOver isOpen={isAddUserOpen} onClose={() => setIsAddUserOpen(false)} />
       <ResetPasswordSlideOver user={resetUser} onClose={() => setResetUser(null)} />
-      <UserToolsSlideOver isOpen={!!toolsUser} onClose={() => setToolsUser(null)} user={toolsUser} />
-      <UserPermissionsSlideOver
-        isOpen={isPermissionsOpen}
-        onClose={() => setIsPermissionsOpen(false)}
-        user={selectedUser}
-      />
-      <JsonViewerSlideOver
-        isOpen={!!selectedLogForDetails}
-        onClose={() => setSelectedLogForDetails(null)}
-        title={`Log Details: ${selectedLogForDetails?.action || ''}`}
-        data={selectedLogForDetails?.details || {}}
-      />
+      {accessUser && <UserAccessSlideOver user={accessUser} onClose={() => setAccessUser(null)} />}
     </AppShell>
   );
 }

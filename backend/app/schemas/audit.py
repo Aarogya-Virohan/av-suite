@@ -34,6 +34,27 @@ class AuditLogCreate(BaseModel):
     details: dict[str, Any] | None = Field(default=None, description="JSON metadata detailing action context.")
 
 
+class AuditDiscount(BaseModel):
+    """The discount an invoice was created with."""
+
+    amount: str
+    percent: str | None = None
+    reason: str | None = None
+
+
+class AuditContext(BaseModel):
+    """Names and numbers behind an audit row, so the clinic screen never has to
+    show a raw id. Filled by GET /audit only."""
+
+    actor: str
+    record: str | None = None
+    patient: str | None = None
+    target: str | None = None
+    scheduled_at: datetime | None = None
+    discount: AuditDiscount | None = None
+    names: dict[str, str] = Field(default_factory=dict)
+
+
 class AuditLogResponse(BaseModel):
     """Schema representing an audit log entry."""
 
@@ -45,6 +66,7 @@ class AuditLogResponse(BaseModel):
     entity_id: UUID | None
     details: dict[str, Any] | None
     created_at: datetime
+    context: AuditContext | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

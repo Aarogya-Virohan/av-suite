@@ -134,7 +134,7 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   expect(problems).toEqual([]);
 });
 
-test('admin manages access and cannot open individual results', async ({ page, request }) => {
+test('admin sees Sent links, not individual results, and no access editor here', async ({ page, request }) => {
   const c = await makeClinic(request);
   await assignVia(request, c.therapistToken, c.patientId, ['phq9']);
   const problems = watch(page, [403]);
@@ -144,22 +144,9 @@ test('admin manages access and cannot open individual results', async ({ page, r
   await expect(page.getByText("You don't have access to screening results")).toHaveCount(0);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('link', { name: 'Screenings' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Access' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Access' })).toBeVisible();
-  await expect(page.getByText('Arjun Mehta')).toBeVisible();
-  const send = page.getByRole('switch', { name: 'Send screeners' });
-  await expect(send).toHaveAttribute('aria-checked', 'true');
-  await shot(page, '12-access');
-  await send.click();
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Access updated for Arjun Mehta')).toBeVisible();
-
-  // The switch really revoked it: the therapist can no longer send links.
-  const res = await request.post(`${API}/patients/${c.patientId}/psychosocial/sessions`, {
-    headers: { Authorization: `Bearer ${c.therapistToken}` },
-    data: { instruments: ['gad7'] },
-  });
-  expect(res.status()).toBe(403);
+  // Access is edited in the CRM only. The link shows in hub builds; this standalone run has no CRM address.
+  await expect(page.getByRole('link', { name: 'CRM Tool Access' })).toHaveCount(0);
+  await shot(page, '12-no-access-editor');
   expect(problems.filter((x) => !x.includes('http 403') && !x.includes('http 404') && !x.includes('http 422'))).toEqual([]);
 });
 

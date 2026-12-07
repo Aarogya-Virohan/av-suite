@@ -4,10 +4,11 @@ import '@fontsource-variable/plus-jakarta-sans';
 import './globals.css';
 import './app.css';
 import { Providers } from './providers';
+import { TOOL_NAMES, tabTitle } from '@/lib/tool-names';
 
 export const metadata: Metadata = {
-  title: 'AV Suite Screening',
-  description: 'Psycho-social screening for healthcare providers',
+  title: tabTitle(TOOL_NAMES.screening),
+  description: 'Psychosocial screening for healthcare providers',
   robots: { index: false, follow: false },
 };
 

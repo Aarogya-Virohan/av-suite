@@ -256,7 +256,7 @@ function BillingPageContent() {
   // Names come with each invoice and payment from the API, so every row has
   // one (this replaced the first-100-patients lookup, Decisions.md L-8).
   const getPatientName = (row: { patient_id: string; patient_name?: string | null }) =>
-    row.patient_name?.trim() || `Patient #${row.patient_id.slice(0, 8).toUpperCase()}`;
+    row.patient_name?.trim() || 'Unnamed patient';
 
   const counts: Record<TabKey, number> = {
     invoices: invoiceTotal,
@@ -265,7 +265,7 @@ function BillingPageContent() {
   };
 
   if (!isAllowed) {
-    return <AccessRestricted message="Billing & invoices access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   const invoiceColumns: Column<Invoice>[] = [
@@ -358,8 +358,8 @@ function BillingPageContent() {
       header: 'Reference',
       sortKey: 'receipt_number',
       render: (p) => (
-        <span title={p.id} className="font-mono text-xs font-semibold text-ink-2">
-          #{p.id.slice(0, 8).toUpperCase()}
+        <span className="whitespace-nowrap font-mono text-xs font-semibold text-ink-2">
+          {p.receipt_number || '-'}
         </span>
       ),
     },
@@ -425,7 +425,9 @@ function BillingPageContent() {
         ) : (
           <button
             onClick={() => setVoidTarget(p)}
-            aria-label={`Void payment ${p.id.slice(0, 8).toUpperCase()}`}
+            aria-label={
+              p.receipt_number ? `Void payment ${p.receipt_number}` : `Void payment of ${money(p.amount)} from ${getPatientName(p)}`
+            }
             className={cn(SMALL_ACTION, 'text-danger hover:bg-danger-wash')}
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -634,7 +636,7 @@ function BillingPageContent() {
           isOpen={!!voidTarget}
           onClose={() => setVoidTarget(null)}
           title="Void Payment"
-          subtitle={voidTarget ? `#${voidTarget.id.slice(0, 8).toUpperCase()}` : undefined}
+          subtitle={voidTarget?.receipt_number ? `Receipt ${voidTarget.receipt_number}` : undefined}
           summary={
             voidTarget && (
               <>

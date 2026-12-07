@@ -7,6 +7,7 @@ import type {
   PostureReport,
 } from "@/types/posture"
 import type { CaptureLevel } from "@/lib/tilt"
+import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors"
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended"
 import { documentFileName, filenameFromDisposition } from "@/lib/download-name"
 
@@ -143,12 +144,15 @@ async function toApiError(response: Response, fallback?: string): Promise<ApiErr
   if (!message && typeof b?.message === "string") message = b.message
 
   // Plain words for the two ways a signed-in clinician can be refused.
-  if (response.status === 403 && code === "PRODUCT_NOT_ENTITLED") {
-    message = "The Posture Tool is not enabled for this clinic. Ask your clinic admin to enable it."
-  } else if (response.status === 403 && message?.includes("posture.create")) {
-    message =
-      "Your account is not allowed to run posture analyses. Ask your clinic admin to grant \"Run Posture Analysis\" in Permissions."
+  if (response.status === 403 && code !== "PRODUCT_NOT_ENTITLED" && message?.includes("posture.create")) {
+    message = "Your account is not allowed to use Posture Analysis. Ask your admin for access."
+  } else {
+    // Tool not enabled for the clinic, or a raw capability key: plain words only.
+    message = permissionSafeMessage(response.status, message, code)
   }
+
+  // Temporary password: the CRM holds the change-password screen.
+  handlePasswordChangeRequired(response.status, code)
 
   // U4: clinic or organization paused: clear the session, full-page screen.
 
@@ -277,7 +281,7 @@ export async function detectLandmarks(files: {
   const response = await request(
     "/posture/detect",
     { method: "POST", body: formData },
-    "Landmark detection failed",
+    "The photos could not be analysed. Please try again.",
   )
   return response.json()
 }
@@ -456,4 +460,17 @@ export async function downloadSavedReportPdf(reportId: string, patientName: stri
     "Failed to generate report PDF",
   )
   saveBlob(await response.blob(), response, patientName, reportId)
+}
+
+/**
+ * Plain text for the screen. Only errors that are already written for people
+ * (no connection, session, permission) pass through; anything else gets the
+ * fallback. The raw error stays in the console.
+ */
+export function userMessage(error: unknown, fallback: string): string {
+  console.error(error)
+  if (error instanceof ApiError && (error.status === 0 || error.status === 401 || error.status === 403)) {
+    return error.message
+  }
+  return fallback
 }

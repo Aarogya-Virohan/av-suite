@@ -33,6 +33,7 @@ from app.enums.permission import CapabilityScope
 from app.schemas.exercise import (
     ExerciseCategoryRef,
     ExerciseCreate,
+    ExerciseImages,
     ExercisePhotoInfo,
     ExerciseRead,
     ExerciseUpdate,
@@ -40,7 +41,7 @@ from app.schemas.exercise import (
 from app.schemas.envelope import ResponseEnvelope, MetaPagination
 from app.schemas.common import PaginationParams
 from app.dependencies.pagination import get_pagination_params
-from app.services import exercise_category_service, exercise_photos, exercise_service
+from app.services import exercise_category_service, exercise_images, exercise_photos, exercise_service
 
 logger = logging.getLogger(__name__)
 
@@ -390,7 +391,7 @@ async def get_exercises_by_condition(
 
         result = await db.execute(query)
         exercises = result.scalars().all()
-        return ResponseEnvelope(data=list(exercises))
+        return ResponseEnvelope(data=await _with_photos(db, clinic_id, exercises))
     except Exception as e:
         logger.error(f"Error fetching exercises by condition: {str(e)}")
         raise
@@ -559,12 +560,15 @@ async def _checked_category_ids(db: AsyncSession, ids):
 
 
 async def _with_photos(db: AsyncSession, clinic_id, exercises) -> List[ExerciseRead]:
-    """ExerciseRead rows with their categories and the caller's clinic photos
-    attached."""
+    """ExerciseRead rows with their categories, library pictures and the
+    caller's clinic photos attached."""
     rows = [ExerciseRead.model_validate(e) for e in exercises]
     if not rows:
         return rows
     categories = await exercise_category_service.categories_for(db, [r.id for r in rows])
+    images = await exercise_images.images_for(db, [r.id for r in rows])
+    for r in rows:
+        r.images = ExerciseImages(**images.get(r.id, {}))
     for r in rows:
         r.categories = [
             ExerciseCategoryRef.model_validate(c) for c in categories.get(r.id, [])

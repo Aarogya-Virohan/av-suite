@@ -27,8 +27,9 @@ import { canAccessModule, hasCapability, ModuleVisibility, usePermissionSubscrip
 import { useClinicSettings } from '../../features/settings/api';
 import { cn } from '../../lib/cn';
 import { WorkspaceCard } from './WorkspaceSwitcher';
+import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
-import { TOOLS, TOOL_STATE_TEXT, toolState, useEnabledProducts, type ToolDef } from '../../features/hub/tools';
+import { TOOLS, TOOL_STATE_TEXT, useEnabledProducts, visibleToolState, type ToolDef } from '../../features/hub/tools';
 
 const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
   exercises: Dumbbell,
@@ -75,7 +76,7 @@ const NAV_SECTIONS: NavSection[] = [
 
 function roleLabel(role: string | null | undefined): string {
   if (!role) return 'Member';
-  return role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return ROLE_LABEL[role] ?? role;
 }
 
 export function SidebarNavigation() {
@@ -207,7 +208,8 @@ export function SidebarNavigation() {
           <div className={cn('space-y-0.5', !isSidebarOpen && 'mt-3 border-t border-white/10 pt-3')}>
             {TOOLS.map((tool) => {
               const Icon = TOOL_ICONS[tool.key];
-              const state = toolState(tool, enabledProducts, capabilities);
+              const state = visibleToolState(tool, enabledProducts, capabilities);
+              if (!state) return null;
               if (state.kind === 'open') {
                 return (
                   <a
@@ -225,7 +227,7 @@ export function SidebarNavigation() {
                   </a>
                 );
               }
-              const reason = TOOL_STATE_TEXT[state.kind];
+              const reason = TOOL_STATE_TEXT['no-access'];
               return (
                 <div
                   key={tool.key}
@@ -254,7 +256,7 @@ export function SidebarNavigation() {
         </div>
       </nav>
 
-      {/* Workspace + Logout */}
+      {/* Clinic + Sign out */}
       <div className={cn('relative border-t border-white/10', isSidebarOpen ? 'p-3' : 'p-2')}>
         {isSidebarOpen ? (
           <WorkspaceCard clinicName={clinicName} roleText={roleLabel(role)} />
@@ -265,8 +267,8 @@ export function SidebarNavigation() {
               window.location.replace(asset('/login'));
             }}
             className="flex w-full cursor-pointer justify-center rounded-[9px] py-2.5 text-[#ffb4a8] transition-colors hover:bg-white/10"
-            title="Logout"
-            aria-label="Logout"
+            title="Sign out"
+            aria-label="Sign out"
           >
             <LogOut className="h-[18px] w-[18px]" />
           </button>

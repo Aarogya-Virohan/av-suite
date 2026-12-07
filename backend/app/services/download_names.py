@@ -73,3 +73,19 @@ def document_disposition(patient_name: str | None, document_number: str | None) 
     if fallback != filename:
         value += f"; filename*=UTF-8''{quote(filename, safe='')}"
     return value
+
+
+def attachment_disposition(label: str | None, extension: str | None) -> str:
+    """Content-Disposition for an uploaded file, safe for names in any script."""
+
+    stem = clean_part(label, limit=_MAX_NAME) or _FALLBACK_NUMBER
+    ext = re.sub(r"[^A-Za-z0-9]", "", extension or "")[:8].lower()
+    if ext and stem.lower().endswith(f".{ext}"):
+        stem = stem[: -(len(ext) + 1)].strip(" .") or _FALLBACK_NUMBER
+    suffix = f".{ext}" if ext and ext != "bin" else ""
+    filename = f"{stem}{suffix}"
+    fallback = f"{_ascii(stem) or _FALLBACK_NUMBER}{suffix}"
+    value = f'attachment; filename="{fallback}"'
+    if fallback != filename:
+        value += f"; filename*=UTF-8''{quote(filename, safe='')}"
+    return value

@@ -1,5 +1,6 @@
-import { Exercise, ExercisePhoto, Patient, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
+import { Exercise, ExercisePhoto, GenderImages, Patient, PatientGender, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
+import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
 import { filenameFromDisposition } from "@/lib/download-name";
 
@@ -115,6 +116,11 @@ async function toApiError(response: Response): Promise<ApiError> {
   if (response.status === 403 && code === SUSPENDED_CODE) reportSuspended(b?.meta?.error?.details);
 
 
+  // A raw capability key never reaches the screen.
+  message = permissionSafeMessage(response.status, message, code);
+  // Temporary password: the CRM holds the change-password screen.
+  handlePasswordChangeRequired(response.status, code);
+
   return new ApiError(message || friendlyStatus(response.status), response.status, code, workspaces);
 }
 
@@ -224,6 +230,7 @@ export function mapBackendExerciseToFrontend(be: Record<string, unknown>): Exerc
     // (EL-D-003); a video link is never used as an image source.
     videoUrl: (be.demo_video_url as string) || "",
     imageUrl: (be.image_url as string) || "",
+    images: mapImages(be.images),
     photos: mapPhotos(be.photos),
     isGlobal: be.clinic_id == null,
     categoryIds: Array.isArray(be.categories)
@@ -234,6 +241,14 @@ export function mapBackendExerciseToFrontend(be: Record<string, unknown>): Exerc
         ? (be.rx_mode as RxMode)
         : "PATIENT",
     requiresSide: be.requires_side === true,
+  };
+}
+
+function mapImages(raw: unknown): GenderImages {
+  const value = (raw ?? {}) as Record<string, unknown>;
+  return {
+    male: typeof value.male === "string" ? value.male : undefined,
+    female: typeof value.female === "string" ? value.female : undefined,
   };
 }
 
@@ -348,8 +363,11 @@ export async function fetchPatients(): Promise<Patient[]> {
 export function createPatient(patient: {
   first_name: string;
   last_name: string;
+  /** The API needs an age or a date of birth. */
+  age?: number;
   date_of_birth?: string;
   phone?: string;
+  gender?: PatientGender;
 }): Promise<Patient> {
   return json<Patient>("/patients", { method: "POST", body: JSON.stringify(patient) });
 }

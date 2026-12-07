@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -157,8 +158,9 @@ async def test_note_suggestions_scope_and_isolation(client: AsyncClient, db_sess
     db_session.add(therapist)
     await db_session.flush()
     db_session.add(Membership(user_id=therapist.id, clinic_id=clinic.id, role=UserRole.THERAPIST))
+    # D3: the Exercise Library switch (its gate row) gives the therapist the whole tool.
     db_session.add(UserPermission(user_id=therapist.id, clinic_id=clinic.id,
-                                  capability_key="prescriptions.view", scope=CapabilityScope.OWN))
+                                  capability_key="exercises.view", scope=CapabilityScope.ALL))
     patient = Patient(clinic_id=clinic.id, display_number=uuid.uuid4().int % 9_000_000_000 + 1, first_name="P", last_name="One")
     other_patient = Patient(clinic_id=other_clinic.id, display_number=uuid.uuid4().int % 9_000_000_000 + 1, first_name="P", last_name="Two")
     ex = Exercise(clinic_id=None, title=f"g {uuid.uuid4().hex[:4]}", body_part="Neck", is_free=True)
@@ -191,6 +193,17 @@ async def test_note_suggestions_scope_and_isolation(client: AsyncClient, db_sess
     r = await client.get(f"{API}/prescriptions/note-suggestions",
                          headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200, r.text
-    own = r.json()["data"]
-    assert own["notes"] == ["Therapist only phrase"]
-    assert own["guidance"] == ["Therapist guidance line"]
+    # D3: the switch gives prescriptions.view for the whole clinic (no "own only" row any more),
+    # so a therapist sees the clinic's suggestions, still never another clinic's.
+    seen = r.json()["data"]
+    assert {"Avoid in case of pain", "Therapist only phrase"} <= set(seen["notes"])
+    assert "Other clinic secret" not in seen["notes"]
+    assert "Therapist guidance line" in seen["guidance"]
+    assert not any("Other clinic" in g for g in seen["guidance"])
+
+    # Without the switch the therapist gets nothing.
+    await db_session.execute(delete(UserPermission).where(UserPermission.user_id == therapist.id))
+    await db_session.commit()
+    r = await client.get(f"{API}/prescriptions/note-suggestions",
+                         headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 403

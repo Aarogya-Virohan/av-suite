@@ -48,6 +48,13 @@ class ExercisePhotoInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ExerciseImages(BaseModel):
+    """Library pictures by gender (EL-7); null where there is none."""
+
+    male: Optional[str] = None
+    female: Optional[str] = None
+
+
 class ExerciseRead(ExerciseBase):
     id: uuid.UUID
     clinic_id: Optional[uuid.UUID]
@@ -59,6 +66,8 @@ class ExerciseRead(ExerciseBase):
     # Categories in filter panel order. Filled by the list, detail, create and
     # update endpoints; empty elsewhere (EL-D-005).
     categories: list[ExerciseCategoryRef] = []
+    # Filled by the list, detail, create and update endpoints (EL-7).
+    images: ExerciseImages = ExerciseImages()
     # EL-D-013 / EL-D-014. Read-only; set by data migrations only.
     rx_mode: str = "PATIENT"
     requires_side: bool = False

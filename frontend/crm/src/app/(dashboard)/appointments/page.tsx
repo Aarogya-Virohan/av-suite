@@ -207,7 +207,7 @@ function AppointmentsPageContent() {
   const [showQr, setShowQr] = useState(false);
 
   if (!isAllowed) {
-    return <AccessRestricted message="Appointments access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   const handleStatusChange = async (id: string, newStatus: AppointmentStatus) => {
@@ -279,7 +279,7 @@ function AppointmentsPageContent() {
           title="Appointments & Bookings"
           subtitle="Manage daily schedules & incoming public booking requests"
           actions={
-            canPerformAction('manageAppointments') ? (
+            canPerformAction('createAppointment') ? (
               <Button onClick={() => setIsAddOpen(true)}>
                 <Plus className="h-4 w-4" />
                 <span>Book Visit</span>

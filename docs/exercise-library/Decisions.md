@@ -260,6 +260,22 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-018] Male and female pictures, 48 removals closed, 5 variants renamed
+
+- **Date**: 2026-12-03
+- **Context**: Onkar's removal list (48 exercises) and the approved image set (PRODUCTION_FINAL, male and female). Coordinator OK for Phase 2 on 3 Dec 12:11.
+- **Decision**:
+  - Removal stays "rx_mode HIDDEN, never delete". 43 of the 48 were already hidden by EL-D-017; the 5 "(supported)" jumps (Forward hop, Broad jump, Box jump, Single-leg box jump, Crossover hop) are hidden now. Revision `elimg20261203` after `cred20261201`.
+  - New table `exercise_images` (exercise, gender male/female, path in the public bucket `exercise-library`). Files are named by exercise id: `exercises/<exercise id>/<gender>.webp` (WebP quality 78). Global exercises only.
+  - Which picture shows: the patient's gender, then the other, then the older `video_url` picture, then none. No patient, "other" or empty gender: male first. A clinic's own photos (EL-D-004) stay above all. The EL screen follows the patient chosen on the prescription; the Rx PDF follows the prescription's patient. The EL "New patient" form got an optional Gender field.
+  - 5 visible "(seated)" variants take the name and a new description of what the picture shows: Seated lumbar extension, Seated lumbar side bend, Seated hip abduction with band, Seated hip flexion march with band, Seated hip adduction (ball/pillow squeeze). The 8 hidden renamed rows stay hidden; their pictures are uploaded like those of the other hidden rows.
+  - Where a row matched two picture sets, the AV-EX set is used. 19 picture ids with no row in production and the 53 pediatric ones are skipped. Pending exercises are untouched.
+  - Pictures are loaded by `backend/scripts/import_exercise_images.py` from the frozen map `scripts/data/el_image_map.csv` (4,369 files, 2,196 exercises). It uploads and writes SQL files that are run in the Supabase SQL editor; it never connects to the database and deletes nothing. The 40 earlier files in the bucket stay.
+- **Rollback**: pictures only: `DELETE FROM exercise_images;` (the app falls back to `video_url`). Whole change: `alembic downgrade cred20261201`, then revert the merge.
+- **Affected Files**: `backend/alembic/versions/20261203_el_images.py`, `app/models/exercise_image.py`, `app/services/exercise_images.py`, `prescription_service.py`, `prescription_pdf.py`, `app/api/v1/exercises.py`, `app/schemas/exercise.py`, `backend/scripts/import_exercise_images.py`, EL frontend (card, list, builder, add-patient form)
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -282,5 +298,6 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-16 | `release/el-nov` has no CI workflow (`.github/workflows/ci.yml` came to `release/crm-oct` in PR #47), so pull requests into it run no checks. Fixed when the round merges `dev` after the CRM round, or by merging `release/crm-oct`'s workflow earlier | Fixed by EL-D-011 (CI came with the merge of `dev`) | - |
 | EL-L-17 | Titles of the 1,404 new rows are the bank's patient-friendly names, some with two brackets (e.g. "Epley manoeuvre (posterior canal) (edge of bed)") | Open; tidy with the description round if founders want shorter names | Us |
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
+| EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-11-20 (EL-D-012..EL-D-017, EL-L-17, EL-L-18) | Branch: feat/el-structure*
+*Last updated: 2026-12-03 (EL-D-018, EL-L-19) | Branch: feat/el-images*

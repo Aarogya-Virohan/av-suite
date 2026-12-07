@@ -85,9 +85,20 @@ export type Payment = Omit<components['schemas']['PaymentResponse'], 'amount'> &
 
 export type PatientDocument = components['schemas']['PatientDocumentResponse'];
 
-export type AuditLog = Omit<components['schemas']['AuditLogResponse'], 'details'> & {
+/** Names and numbers the API sends with each row of GET /audit. */
+export interface AuditContext {
+  actor: string;
+  record?: string | null;
+  patient?: string | null;
+  target?: string | null;
+  scheduled_at?: string | null;
+  discount?: { amount: string; percent?: string | null; reason?: string | null } | null;
+  names?: Record<string, string>;
+}
+
+export type AuditLog = Omit<components['schemas']['AuditLogResponse'], 'details' | 'context'> & {
   details?: Record<string, any>;
-  user_name?: string | null;
+  context?: AuditContext | null;
 };
 
 export type AnalyticsPeriod = components['schemas']['AnalyticsPeriod'];

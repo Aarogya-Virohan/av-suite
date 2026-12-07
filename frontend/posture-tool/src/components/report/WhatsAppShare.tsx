@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { toast } from "sonner"
 import { downloadPostureReportPdf } from "@/lib/api"
 import { normalisePhone, reportMessage, whatsappUrl } from "@/lib/whatsapp"
 import type { PostureReport } from "@/types/posture"
@@ -27,8 +28,9 @@ export default function WhatsAppShare({ report }: { report: PostureReport }) {
     try {
       await downloadPostureReportPdf(report)
       setOpen(false)
-    } catch {
-      alert("WhatsApp opened, but the PDF could not be generated. Use Download PDF and attach it.")
+    } catch (error) {
+      console.error(error)
+      toast.error("WhatsApp opened, but the PDF could not be generated. Use Download PDF and attach it.")
     } finally {
       setBusy(false)
     }

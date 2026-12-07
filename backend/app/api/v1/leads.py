@@ -25,6 +25,7 @@ from app.schemas.lead import (
     LeadConvertRequest,
     LeadConvertResponse,
     LeadCreate,
+    LeadExportLog,
     LeadListResponse,
     LeadResponse,
     LeadUpdate,
@@ -120,6 +121,31 @@ async def list_leads(
         start_date=start_date, end_date=end_date,
     )
     return LeadListResponse(items=items, total=total, offset=offset, limit=limit)
+
+
+@router.post("/export-log", response_model=dict[str, bool])
+async def log_lead_export(
+    payload: LeadExportLog,
+    clinic: CurrentClinicDep,
+    user: CurrentUserDep,
+    service: LeadServiceDep,
+    scope: CapabilityScope = Depends(require_capability("leads.export")),
+) -> dict[str, bool]:
+    """Record in the clinic audit log that leads were downloaded as CSV."""
+
+    filters = payload.model_dump(mode="json", exclude={"row_count"}, exclude_none=True)
+    search = filters.pop("search", "").strip()
+    if search:
+        filters = {"search": search, **filters}
+    await log_event_safely(
+        service.lead_repository.session,
+        clinic.id,
+        user.id,
+        "export",
+        "lead",
+        details={"row_count": payload.row_count, "filters": filters},
+    )
+    return {"logged": True}
 
 
 @router.get("/{id}", response_model=LeadResponse)

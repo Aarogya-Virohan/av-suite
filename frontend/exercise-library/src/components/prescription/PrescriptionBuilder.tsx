@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardList, Download, FilePlus2, History, Loader2, MessageCircle, Save } from "lucide-react";
-import { Patient, PrescriptionItem, SavedPrescription } from "@/types/exercise";
+import { Patient, PrescriptionItem, SavedPrescription, PatientGender } from "@/types/exercise";
 import {
   createPrescription,
   downloadPrescriptionPDF,
@@ -20,12 +20,15 @@ import { PatientPicker } from "./PatientPicker";
 import { AddPatientForm } from "./AddPatientForm";
 import { QuickPicks, addPhrase } from "./QuickPicks";
 import { TemplatesPanel } from "./TemplatesPanel";
+import { setUnsavedPrescription } from "@/lib/unsaved";
 
 interface PrescriptionBuilderProps {
   prescription: PrescriptionItem[];
   onChange: (item: PrescriptionItem) => void;
   onRemove: (id: string) => void;
   onReplace: (items: PrescriptionItem[]) => void;
+  /** Tells the library which patient pictures to show (EL-7). */
+  onPatientGender?: (gender: PatientGender | null) => void;
 }
 
 // Same text the builder has sent with every new prescription since the
@@ -71,7 +74,13 @@ function rxDate(iso: string): string {
   return dateFmt.format(new Date(iso));
 }
 
-export function PrescriptionBuilder({ prescription, onChange, onRemove, onReplace }: PrescriptionBuilderProps) {
+export function PrescriptionBuilder({
+  prescription,
+  onChange,
+  onRemove,
+  onReplace,
+  onPatientGender,
+}: PrescriptionBuilderProps) {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patientsLoading, setPatientsLoading] = useState(true);
   const [patientId, setPatientId] = useState("");
@@ -82,6 +91,11 @@ export function PrescriptionBuilder({ prescription, onChange, onRemove, onReplac
   const [busy, setBusy] = useState<"save" | "pdf" | "whatsapp" | null>(null);
   const [guidance, setGuidance] = useState(DEFAULT_PHYSIO_NOTES);
   const [suggestions, setSuggestions] = useState<NoteSuggestions>({ notes: [], guidance: [] });
+
+  const patientGender = patients.find((p) => p.id === patientId)?.gender ?? null;
+  useEffect(() => {
+    onPatientGender?.(patientGender);
+  }, [patientGender, onPatientGender]);
 
   const key = useMemo(() => itemsKey(prescription, guidance), [prescription, guidance]);
   const editingRxId = saved && saved.patientId === patientId ? saved.rxId : null;
@@ -123,6 +137,12 @@ export function PrescriptionBuilder({ prescription, onChange, onRemove, onReplac
     setHistoryOpen(false);
     if (id) loadHistory(id);
   };
+
+  // The header asks before signing out while this is true.
+  useEffect(() => {
+    setUnsavedPrescription(prescription.length > 0 && !isSaved);
+    return () => setUnsavedPrescription(false);
+  }, [prescription.length, isSaved]);
 
   // Warn before leaving with unsaved work.
   useEffect(() => {

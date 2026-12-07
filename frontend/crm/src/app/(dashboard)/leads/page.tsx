@@ -5,7 +5,7 @@ import { AppShell } from '../../../components/layout/AppShell';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { useAssignableTherapists } from '../../../features/appointments/api';
-import { useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
+import { logLeadExport, useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
 import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
 import type { AgeDobBody } from '../../../features/patients/ageDob';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
@@ -14,6 +14,7 @@ import { lostReasonLabel } from '../../../features/leads/lostReasons';
 import { Lead, LeadStage } from '../../../types/api';
 import { Plus, UserCheck, Phone, Mail, Search, List, LayoutGrid, CalendarClock, Loader2, Download, BarChart3 } from 'lucide-react';
 import { downloadCsv, leadsToCsv, monthlyLeadCounts } from '../../../features/leads/report';
+import { fetchFilteredLeads, leadExportFilters } from '../../../features/leads/export';
 import { localToday } from '../../../lib/datetime';
 import { toast } from 'sonner';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
@@ -107,6 +108,7 @@ function LeadsPageContent() {
   const canCreateLead = hasCapability('leads.create');
   const canConvertLead = hasCapability('leads.convert');
   const canEditLead = hasCapability('leads.edit');
+  const canExportLeads = hasCapability('leads.export');
 
   const { data: leads = [], isLoading } = useLeads(undefined, hasAccess);
   const updateStage = useUpdateLeadStage();
@@ -118,6 +120,7 @@ function LeadsPageContent() {
   const { state: listState } = list;
   const [searchQuery, setSearchQuery] = useState(listState.q);
   const [showMonthly, setShowMonthly] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   // The list view is server-paged (newest first) and searches on the server, so
   // it reaches every lead. The board, stage counts, monthly table and CSV need
   // the whole set and use `leads` above, which now reads every page.
@@ -215,7 +218,7 @@ function LeadsPageContent() {
 
   if (!hasAccess) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="You do not have permission to view or manage leads." />;
+    return <AccessRestricted />;
   }
 
   const filteredLeads = leads.filter((lead) => {
@@ -227,6 +230,26 @@ function LeadsPageContent() {
       (lead.email && lead.email.toLowerCase().includes(q))
     );
   });
+
+  // The CSV holds what the current view shows (S3), and the audit log gets the same filters.
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const filters = leadExportFilters(viewMode, searchQuery, listState.filters);
+      const rows = viewMode === 'list' ? await fetchFilteredLeads(filters, listState.sort, listState.order) : filteredLeads;
+      if (rows.length === 0) {
+        toast.info('No leads match your search or filters, so there is nothing to export.');
+        return;
+      }
+      downloadCsv(`leads-${localToday()}.csv`, leadsToCsv(rows));
+      void logLeadExport(rows.length, filters);
+    } catch (err) {
+      console.error(err);
+      toast.error('The file could not be prepared. Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const stageCounts = STAGES.map((stage) => ({
     ...stage,
@@ -280,14 +303,18 @@ function LeadsPageContent() {
                     <BarChart3 className="h-4 w-4" />
                     <span className="hidden sm:inline">Monthly</span>
                   </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => downloadCsv(`leads-${localToday()}.csv`, leadsToCsv(filteredLeads))}
-                    title="Download the leads shown below as a CSV file (opens in Excel)"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span className="hidden sm:inline">Export CSV</span>
-                  </Button>
+                  {canExportLeads && (
+                    <Button
+                      variant="secondary"
+                      onClick={handleExport}
+                      disabled={isExporting}
+                      aria-label="Export CSV"
+                      title="Download the leads that match this view as a CSV file (opens in Excel)"
+                    >
+                      {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                      <span className="hidden sm:inline">Export CSV</span>
+                    </Button>
+                  )}
                 </>
               )}
               <SegmentGroup>
