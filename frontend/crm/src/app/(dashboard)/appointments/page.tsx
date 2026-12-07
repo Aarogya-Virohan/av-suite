@@ -207,7 +207,7 @@ function AppointmentsPageContent() {
   const [showQr, setShowQr] = useState(false);
 
   if (!isAllowed) {
-    return <AccessRestricted message="Appointments access is restricted for your role." />;
+    return <AccessRestricted />;
   }
 
   const handleStatusChange = async (id: string, newStatus: AppointmentStatus) => {

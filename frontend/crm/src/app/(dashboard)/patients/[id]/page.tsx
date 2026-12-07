@@ -56,7 +56,7 @@ export default function PatientWorkspacePage() {
 
   if (!canOpenWorkspace) {
     // AccessRestricted renders its own AppShell (wrapping it again drew two sidebars).
-    return <AccessRestricted message="You don't have access to patient records. Ask your admin." />;
+    return <AccessRestricted />;
   }
 
   if (isLoading) {

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+from app.core.access_areas import FRONT_DESK_BLOCKED, INHERITED_KEYS
 from app.core.tool_capabilities import TOOL_GATE, TOOL_OF_KEY, explicit_keys, tool_bundle
 from app.enums.permission import CapabilityScope
 from app.enums.user import UserRole
@@ -52,6 +53,8 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "leads.edit": CapabilityDefinition("leads.edit", _NA),
         "leads.delete": CapabilityDefinition("leads.delete", _NA),
         "leads.convert": CapabilityDefinition("leads.convert", _NOA),
+        # L-PERM: download leads as a file (inherits leads.view for older users).
+        "leads.export": CapabilityDefinition("leads.export", _NA),
         # --- appointments -------------------------------------------------
         "appointments.view": CapabilityDefinition("appointments.view", _NOA),
         "appointments.create": CapabilityDefinition("appointments.create", _NOA),
@@ -87,6 +90,8 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "invoices.create": CapabilityDefinition("invoices.create", _NA),
         "invoices.edit": CapabilityDefinition("invoices.edit", _NA),
         "invoices.delete": CapabilityDefinition("invoices.delete", _NA),
+        # L-PERM: discount above the D-041 limit (inherits invoices.create).
+        "invoices.discount_override": CapabilityDefinition("invoices.discount_override", _NA),
         # --- payments -----------------------------------------------------
         "payments.view": CapabilityDefinition("payments.view", _NA),
         "payments.record": CapabilityDefinition("payments.record", _NA),
@@ -236,13 +241,24 @@ def _raw_scope(
     capability_key: str,
     user_permissions: Mapping[str, CapabilityScope | str] | None,
 ) -> CapabilityScope:
-    """Explicit override, then role template, then none (no tool rule)."""
+    """Explicit override, then role template, then none (no tool rule).
 
+    L-PERM: front desk never holds Clinical records, and a newer key without a
+    stored row follows its parent key (see core/access_areas.py).
+    """
+
+    if UserRole(role) == UserRole.FRONT_DESK and capability_key in FRONT_DESK_BLOCKED:
+        return CapabilityScope.NONE
     if user_permissions is not None and capability_key in user_permissions:
         return validate_capability_scope(
             capability_key, user_permissions[capability_key]
         )
-    return get_role_template(role).get(capability_key, CapabilityScope.NONE)
+    template = get_role_template(role).get(capability_key, CapabilityScope.NONE)
+    parent = INHERITED_KEYS.get(capability_key)
+    if parent is not None and template == CapabilityScope.NONE:
+        if _raw_scope(role, parent, user_permissions) != CapabilityScope.NONE:
+            return CapabilityScope.ALL
+    return template
 
 
 def resolve_capability_scope(

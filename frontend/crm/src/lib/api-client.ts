@@ -12,7 +12,7 @@ const NO_SIGNOUT_PATHS = ['/auth/change-password'];
 
 const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
-export const FORBIDDEN_MESSAGE = 'You do not have permission for this action.';
+export const FORBIDDEN_MESSAGE = "You don't have access to this. Ask your admin.";
 
 export const API_BASE_URL = `${BASE_URL}/api/v1`;
 

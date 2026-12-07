@@ -154,10 +154,10 @@ async def test_create_permission_enforcement(client: AsyncClient, frontdesk_auth
     response = await client.post("/api/v1/treatments", json=payload, headers=frontdesk_auth_headers)
     assert response.status_code == 403
 
-    # Override to ALL
+    # L-PERM rule 5: not even a stored override lets front desk write clinical records.
     await create_user_permission(db_session, user.id, user.clinic_id, "treatments.create", CapabilityScope.ALL)
     response = await client.post("/api/v1/treatments", json=payload, headers=frontdesk_auth_headers)
-    assert response.status_code == 201
+    assert response.status_code == 403
 
 async def test_create_own_must_be_self(client: AsyncClient, therapist_auth_headers: dict, patient: Patient, other_therapist: User):
     # Therapist has OWN scope. Try to create for other therapist

@@ -63,6 +63,21 @@ class BillingConflictError(Exception):
     """Raised when a billing action conflicts with the resource's current state."""
 
 
+class BillingDiscountPermissionError(Exception):
+    """Raised when a discount above the D-041 limit needs the extra permission."""
+
+
+def _discount_over_limit(
+    subtotal: Decimal, discount_amount: Decimal, discount_percent: Decimal | None
+) -> bool:
+    # A percent discount is judged by its percent: the rupee amount is rounded
+    # to paise and can sit a fraction above 20% of the subtotal (20% of 333.33
+    # is 66.67), which must not count at exactly 20%.
+    if discount_percent is not None:
+        return discount_percent > DISCOUNT_REASON_THRESHOLD
+    return discount_amount > subtotal * Decimal(DISCOUNT_REASON_THRESHOLD) / Decimal("100")
+
+
 def _validated_discount_reason(
     subtotal: Decimal,
     discount_amount: Decimal,
@@ -70,15 +85,7 @@ def _validated_discount_reason(
     reason: str | None,
 ) -> str | None:
     normalized = reason.strip() if reason is not None else None
-    # A percent discount is judged by its percent: the rupee amount is rounded
-    # to paise and can sit a fraction above 20% of the subtotal (20% of 333.33
-    # is 66.67), which must not ask for a reason at exactly 20%.
-    if discount_percent is not None:
-        reason_required = discount_percent > DISCOUNT_REASON_THRESHOLD
-    else:
-        reason_required = (
-            discount_amount > subtotal * Decimal(DISCOUNT_REASON_THRESHOLD) / Decimal("100")
-        )
+    reason_required = _discount_over_limit(subtotal, discount_amount, discount_percent)
     if reason_required and not normalized:
         raise BillingPayloadValidationError(
             "discount_reason is required for discounts greater than 20%."
@@ -284,7 +291,14 @@ class BillingService:
 
     # --- Invoice Methods ---
 
-    async def create_invoice(self, clinic_id: UUID, payload: InvoiceCreate, user_id: UUID | None = None) -> Invoice:
+    async def create_invoice(
+        self,
+        clinic_id: UUID,
+        payload: InvoiceCreate,
+        user_id: UUID | None = None,
+        *,
+        allow_large_discount: bool = True,
+    ) -> Invoice:
         """Create a clinic-scoped invoice with line items, calculating subtotal and total."""
 
         patient = await self.patient_repository.get_by_patient_id(
@@ -363,6 +377,8 @@ class BillingService:
         if total_amount < Decimal("0.00"):
             raise BillingValidationError("Total invoice amount cannot be negative.")
 
+        if not allow_large_discount and _discount_over_limit(subtotal, discount_amount, payload.discount_percent):
+            raise BillingDiscountPermissionError()
         discount_reason = _validated_discount_reason(
             subtotal, discount_amount, payload.discount_percent, payload.discount_reason
         )
@@ -477,7 +493,12 @@ class BillingService:
         )
 
     async def update_invoice(
-        self, clinic_id: UUID, invoice_id: UUID, payload: InvoiceUpdate
+        self,
+        clinic_id: UUID,
+        invoice_id: UUID,
+        payload: InvoiceUpdate,
+        *,
+        allow_large_discount: bool = True,
     ) -> Invoice:
         """Update an invoice for the clinic."""
 
@@ -517,6 +538,11 @@ class BillingService:
         # discount. Invoices issued before the rule existed may carry a large
         # discount with no reason; editing notes or cancelling them must work.
         if sent & {"discount_amount", "discount_percent", "discount_reason"}:
+            # Only a change of the discount needs the extra permission; sending
+            # back the discount an invoice already has does not.
+            changed = (discount_amount, discount_percent) != (invoice.discount_amount, invoice.discount_percent)
+            if changed and not allow_large_discount and _discount_over_limit(invoice.subtotal, discount_amount, discount_percent):
+                raise BillingDiscountPermissionError()
             update_data["discount_reason"] = _validated_discount_reason(
                 invoice.subtotal,
                 discount_amount,

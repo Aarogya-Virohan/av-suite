@@ -223,7 +223,7 @@ export default function DashboardPage() {
   }, []);
 
   if (!canAccessModule('dashboard')) {
-    return <AccessRestricted message="Dashboard access is restricted." />;
+    return <AccessRestricted />;
   }
 
   const isLoading = canViewFinancials
@@ -246,9 +246,9 @@ export default function DashboardPage() {
 
         {!hasAnyDashboardView ? (
           <Card className="space-y-3 p-8 text-center">
-            <h3 className="text-lg font-bold text-ink">No Module Permissions Assigned</h3>
+            <h3 className="text-lg font-bold text-ink">Nothing to show yet</h3>
             <p className="mx-auto max-w-md text-sm text-muted">
-              Your account currently has no active feature permissions. Please contact your clinic administrator to grant access to patients, appointments, analytics, or other clinic modules.
+              Your account has no access areas switched on. Ask your admin.
             </p>
           </Card>
         ) : isLoading ? (

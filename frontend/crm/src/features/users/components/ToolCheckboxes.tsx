@@ -17,7 +17,7 @@ interface Props {
 export function ToolCheckboxes({ value, onChange, available, role, disabled }: Props) {
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">Tool Access</legend>
+      <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">Tool access</legend>
       {TOOL_KEYS.map((key) => {
         if (available?.[key] === false) return null;
         const checked = value.includes(key);

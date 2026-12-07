@@ -38,6 +38,10 @@ class PatientDocumentUpdate(BaseModel):
 class PatientDocumentResponse(PatientDocumentBase):
     """Schema representing a full patient document record."""
 
+    # A restricted document (L-PERM) is sent without its details.
+    label: str
+    file_type: str
+    category: DocumentCategory | None
     id: UUID
     clinic_id: UUID
     patient_id: UUID
@@ -47,6 +51,10 @@ class PatientDocumentResponse(PatientDocumentBase):
     file_size: int | None
     created_at: datetime
     updated_at: datetime
+    uploaded_by_name: str | None = None
+    restricted: bool = False
+    can_open: bool = True
+    can_remove: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

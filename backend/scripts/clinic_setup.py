@@ -16,10 +16,10 @@ What it does, in order, and only what differs from the database (idempotent):
      written to a 0600 credentials file, never printed). An email that already
      belongs to another clinic is skipped with a warning (audit AUD-01: never
      attach another clinic's account). Existing passwords are never changed.
-  5. access: for therapist / front desk users, the capability set
-     (role preset + tool checkboxes + explicit overrides) is written through
-     PUT /users/{id}/permissions when it differs. Admins keep the admin
-     template.
+  5. access: set ONLY for users this run creates. They get the standard access
+     of their role (or the YAML preset / overrides) and the YAML tool
+     checkboxes. The access of an existing user is never overwritten or synced:
+     change it in Settings > User Management. Admins keep the admin template.
 
 Writes go through the real API in-process (validation, audit log), except
 workspace_products, which has no clinic-side route while the marketplace is
@@ -47,6 +47,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.core.access_areas import FRONT_DESK_BLOCKED, default_rows  # noqa: E402
+from app.core.tool_capabilities import ENFORCED_KEYS  # noqa: E402
 from scripts.safety import guard_or_exit  # noqa: E402
 
 ROLES = ("admin", "therapist", "front_desk")
@@ -67,50 +69,13 @@ CLINIC_FIELDS = (
 LOGO_MAX_BYTES = 2 * 1024 * 1024  # same cap as report_letterhead.LOGO_MAX_BYTES
 LOGO_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
-# Role presets for non-admin users. Admins use the admin role template.
+# Role presets for non-admin users: the standard access of a new user
+# (app/core/access_areas.py). Admins use the admin role template.
 # Scopes: "all", "own" ("none" is the default for anything not listed).
 PRESETS: dict[str, dict[str, str]] = {
-    "therapist": {
-        "patients.view": "all",
-        "patients.create": "all",
-        "patients.edit": "all",
-        "leads.view": "all",
-        "appointments.view": "all",
-        "appointments.create": "all",
-        "appointments.edit": "own",
-        "treatments.view": "all",
-        "treatments.create": "all",
-        "treatments.edit": "own",
-        "assessments.view": "all",
-        "assessments.create": "all",
-        "assessments.edit": "own",
-        "documents.view": "all",
-        "documents.upload": "all",
-        "analytics.my_performance": "own",
-    },
-    "front_desk": {
-        "patients.view": "all",
-        "patients.create": "all",
-        "patients.edit": "all",
-        "leads.view": "all",
-        "leads.create": "all",
-        "leads.edit": "all",
-        "leads.convert": "all",
-        "appointments.view": "all",
-        "appointments.create": "all",
-        "appointments.edit": "all",
-        "appointments.delete": "all",
-        "invoices.view": "all",
-        "invoices.create": "all",
-        "payments.view": "all",
-        "payments.record": "all",
-        "packages.view": "all",
-        "packages.assign": "all",
-        "booking.view": "all",
-        "booking.approve": "all",
-        "booking.edit": "all",
-        "documents.view": "all",
-        "documents.upload": "all",
+    **{
+        role: {k: v for k, v in default_rows(role).items() if v != "none"}
+        for role in ("therapist", "front_desk")
     },
     "none": {},
 }
@@ -167,7 +132,8 @@ class UserSpec:
         for tool in self.tools:
             merged.update(TOOL_CAPABILITIES[tool])
         merged.update(self.permissions)
-        return {k: v for k, v in merged.items() if v != "none"}
+        blocked = FRONT_DESK_BLOCKED if self.role == "front_desk" else frozenset()
+        return {k: v for k, v in merged.items() if v != "none" and k not in blocked}
 
 
 @dataclass
@@ -264,6 +230,8 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> SetupConfig:
                 validate_capability_scope(key, scope)
             except ValueError as exc:
                 raise ConfigError(f"{where}.permissions: {exc}") from exc
+        if role == "front_desk" and any(k in FRONT_DESK_BLOCKED and v != "none" for k, v in perms.items()):
+            raise ConfigError(f"{where}.permissions: clinical records are not available for front desk.")
         if role == "admin" and (preset or user_tools or perms):
             raise ConfigError(f"{where}: admins use the admin template; drop preset/tools/permissions.")
         users.append(
@@ -399,7 +367,6 @@ async def apply_config(
     from app.models.membership import Membership
     from app.models.product import WorkspaceProduct
     from app.models.user import User
-    from app.models.user_permission import UserPermission
     from app.schemas.auth import RegisterRequest
     from app.services.audit import log_event_safely
     from app.services.auth_service import register_user
@@ -533,9 +500,6 @@ async def apply_config(
                 await db.scalars(select(User).where(User.email.in_([s.email for s in cfg.users])))
             ).all()
         }
-        perm_rows: dict[Any, dict[str, str]] = {}
-        for p in (await db.scalars(select(UserPermission).where(UserPermission.clinic_id == clinic_id))).all():
-            perm_rows.setdefault(p.user_id, {})[p.capability_key] = p.scope.value
 
     if changes:
         shown = {k: ("<logo>" if k == "branding_logo_url" else v) for k, v in changes.items()}
@@ -549,12 +513,7 @@ async def apply_config(
                 user, membership = members[spec.email]
                 if membership.role.value != spec.role:
                     _say(result, f"WARNING user {spec.email}: role is {membership.role.value}, YAML says {spec.role}; role changes are not done by this script.")
-                want = spec.desired_permissions()
-                have = {k: v for k, v in perm_rows.get(user.id, {}).items() if v != "none"}
-                if spec.role != "admin" and want != have:
-                    _say(result, f"{tag}user {spec.email}: permissions {len(have)} -> {len(want)} keys")
-                else:
-                    _say(result, f"user {spec.email}: unchanged")
+                _say(result, f"user {spec.email}: exists, access left as it is")
             elif spec.email in existing_users:
                 _say(result, f"WARNING user {spec.email}: account belongs to another clinic; skipped (AUD-01).")
             else:
@@ -570,54 +529,51 @@ async def apply_config(
                 user, membership = members[spec.email]
                 if membership.role.value != spec.role:
                     _say(result, f"WARNING user {spec.email}: role is {membership.role.value}, YAML says {spec.role}; role changes are not done by this script.")
-                user_id = user.id
-            elif spec.email in existing_users:
+                result.user_ids[spec.email] = user.id
+                # Decision 8: no silent change to someone who already exists.
+                _say(result, f"user {spec.email}: exists, access left as it is")
+                continue
+            if spec.email in existing_users:
                 # POST /users would attach another clinic's account (AUD-01). Never do that.
                 _say(result, f"WARNING user {spec.email}: account belongs to another clinic; skipped (AUD-01).")
                 continue
-            else:
-                password = gen(spec.email) or secrets.token_urlsafe(12)
-                created = await api.call(
-                    "POST",
-                    "/users",
-                    json={
-                        "email": spec.email,
-                        "role": spec.role,
-                        "password": password,
-                        "first_name": spec.first_name,
-                        "last_name": spec.last_name,
-                        "phone": spec.phone,
-                    },
-                )
-                user_id = created["id"]
-                result.new_credentials[spec.email] = password
-                _say(result, f"user {spec.email}: created as {spec.role}")
+            password = gen(spec.email) or secrets.token_urlsafe(12)
+            created = await api.call(
+                "POST",
+                "/users",
+                json={
+                    "email": spec.email,
+                    "role": spec.role,
+                    "password": password,
+                    "first_name": spec.first_name,
+                    "last_name": spec.last_name,
+                    "phone": spec.phone,
+                    "tools": spec.tools,
+                },
+            )
+            user_id = created["id"]
+            result.new_credentials[spec.email] = password
             result.user_ids[spec.email] = user_id
+            _say(result, f"user {spec.email}: created as {spec.role}")
 
+            # POST /users already gave the standard access of the role; write
+            # again only when the YAML asks for something else. Tool keys are
+            # handled by "tools" above.
             if spec.role == "admin":
                 continue
-            want = spec.desired_permissions()
-            have = {
-                k: v for k, v in perm_rows.get(_uuid(user_id), {}).items() if v != "none"
-            }
-            if want == have:
-                _say(result, f"user {spec.email}: permissions unchanged ({len(want)} keys)")
+            want = {k: v for k, v in spec.desired_permissions().items() if k not in ENFORCED_KEYS}
+            standard = {k: v for k, v in PRESETS[spec.role].items() if k not in ENFORCED_KEYS}
+            if want == standard:
                 continue
             await api.call(
                 "PUT",
                 f"/users/{user_id}/permissions",
                 json=[{"capability_key": k, "scope": v} for k, v in sorted(want.items())],
             )
-            _say(result, f"user {spec.email}: permissions set ({len(have)} -> {len(want)} keys)")
+            _say(result, f"user {spec.email}: access set from the YAML ({len(want)} keys)")
 
     result.user_ids.setdefault(owner_spec.email, owner.id)
     return result
-
-
-def _uuid(value):
-    import uuid
-
-    return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
 def write_credentials(path: Path, slug: str, creds: dict[str, str]) -> None:

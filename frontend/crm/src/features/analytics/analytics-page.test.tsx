@@ -16,7 +16,7 @@ vi.mock('../../components/layout/AppShell', () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('../../components/ui/AccessRestricted', () => ({
-  AccessRestricted: ({ message }: { message: string }) => <div>{message}</div>,
+  AccessRestricted: () => <div>no access</div>,
 }));
 vi.mock('../../config/permissions', () => ({
   canAccessModule: vi.fn(() => true),
@@ -273,7 +273,7 @@ describe('AnalyticsPage API integration', () => {
     useAuthStore.setState({ capabilities: {} });
     renderPage();
 
-    expect(screen.getByText('Analytics access is restricted for your role.')).toBeTruthy();
+    expect(screen.getByText('no access')).toBeTruthy();
     expect(mockedGet).not.toHaveBeenCalled();
   });
 });

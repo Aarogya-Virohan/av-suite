@@ -120,6 +120,18 @@ export function useUploadPatientDocument() {
   });
 }
 
+export function useRemovePatientDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ documentId }: { documentId: string; patientId: string }) => {
+      await apiClient.delete(`/documents/${documentId}`);
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: [...PATIENT_DOCUMENTS_QUERY_KEY, variables.patientId] });
+    },
+  });
+}
+
 /** Case ID formatter for this clinic: display_number -> "SPC-000123" (CRM-1). */
 export function usePatientCaseId() {
   const clinicName = useAuthStore((s) => s.clinic?.name);

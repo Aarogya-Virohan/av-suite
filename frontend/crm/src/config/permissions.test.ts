@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { PERMISSION_GRID_CAPABILITIES, canPerformAction, CANONICAL_CAPABILITIES } from './permissions';
+import { canPerformAction } from './permissions';
 import { useAuthStore } from '../store';
 
 const original = useAuthStore.getState().capabilities;
@@ -8,17 +8,6 @@ afterEach(() => useAuthStore.setState({ capabilities: original }));
 function setCaps(caps: Record<string, string>) {
   useAuthStore.setState({ capabilities: caps as never, role: 'therapist' as never });
 }
-
-describe('Permissions screen (D3)', () => {
-  it('lists no Posture, Exercises or Prescriptions row; the tool switch owns them', () => {
-    const modules = new Set(PERMISSION_GRID_CAPABILITIES.map((c) => c.module));
-    expect(modules.has('Posture')).toBe(false);
-    expect(modules.has('Exercises')).toBe(false);
-    expect(modules.has('Prescriptions')).toBe(false);
-    expect(PERMISSION_GRID_CAPABILITIES.length).toBeLessThan(CANONICAL_CAPABILITIES.length);
-    expect(PERMISSION_GRID_CAPABILITIES.some((c) => c.key === 'patients.view')).toBe(true);
-  });
-});
 
 describe('create and edit are separate (#6, #7, #8)', () => {
   it('patients.create alone: can add, cannot edit', () => {

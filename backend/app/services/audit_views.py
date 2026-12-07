@@ -41,6 +41,7 @@ KEY_ACTIONS = (
     "download",
     "export",
     "set_tool_access",
+    "set_access",
     "grant_permission",
     "revoke_permission",
     "psychosocial.data_deleted",

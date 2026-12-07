@@ -40,6 +40,8 @@ class UserCreate(UserBase):
     # BE-1: tool checkboxes to switch on for the new user. None / [] = none.
     # Keys: "psycho-social-screening", "exercise-library", "posture-tool".
     tools: list[str] | None = None
+    # L-PERM: access items to switch away from the role standard (needs permissions.edit).
+    access: dict[str, bool] | None = None
 
     @field_validator("password")
     @classmethod
@@ -117,3 +119,48 @@ class UserToolsRead(BaseModel):
     tools: dict[str, bool]
     available: dict[str, bool]
     labels: dict[str, str]
+
+
+class AccessItemRead(BaseModel):
+    """L-PERM: one access area or additional permission of a user."""
+
+    key: str
+    label: str
+    description: str
+    state: str  # on | off | partial
+    available: bool
+    note: str | None = None
+    standard: bool
+
+
+class AccessOptionsRead(BaseModel):
+    """L-PERM: the standard of a role, used while adding a user."""
+
+    role: UserRole
+    areas: list[AccessItemRead]
+    additional: list[AccessItemRead]
+
+
+class UserAccessRead(AccessOptionsRead):
+    user_id: UUID
+    name: str
+    tools: dict[str, bool]
+    tools_available: dict[str, bool]
+
+
+class UserAccessUpdate(BaseModel):
+    """L-PERM: PUT /users/{id}/access. Only the named items change.
+    `tools` (optional) = the full list of tools that should be on."""
+
+    access: dict[str, bool] = Field(default_factory=dict)
+    tools: list[str] | None = None
+
+
+class AccessChangeRead(BaseModel):
+    label: str
+    before: str
+    after: str
+
+
+class StandardAccessRead(BaseModel):
+    changes: list[AccessChangeRead]

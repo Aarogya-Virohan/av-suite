@@ -190,7 +190,7 @@ async def test_bucket_setting_toggle_disable(client: AsyncClient, auth_headers: 
         headers=upload_headers
     )
     assert upload_res.status_code == 403
-    assert "Documents bucket is disabled" in upload_res.json()["detail"]
+    assert "Documents are not switched on" in upload_res.json()["detail"]
 
     await db_session.execute(update(Clinic).where(Clinic.id == uuid.UUID(clinic_id)).values(is_documents_enabled=True))
     await db_session.commit()

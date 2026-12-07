@@ -48,7 +48,7 @@ describe('403 messages (#9)', () => {
   it('a 403 without a code never shows the raw capability key', async () => {
     failWith(403, { detail: 'Missing required capability: documents.upload' });
     const err = await apiClient.post('/documents', {}).catch((e) => e);
-    expect(err.message).toBe('You do not have permission for this action.');
+    expect(err.message).toBe("You don't have access to this. Ask your admin.");
   });
 
   it('a 403 with a known code keeps its own message', async () => {

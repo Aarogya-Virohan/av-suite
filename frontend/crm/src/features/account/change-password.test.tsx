@@ -71,7 +71,8 @@ describe('ChangePasswordForm', () => {
 
   it('sends current + new, stores the new token, clears the forced flag and the fields', async () => {
     useAuthStore.setState({ mustChangePassword: true });
-    post.mockResolvedValue({ data: { access_token: fakeJwt() } } as never);
+    const token = fakeJwt();
+    post.mockResolvedValue({ data: { access_token: token } } as never);
     get.mockResolvedValue({ data: { data: { user: { id: 'u1', email: 'asha@clinic.in', must_change_password: false }, capabilities: {} } } } as never);
     const onDone = vi.fn();
     wrap(<ChangePasswordForm forced onDone={onDone} />);
@@ -79,7 +80,7 @@ describe('ChangePasswordForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set my password' }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith('/auth/change-password', { current_password: 'Temp-Pass-1234', new_password: 'a-brand-new-one' });
-    expect(window.localStorage.getItem('token')).toBe(fakeJwt());
+    expect(window.localStorage.getItem('token')).toBe(token);
     expect(useAuthStore.getState().mustChangePassword).toBe(false);
     expect((screen.getByLabelText('New password') as HTMLInputElement).value).toBe('');
     // The password is never put in a toast.

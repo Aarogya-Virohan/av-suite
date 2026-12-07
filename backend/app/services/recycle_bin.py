@@ -6,6 +6,7 @@ from uuid import UUID
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import InvoiceRepository
 from app.repositories.document import PatientDocumentRepository
+from app.services.document_access import RESTRICTED_LABEL, is_clinical
 from app.repositories.lead import LeadRepository
 from app.repositories.patient import PatientRepository
 from app.schemas.recycle_bin import (
@@ -68,7 +69,7 @@ class RecycleBinService:
         return mapping[normalized]
 
     async def list_deleted(
-        self, clinic_id: UUID, resource_type: str | None = None
+        self, clinic_id: UUID, resource_type: str | None = None, *, show_clinical: bool = False
     ) -> list[RecycleBinItemResponse]:
         """List soft-deleted items across all or specified resources for the clinic."""
 
@@ -139,7 +140,7 @@ class RecycleBinService:
                         RecycleBinItemResponse(
                             id=doc.id,
                             resource_type="document",
-                            title=doc.label,
+                            title=doc.label if show_clinical or not is_clinical(doc.category) else RESTRICTED_LABEL,
                             deleted_at=doc.deleted_at,
                             deleted_by=doc.deleted_by,
                         )

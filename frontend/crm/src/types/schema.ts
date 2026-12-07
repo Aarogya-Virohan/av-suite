@@ -1579,6 +1579,8 @@ export interface paths {
          *     no details about that account. Users are never attached across clinics
          *     from here; multi-clinic staff are a platform action (console / script).
          *     BE-1: optional `tools` switches on tool checkboxes (needs permissions.edit).
+         *     L-PERM: a new therapist or front desk user starts with the standard access of
+         *     the role; optional `access` switches items away from it (needs permissions.edit).
          */
         post: operations["create_user_api_v1_users_post"];
         delete?: never;
@@ -1605,6 +1607,74 @@ export interface paths {
          */
         put: operations["put_user_tools_api_v1_users__user_id__tools_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/access-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Access Options
+         * @description L-PERM: what a new user of this role starts with.
+         */
+        get: operations["get_access_options_api_v1_users_access_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User Access
+         * @description L-PERM: access areas, additional permissions and tools of one user.
+         */
+        get: operations["get_user_access_api_v1_users__user_id__access_get"];
+        /**
+         * Put User Access
+         * @description L-PERM: switch the named access items; optionally set the tool list. All or nothing.
+         */
+        put: operations["put_user_access_api_v1_users__user_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/access/standard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Standard Access
+         * @description L-PERM: what "Apply standard access" would change. Writes nothing.
+         */
+        get: operations["preview_standard_access_api_v1_users__user_id__access_standard_get"];
+        put?: never;
+        /**
+         * Apply Standard Access
+         * @description L-PERM: give an existing user the standard access of their role. Tools are not touched.
+         */
+        post: operations["apply_standard_access_api_v1_users__user_id__access_standard_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1651,6 +1721,33 @@ export interface paths {
          * @description Remove a user from the clinic.
          */
         delete: operations["delete_user_api_v1_users__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset User Password
+         * @description D-045 / L-PERM: an admin, or someone with "Manage staff and access", gives a colleague of the SAME clinic a new temporary
+         *     password. It is shown once in this response, only its hash is stored, the
+         *     person must replace it at the next sign-in and every session they have ends.
+         *
+         *     Refused: yourself (use change password), someone who is not a staff member
+         *     of this clinic (404, no detail), an account that also works in another
+         *     workspace (409, a clinic must not be able to change a login used elsewhere)
+         *     and the organization owner (403, that is a Control Center action).
+         */
+        post: operations["reset_user_password_api_v1_users__user_id__reset_password_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2169,7 +2266,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Document
-         * @description Delete a patient document record.
+         * @description Remove a patient document (rule 6, see services/document_access.py).
          */
         delete: operations["delete_document_api_v1_documents__id__delete"];
         options?: never;
@@ -3331,6 +3428,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessChangeRead */
+        AccessChangeRead: {
+            /** Label */
+            label: string;
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
+        };
+        /**
+         * AccessItemRead
+         * @description L-PERM: one access area or additional permission of a user.
+         */
+        AccessItemRead: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** State */
+            state: string;
+            /** Available */
+            available: boolean;
+            /** Note */
+            note?: string | null;
+            /** Standard */
+            standard: boolean;
+        };
+        /**
+         * AccessOptionsRead
+         * @description L-PERM: the standard of a role, used while adding a user.
+         */
+        AccessOptionsRead: {
+            role: components["schemas"]["UserRole"];
+            /** Areas */
+            areas: components["schemas"]["AccessItemRead"][];
+            /** Additional */
+            additional: components["schemas"]["AccessItemRead"][];
+        };
         /** ActiveProductContext */
         ActiveProductContext: {
             /** Key */
@@ -5671,21 +5808,11 @@ export interface components {
          * @description Schema representing a full patient document record.
          */
         PatientDocumentResponse: {
-            /**
-             * Label
-             * @description Human readable title or document label.
-             */
+            /** Label */
             label: string;
-            /**
-             * File Type
-             * @description MIME type or file extension.
-             */
+            /** File Type */
             file_type: string;
-            /**
-             * @description Document classification category.
-             * @default other
-             */
-            category: components["schemas"]["DocumentCategory"];
+            category: components["schemas"]["DocumentCategory"] | null;
             /**
              * Notes
              * @description Optional notes or observations.
@@ -5724,6 +5851,23 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Uploaded By Name */
+            uploaded_by_name?: string | null;
+            /**
+             * Restricted
+             * @default false
+             */
+            restricted: boolean;
+            /**
+             * Can Open
+             * @default true
+             */
+            can_open: boolean;
+            /**
+             * Can Remove
+             * @default false
+             */
+            can_remove: boolean;
         };
         /**
          * PatientDocumentUpdate
@@ -6603,6 +6747,14 @@ export interface components {
                 [key: string]: string;
             }[];
         };
+        /** ResponseEnvelope[AccessOptionsRead] */
+        ResponseEnvelope_AccessOptionsRead_: {
+            data?: components["schemas"]["AccessOptionsRead"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ResponseEnvelope[AggregatesOut] */
         ResponseEnvelope_AggregatesOut_: {
             data?: components["schemas"]["AggregatesOut"] | null;
@@ -6954,6 +7106,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ResponseEnvelope[StandardAccessRead] */
+        ResponseEnvelope_StandardAccessRead_: {
+            data?: components["schemas"]["StandardAccessRead"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ResponseEnvelope[SubmitOut] */
         ResponseEnvelope_SubmitOut_: {
             data?: components["schemas"]["SubmitOut"] | null;
@@ -6973,6 +7133,14 @@ export interface components {
         /** ResponseEnvelope[TokenResponse] */
         ResponseEnvelope_TokenResponse_: {
             data?: components["schemas"]["TokenResponse"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ResponseEnvelope[UserAccessRead] */
+        ResponseEnvelope_UserAccessRead_: {
+            data?: components["schemas"]["UserAccessRead"] | null;
             /** Meta */
             meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
                 [key: string]: unknown;
@@ -7710,6 +7878,11 @@ export interface components {
          * @enum {string}
          */
         Specialty: "physiotherapy" | "chiropractic" | "osteopathy" | "massage" | "acupuncture" | "ortho" | "neuro" | "cardiopulm" | "sports" | "paeds" | "general" | "other";
+        /** StandardAccessRead */
+        StandardAccessRead: {
+            /** Changes */
+            changes: components["schemas"]["AccessChangeRead"][];
+        };
         /** SubmitOut */
         SubmitOut: {
             /** Instrument Id */
@@ -8082,6 +8255,42 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** UserAccessRead */
+        UserAccessRead: {
+            role: components["schemas"]["UserRole"];
+            /** Areas */
+            areas: components["schemas"]["AccessItemRead"][];
+            /** Additional */
+            additional: components["schemas"]["AccessItemRead"][];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Name */
+            name: string;
+            /** Tools */
+            tools: {
+                [key: string]: boolean;
+            };
+            /** Tools Available */
+            tools_available: {
+                [key: string]: boolean;
+            };
+        };
+        /**
+         * UserAccessUpdate
+         * @description L-PERM: PUT /users/{id}/access. Only the named items change.
+         *     `tools` (optional) = the full list of tools that should be on.
+         */
+        UserAccessUpdate: {
+            /** Access */
+            access?: {
+                [key: string]: boolean;
+            };
+            /** Tools */
+            tools?: string[] | null;
+        };
         /**
          * UserCreate
          * @description User creation payload with AV Suite first/last name compatibility.
@@ -8113,6 +8322,10 @@ export interface components {
             last_name?: string | null;
             /** Tools */
             tools?: string[] | null;
+            /** Access */
+            access?: {
+                [key: string]: boolean;
+            } | null;
         };
         /**
          * UserPermissionCreate
@@ -8330,6 +8543,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    reset_user_password_api_v1_users__user_id__reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     products_api_v1_platform_products_get: {
         parameters: {
             query?: never;
@@ -11023,6 +11267,165 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResponseEnvelope_UserToolsRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_access_options_api_v1_users_access_options_get: {
+        parameters: {
+            query: {
+                role: components["schemas"]["UserRole"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_AccessOptionsRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_access_api_v1_users__user_id__access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_UserAccessRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_user_access_api_v1_users__user_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserAccessUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_UserAccessRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_standard_access_api_v1_users__user_id__access_standard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_StandardAccessRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_standard_access_api_v1_users__user_id__access_standard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_UserAccessRead_"];
                 };
             };
             /** @description Validation Error */

@@ -108,6 +108,7 @@ function LeadsPageContent() {
   const canCreateLead = hasCapability('leads.create');
   const canConvertLead = hasCapability('leads.convert');
   const canEditLead = hasCapability('leads.edit');
+  const canExportLeads = hasCapability('leads.export');
 
   const { data: leads = [], isLoading } = useLeads(undefined, hasAccess);
   const updateStage = useUpdateLeadStage();
@@ -217,7 +218,7 @@ function LeadsPageContent() {
 
   if (!hasAccess) {
     // AccessRestricted renders its own AppShell.
-    return <AccessRestricted message="You do not have permission to view or manage leads." />;
+    return <AccessRestricted />;
   }
 
   const filteredLeads = leads.filter((lead) => {
@@ -302,16 +303,18 @@ function LeadsPageContent() {
                     <BarChart3 className="h-4 w-4" />
                     <span className="hidden sm:inline">Monthly</span>
                   </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={handleExport}
-                    disabled={isExporting}
-                    aria-label="Export CSV"
-                    title="Download the leads that match this view as a CSV file (opens in Excel)"
-                  >
-                    {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                    <span className="hidden sm:inline">Export CSV</span>
-                  </Button>
+                  {canExportLeads && (
+                    <Button
+                      variant="secondary"
+                      onClick={handleExport}
+                      disabled={isExporting}
+                      aria-label="Export CSV"
+                      title="Download the leads that match this view as a CSV file (opens in Excel)"
+                    >
+                      {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                      <span className="hidden sm:inline">Export CSV</span>
+                    </Button>
+                  )}
                 </>
               )}
               <SegmentGroup>

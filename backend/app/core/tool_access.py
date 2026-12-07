@@ -133,8 +133,10 @@ async def apply_tools(
     target_id: UUID,
     target_role: UserRole | str,
     enabled: Iterable[str],
+    audit: bool = True,
 ) -> dict[str, bool]:
     """Set the user's tool checkboxes to exactly `enabled`. Caller commits.
+    With audit=False the caller writes the set_tool_access entry itself.
 
     Raises 400 TOOL_NOT_IN_PLAN when a tool is switched on that the clinic is
     not entitled to, and passes on the Tool 03 clinical-grant 403s.
@@ -205,6 +207,9 @@ async def apply_tools(
             )
             existing[key] = scope
         after = tools_state(role, existing)
+        if not audit:
+            await db.flush()
+            return after
         await AuditLogService(AuditLogRepository(db)).log_event(
             clinic_id=clinic_id,
             user_id=actor_id,
