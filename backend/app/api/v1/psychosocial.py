@@ -11,10 +11,13 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.core.dependencies import AuthenticatedContextDep, SessionDep, require_capability
 from app.enums.permission import CapabilityScope
+from app.enums.user import UserRole
 from app.models.patient import Patient
 from app.models.psychosocial import PsychosocialAssignment, PsychosocialSession
 from app.schemas.envelope import MetaPagination, ResponseEnvelope
 from app.schemas.psychosocial import (
+    LinkRequestDecisionOut,
+    LinkRequestOut,
     AggregatesOut,
     AssignmentCreatedOut,
     AssignmentOut,
@@ -66,6 +69,7 @@ from app.services import psychosocial_schedule as schedules
 from app.services import psychosocial_settings as clinic_config
 from app.services import psychosocial_aggregates as stats
 from app.services import psychosocial_contacts as contacts
+from app.services import psychosocial_link_requests as link_requests
 from app.services import psychosocial_share as sharing
 from app.screening.share import ADVICE_CHIPS, ADVICE_MAX, CUSTOM_LINKS_MAX, RESOURCES, RESOURCES_BY_KEY
 from app.screening.aggregates import MIN_CELL
@@ -187,8 +191,8 @@ async def assign_screeners(
         user_id=ctx.user.id,
         patient_id=patient_id,
         instrument_ids=list(payload.instruments),
-        expires_in_days=payload.expires_in_days,
         repeat_every_days=payload.repeat_every_weeks * 7 if payload.repeat_every_weeks else None,
+        repeat_on=payload.repeat_on,
         allow_recent=payload.allow_recent,
     )
     names = await svc.user_names(db, {ctx.user.id})
@@ -392,7 +396,6 @@ async def reissue_link(
         clinic_id=ctx.clinic.id,
         user_id=ctx.user.id,
         assignment_id=assignment_id,
-        expires_in_days=payload.expires_in_days,
     )
     names = await svc.user_names(db, {assignment.assigned_by})
     return ResponseEnvelope(
@@ -401,6 +404,84 @@ async def reissue_link(
             screener_path=svc.screener_path(token),
         )
     )
+
+
+# --- "new link" requests from patients --------------------------------------
+@router.get("/psychosocial/link-requests", response_model=ResponseEnvelope[list[LinkRequestOut]])
+async def list_link_requests(
+    ctx: AuthenticatedContextDep,
+    db: SessionDep,
+    _scope: CapabilityScope = Depends(require_capability("screening.assign")),
+):
+    # Front desk sends links but does not decide on them, so nothing is listed.
+    if ctx.membership_role == UserRole.FRONT_DESK:
+        return ResponseEnvelope(data=[])
+    rows = await link_requests.list_pending(db, clinic_id=ctx.clinic.id)
+    return ResponseEnvelope(
+        data=[
+            LinkRequestOut(
+                id=request.id,
+                assignment_id=assignment.id,
+                patient_id=patient.id,
+                patient_name=f"{patient.first_name} {patient.last_name}".strip(),
+                screeners=[
+                    get_instrument(s.instrument_id, s.instrument_version).short_name
+                    for s in sorted(assignment.sessions, key=lambda s: s.position)
+                ],
+                sent_at=assignment.created_at,
+                requested_at=request.requested_at,
+            )
+            for request, assignment, patient in rows
+        ]
+    )
+
+
+async def _decide(db, ctx, request_id: uuid.UUID, approve: bool) -> ResponseEnvelope:
+    if ctx.membership_role == UserRole.FRONT_DESK:
+        raise svc.error(
+            status.HTTP_403_FORBIDDEN,
+            "REQUEST_NOT_ALLOWED",
+            "Please ask a therapist or the clinic admin to look at this request.",
+        )
+    request, assignment, patient = await link_requests.decide(
+        db, clinic_id=ctx.clinic.id, user_id=ctx.user.id, request_id=request_id, approve=approve
+    )
+    return ResponseEnvelope(
+        data=LinkRequestDecisionOut(
+            id=request.id,
+            status=request.status,
+            patient_name=f"{patient.first_name} {patient.last_name}".strip(),
+            patient_first_name=patient.first_name,
+            patient_phone=patient.phone if approve else None,
+            expires_at=assignment.expires_at if approve else None,
+        )
+    )
+
+
+@router.post(
+    "/psychosocial/link-requests/{request_id}/approve",
+    response_model=ResponseEnvelope[LinkRequestDecisionOut],
+)
+async def approve_link_request(
+    request_id: uuid.UUID,
+    ctx: AuthenticatedContextDep,
+    db: SessionDep,
+    _scope: CapabilityScope = Depends(require_capability("screening.assign")),
+):
+    return await _decide(db, ctx, request_id, True)
+
+
+@router.post(
+    "/psychosocial/link-requests/{request_id}/decline",
+    response_model=ResponseEnvelope[LinkRequestDecisionOut],
+)
+async def decline_link_request(
+    request_id: uuid.UUID,
+    ctx: AuthenticatedContextDep,
+    db: SessionDep,
+    _scope: CapabilityScope = Depends(require_capability("screening.assign")),
+):
+    return await _decide(db, ctx, request_id, False)
 
 
 # --- review -----------------------------------------------------------------

@@ -439,3 +439,23 @@ export interface PatientReport {
   summary: { short_name: string; score: number; max_score: number; phrase: string }[];
   resources: { title: string; description: string | null; url: string | null; domain: string | null; phones: { label: string; tel: string }[] }[];
 }
+
+// --- "new link" requests (6 Dec 2026) ----------------------------------------
+export interface LinkRequest {
+  id: string;
+  assignment_id: string;
+  patient_id: string;
+  patient_name: string;
+  screeners: string[];
+  sent_at: string;
+  requested_at: string;
+}
+
+export interface LinkRequestDecision {
+  id: string;
+  status: 'approved' | 'declined';
+  patient_name: string;
+  patient_first_name: string;
+  patient_phone: string | null;
+  expires_at: string | null;
+}

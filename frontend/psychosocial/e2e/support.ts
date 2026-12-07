@@ -25,6 +25,28 @@ async function login(request: APIRequestContext, email: string, password: string
   return data.access_token;
 }
 
+/**
+ * An account an admin creates starts on a temporary password and has to set
+ * its own before anything else works. Returns the id; `password` is the one
+ * the person ends up with.
+ */
+export async function addUser(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+  data: { email: string; password: string } & Record<string, unknown>,
+): Promise<{ id: string }> {
+  const temporary = `Temporary-${data.password}`;
+  const user = await ok<{ id: string }>(await request.post(`${API}/users`, { headers, data: { ...data, password: temporary } }));
+  const token = await login(request, data.email, temporary);
+  await ok(
+    await request.post(`${API}/auth/change-password`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { current_password: temporary, new_password: data.password },
+    }),
+  );
+  return user;
+}
+
 /** A fresh clinic with the screening product, one therapist and one patient. */
 export async function makeClinic(request: APIRequestContext): Promise<Clinic> {
   const tag = Math.random().toString(36).slice(2, 8);
@@ -39,12 +61,10 @@ export async function makeClinic(request: APIRequestContext): Promise<Clinic> {
   await ok(await request.post(`${API}/marketplace/products/psycho-social-screening/install`, { headers: admin }));
 
   const therapistEmail = `physio_${tag}@e2e-avsuite.in`;
-  const therapist = await ok<{ id: string }>(
-    await request.post(`${API}/users`, {
-      headers: admin,
-      data: { name: 'Arjun Mehta', first_name: 'Arjun', last_name: 'Mehta', email: therapistEmail, password, role: 'therapist' },
-    }),
-  );
+  const therapist = await addUser(request, admin, {
+    name: 'Arjun Mehta', first_name: 'Arjun', last_name: 'Mehta', email: therapistEmail, password, role: 'therapist',
+    tools: ['psycho-social-screening'],
+  });
   await ok(
     await request.put(`${API}/users/${therapist.id}/permissions`, {
       headers: admin,
@@ -85,7 +105,7 @@ export async function assignVia(
   const data = await ok<{ screener_path: string }>(
     await request.post(`${API}/patients/${patientId}/psychosocial/sessions`, {
       headers: { Authorization: `Bearer ${token}` },
-      data: { instruments, expires_in_days: 7, ...(allowRecent ? { allow_recent: true } : {}) },
+      data: { instruments, ...(allowRecent ? { allow_recent: true } : {}) },
     }),
   );
   return data.screener_path;

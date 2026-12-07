@@ -24,19 +24,19 @@ export function errorClinic(err: unknown): string | undefined {
 export const ERROR_COPY: Record<string, { title: string; body: string }> = {
   LINK_NOT_FOUND: {
     title: 'This link is not valid',
-    body: 'Please check that you opened the full link, or ask your healthcare provider to send a new one.',
+    body: 'Please check that you opened the full link, or ask the clinic for a new one.',
   },
   LINK_EXPIRED: {
-    title: 'This link has expired',
-    body: 'For your security, this screening link has expired. Please contact your healthcare provider to request a new link.',
+    title: 'This link is no longer active',
+    body: 'You can ask the clinic for a new one.',
   },
   LINK_CANCELLED: {
     title: 'This link is no longer active',
-    body: 'Your healthcare provider has closed it. If you think this is a mistake, please contact them.',
+    body: 'You can ask the clinic for a new one.',
   },
   ALREADY_COMPLETED: {
-    title: 'You have already completed this screening',
-    body: 'Thank you. If you need to update your answers, please contact your healthcare provider.',
+    title: 'Your answers have been received. Thank you.',
+    body: '',
   },
   ALREADY_ANSWERED: {
     title: 'You have already answered',
@@ -44,7 +44,7 @@ export const ERROR_COPY: Record<string, { title: string; body: string }> = {
   },
   SCREENING_UNAVAILABLE: {
     title: 'This screening is not available right now',
-    body: 'Please contact your healthcare provider directly.',
+    body: 'Please contact your clinic.',
   },
   RATE_LIMITED: {
     title: 'Please wait a moment',
@@ -54,6 +54,12 @@ export const ERROR_COPY: Record<string, { title: string; body: string }> = {
     title: 'We could not connect',
     body: 'Please check your internet connection and try again. Any answers already sent are saved.',
   },
+};
+
+/** For anything unexpected: a patient never sees a technical message. */
+export const FALLBACK_COPY = {
+  title: 'Something went wrong',
+  body: 'Please try again. If this keeps happening, your clinic can help.',
 };
 
 export function Shell({

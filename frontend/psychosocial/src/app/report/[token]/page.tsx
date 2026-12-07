@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
 import type { PatientReport, ReportGate } from '@/lib/types';
 import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
-import { ERROR_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { ERROR_COPY, FALLBACK_COPY, Shell, errorClinic } from '@/components/screening/public';
 
 type Phase =
   | { kind: 'loading' }
@@ -26,8 +26,8 @@ const REPORT_ERRORS: Record<string, { title: string; body: string }> = {
     body: 'Your healthcare provider has stopped sharing it. Please contact them if you need it again.',
   },
   LINK_EXPIRED: {
-    title: 'This link has expired',
-    body: 'For your security, report links stop working after a while. Please ask your healthcare provider to share it again.',
+    title: 'This link is no longer active',
+    body: 'You can ask the clinic to share your report again.',
   },
 };
 
@@ -95,7 +95,7 @@ export default function SharedReportPage() {
   }
 
   if (phase.kind === 'error') {
-    const copy = (phase.code && (REPORT_ERRORS[phase.code] ?? ERROR_COPY[phase.code])) || { title: 'Something went wrong', body: phase.message };
+    const copy = (phase.code && (REPORT_ERRORS[phase.code] ?? ERROR_COPY[phase.code])) || FALLBACK_COPY;
     const retry = phase.code === null || phase.code === 'NETWORK' || phase.code === 'RATE_LIMITED';
     return (
       <Shell>
@@ -106,7 +106,7 @@ export default function SharedReportPage() {
           <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
             {copy.title}
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p>
+          {copy.body ? <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p> : null}
           {retry ? (
             <Button className="mt-6 h-12 px-6" onClick={() => window.location.reload()}>
               Try again

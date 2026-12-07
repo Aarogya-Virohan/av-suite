@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Copy, Loader2, MessageCircle } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDate } from '@/lib/format';
-import { clinicDefaultRepeat, repeatOptionsWith } from '@/lib/schedule';
+import { formatDateTime } from '@/lib/format';
+import { clinicDefaultRepeat, repeatDateProblem, todayIso } from '@/lib/schedule';
 import { PATIENT_TITLES, STAFF_INSTRUMENTS } from '@/lib/severity';
 import type { AssignmentCreated, InstrumentId, InstrumentSummary, Patient, Schedule } from '@/lib/types';
 import { screenerMessage, whatsappLink } from '@/lib/whatsapp';
@@ -14,9 +14,8 @@ import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { InfoNote } from './indicators';
 import { useMe } from '@/components/staff/session-context';
+import { RepeatPicker } from './RepeatPicker';
 import { BASE_PATH } from '@/lib/hub';
-
-const EXPIRY_OPTIONS = [3, 7, 14, 30];
 
 export function LinkReady({
   patient,
@@ -37,7 +36,7 @@ export function LinkReady({
     clinicName: me.active_workspace?.name ?? 'Your clinic',
     url,
     minutes,
-    expires: formatDate(created.assignment.expires_at),
+    expires: formatDateTime(created.assignment.expires_at),
   });
   const wa = whatsappLink(patient.phone, message);
 
@@ -50,8 +49,8 @@ export function LinkReady({
         <div>
           <p className="font-display font-bold">Link ready</p>
           <p className="text-sm text-ink-2">
-            {created.assignment.sessions.map((s) => s.short_name).join(', ')} · valid until{' '}
-            {formatDate(created.assignment.expires_at)}
+            {created.assignment.sessions.map((s) => s.short_name).join(', ')} · works for 24 hours, until{' '}
+            {formatDateTime(created.assignment.expires_at)}
           </p>
         </div>
       </div>
@@ -152,10 +151,11 @@ function AssignForm({
 }) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<InstrumentId[]>(initialSelected);
-  const [days, setDays] = useState(7);
-  // null = not touched, so the clinic default applies. '' = just once.
-  // A select needs string values.
+  // null = not touched, so the clinic default applies. '' = just once,
+  // a number = every N weeks, 'date' = from the picked date.
   const [repeatChoice, setRepeatChoice] = useState<string | null>(null);
+  const [pickedDate, setPickedDate] = useState('');
+  const [today] = useState(() => todayIso());
   const [error, setError] = useState<string | null>(null);
   // Same screener sent in the last 14 days (S-D-038): ask once more.
   const [recent, setRecent] = useState<string | null>(null);
@@ -177,14 +177,12 @@ function AssignForm({
     ? clinicDefaultRepeat(selected, instruments.data ?? [], running)
     : { weeks: null, mixed: false, hint: null };
   const repeat = repeatChoice ?? (clinicDefault.weeks ? String(clinicDefault.weeks) : '');
-  const repeatOptions = repeatOptionsWith(repeat ? Number(repeat) : null);
 
   const assign = useMutation({
     mutationFn: (allowRecent: boolean) =>
       api.post<AssignmentCreated>(`/patients/${patient.id}/psychosocial/sessions`, {
         instruments: selected,
-        expires_in_days: days,
-        ...(repeat ? { repeat_every_weeks: Number(repeat) } : {}),
+        ...(repeat === 'date' ? { repeat_on: pickedDate } : repeat ? { repeat_every_weeks: Number(repeat) } : {}),
         ...(allowRecent ? { allow_recent: true } : {}),
       }),
     onSuccess: (data) => {
@@ -208,6 +206,7 @@ function AssignForm({
   return (
     <form
       className="space-y-6"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         setError(null);
@@ -216,15 +215,14 @@ function AssignForm({
           setError('Choose at least one questionnaire.');
           return;
         }
+        const dateProblem = repeat === 'date' ? repeatDateProblem(pickedDate, today) : null;
+        if (dateProblem) {
+          setError(dateProblem);
+          return;
+        }
         assign.mutate(false);
       }}
     >
-      {error ? (
-        <p role="alert" className="rounded-[10px] bg-danger-wash px-3 py-2 text-sm text-danger">
-          {error}
-        </p>
-      ) : null}
-
       <fieldset>
         <legend className="mb-2 text-xs font-semibold text-ink-2">Questionnaires (the patient answers them in this order)</legend>
         {instruments.isPending ? (
@@ -269,42 +267,28 @@ function AssignForm({
         )}
       </fieldset>
 
-      <div>
-        <FieldLabel htmlFor="expiry">Link expires after</FieldLabel>
-        <select id="expiry" className={inputClass} value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          {EXPIRY_OPTIONS.map((d) => (
-            <option key={d} value={d}>
-              {d} days
-            </option>
-          ))}
-        </select>
-      </div>
+      <RepeatPicker
+        value={repeat}
+        onChange={(value) => {
+          setRepeatChoice(value);
+          setError(null);
+        }}
+        date={pickedDate}
+        onDateChange={(value) => {
+          setPickedDate(value);
+          setError(null);
+        }}
+        today={today}
+        defaultHint={repeatChoice === null ? clinicDefault.hint : null}
+      />
 
-      <div>
-        <FieldLabel htmlFor="repeat">Repeat</FieldLabel>
-        <select
-          id="repeat"
-          className={inputClass}
-          value={repeat}
-          onChange={(e) => setRepeatChoice(e.target.value)}
-          aria-describedby={clinicDefault.hint && repeatChoice === null ? 'repeat-default' : undefined}
-        >
-          {repeatOptions.map((o) => (
-            <option key={o.label} value={o.weeks ?? ''}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {clinicDefault.hint && repeatChoice === null ? (
-          <p id="repeat-default" className="mt-1.5 text-xs font-semibold text-ink-2">
-            {clinicDefault.hint}
-          </p>
-        ) : null}
-        <p className="mt-1.5 text-xs text-muted">
-          A repeat never sends anything by itself. When it is due again, the patient shows in the Due list and you
-          send the link as usual.
+      <InfoNote>The link works for 24 hours from the moment you create it.</InfoNote>
+
+      {error ? (
+        <p role="alert" className="rounded-[10px] bg-danger-wash px-3 py-2 text-sm text-danger">
+          {error}
         </p>
-      </div>
+      ) : null}
 
       {recent ? (
         <div role="alert" className="space-y-3 rounded-xl border border-warn/40 bg-warn-wash p-4 text-sm text-ink-2">

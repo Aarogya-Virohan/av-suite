@@ -6,11 +6,12 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Ban, CheckCircle2, ChevronLeft, ChevronRight, Clock, Hourglass, ListChecks, Loader2, Lock, Send } from 'lucide-react';
 import { api } from '@/lib/api';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import type { SentLink, SentLinkStatus } from '@/lib/types';
 import { Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
 import { useCan } from '@/components/staff/session-context';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
+import { LinkRequests, useLinkRequests } from '@/components/screening/LinkRequests';
 
 type Filter = 'all' | SentLinkStatus;
 
@@ -18,14 +19,14 @@ const FILTERS: { key: Filter; label: string; icon: React.ElementType }[] = [
   { key: 'all', label: 'All', icon: ListChecks },
   { key: 'pending', label: 'Pending', icon: Hourglass },
   { key: 'completed', label: 'Completed', icon: CheckCircle2 },
-  { key: 'expired', label: 'Expired', icon: Clock },
+  { key: 'expired', label: 'No longer active', icon: Clock },
   { key: 'cancelled', label: 'Cancelled', icon: Ban },
 ];
 
 const STATUS: Record<SentLinkStatus, { label: string; tone: BadgeTone }> = {
   pending: { label: 'Pending', tone: 'neutral' },
   completed: { label: 'Completed', tone: 'ok' },
-  expired: { label: 'Link expired', tone: 'warn' },
+  expired: { label: 'No longer active', tone: 'warn' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 
@@ -54,6 +55,9 @@ export default function SentLinksPage() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(1);
+
+  const requests = useLinkRequests();
+  const asked = new Set((requests.data ?? []).map((r) => r.assignment_id));
 
   const query = useQuery({
     queryKey: ['sent-links', filter, page],
@@ -127,6 +131,8 @@ export default function SentLinksPage() {
         subtitle="Every screener link the clinic has sent and whether the patient has answered. Results are not shown here."
       />
 
+      <LinkRequests />
+
       <SegmentGroup role="group" aria-label="Filter links">
         {FILTERS.map((f) => (
           <SegmentTab
@@ -180,7 +186,12 @@ export default function SentLinksPage() {
                   <td className="px-5 py-3.5">
                     <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
                     {r.status === 'pending' ? (
-                      <span className="block pt-1 text-xs text-muted">Valid until {formatDate(r.expires_at)}</span>
+                      <span className="block pt-1 text-xs text-muted">Works until {formatDateTime(r.expires_at)}</span>
+                    ) : null}
+                    {asked.has(r.id) ? (
+                      <span className="block pt-1.5">
+                        <Badge tone="active">New link requested</Badge>
+                      </span>
                     ) : null}
                   </td>
                   <td className="px-5 py-3.5 text-right">{action(r)}</td>
@@ -202,6 +213,7 @@ export default function SentLinksPage() {
                   </div>
                   <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
                 </div>
+                {asked.has(r.id) ? <Badge tone="active">New link requested</Badge> : null}
                 {action(r)}
               </li>
             ))}

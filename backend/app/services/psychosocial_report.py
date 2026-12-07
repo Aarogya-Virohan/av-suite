@@ -58,7 +58,7 @@ except (ImportError, OSError):  # pragma: no cover - native libs missing
     HTML = None
 
 IST = ZoneInfo("Asia/Kolkata")
-REPORT_TITLE = "Psycho-Social Screening Summary"
+REPORT_TITLE = "Psychosocial Screening Summary"
 
 REFERRAL_LABELS = {
     "referred_gp": "Referred to GP",

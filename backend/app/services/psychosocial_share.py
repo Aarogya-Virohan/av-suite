@@ -216,7 +216,7 @@ async def resolve_share(db: AsyncSession, token: str) -> PsychosocialSharedRepor
         )
     if state == "expired":
         raise svc.error(
-            status.HTTP_410_GONE, "LINK_EXPIRED", "This link has expired.",
+            status.HTTP_410_GONE, "LINK_EXPIRED", svc.LINK_NO_LONGER_ACTIVE,
             clinic_name=await svc.clinic_name(db, report.clinic_id),
         )
     if state == "locked":

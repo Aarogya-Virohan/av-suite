@@ -1,8 +1,10 @@
 import { formatDate } from './format';
 import type { InstrumentId, InstrumentSummary, Schedule } from './types';
 
-/** "every 4 weeks", "every 10 days" */
+/** "every 4 weeks", "every 6 months", "every 10 days" */
 export function intervalWords(days: number): string {
+  const months = Math.round(days / 30.44);
+  if (days >= 59 && Math.abs(days - months * 30.44) <= 2) return `every ${months} months`;
   if (days % 7 === 0) {
     const weeks = days / 7;
     return weeks === 1 ? 'every week' : `every ${weeks} weeks`;
@@ -30,15 +32,14 @@ export const REPEAT_OPTIONS: { weeks: number | null; label: string }[] = [
   { weeks: null, label: 'Just once' },
   { weeks: 2, label: 'Every 2 weeks' },
   { weeks: 4, label: 'Every 4 weeks' },
-  { weeks: 6, label: 'Every 6 weeks' },
-  { weeks: 8, label: 'Every 8 weeks' },
-  { weeks: 12, label: 'Every 12 weeks' },
+  { weeks: 26, label: 'Every 6 months' },
 ];
 
 /** Repeat choices, plus a stored value the standard list does not have (e.g. 3 weeks). */
 export function repeatOptionsWith(weeks: number | null | undefined): { weeks: number | null; label: string }[] {
   if (weeks == null || REPEAT_OPTIONS.some((o) => o.weeks === weeks)) return REPEAT_OPTIONS;
-  return [...REPEAT_OPTIONS, { weeks, label: weeks === 1 ? 'Every week' : `Every ${weeks} weeks` }].sort(
+  const words = intervalWords(weeks * 7);
+  return [...REPEAT_OPTIONS, { weeks, label: words.charAt(0).toUpperCase() + words.slice(1) }].sort(
     (a, b) => (a.weeks ?? 0) - (b.weeks ?? 0),
   );
 }
@@ -93,4 +94,57 @@ export function clinicDefaultRepeat(
   }
   const parts = picked.map((i) => `${i.short_name} ${words(i.default_repeat_weeks ?? null)}`).join(', ');
   return { weeks: null, mixed: true, hint: `Clinic defaults differ (${parts}). Choose one for this link.` };
+}
+
+// --- repeat from a picked date (6 Dec 2026) ----------------------------------
+// Plain calendar days as "YYYY-MM-DD". The server checks the same limits on
+// the clinic's (Indian) date.
+
+const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+const monthName = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', month: 'short', year: 'numeric' });
+
+export function todayIso(now: Date = new Date()): string {
+  return istDay.format(now);
+}
+
+function toUtc(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+export function addDays(iso: string, days: number): string {
+  const d = toUtc(iso);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Same day of the month, or the last day when that month is shorter. */
+export function addMonths(iso: string, months: number): string {
+  const d = toUtc(iso);
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, Math.min(d.getUTCDate(), lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The next 12 months, each on today's day of the month. */
+export function monthChoices(today: string): { value: string; label: string }[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const value = addMonths(today, i + 1);
+    return { value, label: monthName.format(toUtc(value)) };
+  });
+}
+
+/** What is wrong with a picked date, in words for the form. Null = fine. */
+export function repeatDateProblem(iso: string, today: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return 'Please choose a date.';
+  if (iso <= today) return 'Please choose a date after today.';
+  if (iso > addMonths(today, 12)) return 'Please choose a date within the next 12 months.';
+  return null;
+}
+
+/** The gap a picked date repeats at afterwards (same limits as the server: 1 to 52 weeks). */
+export function gapDays(iso: string, today: string): number {
+  const days = Math.round((toUtc(iso).getTime() - toUtc(today).getTime()) / 86_400_000);
+  return Math.min(Math.max(days, 7), 364);
 }

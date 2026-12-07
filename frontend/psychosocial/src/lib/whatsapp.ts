@@ -22,7 +22,7 @@ export function screenerMessage(opts: {
     `Hi ${opts.firstName},`,
     `${opts.clinicName} has shared a few short questions about how you have been feeling lately. It takes about ${opts.minutes} minutes and helps us plan your care.`,
     `Please open this link: ${opts.url}`,
-    `The link works until ${opts.expires}. Your answers are seen only by your healthcare provider.`,
+    `The link works for 24 hours, until ${opts.expires}. Your answers are seen only by your healthcare provider.`,
   ].join('\n\n');
 }
 
@@ -51,4 +51,13 @@ export function reportMessage(opts: {
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/** Sent after a "new link" request is approved: the patient's own link works again. */
+export function linkReopenedMessage(opts: { firstName: string; clinicName: string; expires: string }): string {
+  return [
+    `Hi ${opts.firstName},`,
+    `The link ${opts.clinicName} sent you for your questions is working again.`,
+    `Please open the same link from our earlier message. It works until ${opts.expires}.`,
+  ].join('\n\n');
 }

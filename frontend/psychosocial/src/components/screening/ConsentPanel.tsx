@@ -19,7 +19,7 @@ const REQUEST_STATE: Record<ConsentRequest['state'], { label: string; tone: Badg
   granted: { label: 'Patient opted back in', tone: 'ok' },
   declined: { label: 'Patient said no', tone: 'neutral' },
   cancelled: { label: 'Replaced by a newer link', tone: 'neutral' },
-  expired: { label: 'Link expired', tone: 'warn' },
+  expired: { label: 'Link no longer active', tone: 'warn' },
 };
 
 function ConsentLinkReady({ patient, created }: { patient: Patient; created: ConsentRequestCreated }) {
@@ -117,7 +117,7 @@ export function ConsentPanel({ patient, consent }: { patient: Patient; consent: 
                 <Badge tone={REQUEST_STATE[req.state].tone}>{REQUEST_STATE[req.state].label}</Badge>
                 Consent link sent {formatDate(req.created_at)}
                 {req.requested_by_name ? ` by ${req.requested_by_name}` : ''}
-                {req.state === 'pending' ? `, valid until ${formatDate(req.expires_at)}` : ''}
+                {req.state === 'pending' ? `, works until ${formatDate(req.expires_at)}` : ''}
               </p>
             ) : null}
           </div>

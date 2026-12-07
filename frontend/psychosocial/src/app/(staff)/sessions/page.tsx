@@ -20,6 +20,7 @@ import {
 } from '@/components/screening/indicators';
 import { DueList } from '@/components/screening/Schedules';
 import { PriorityReview } from '@/components/screening/PriorityReview';
+import { LinkRequests } from '@/components/screening/LinkRequests';
 
 type View = 'attention' | 'in_progress' | 'pending' | 'completed' | 'due';
 
@@ -101,6 +102,8 @@ export default function SessionsPage() {
         title="Screenings"
         subtitle="Questionnaires you have sent and their results. Risk answers are listed first."
       />
+
+      <LinkRequests />
 
       <PriorityReview />
 
