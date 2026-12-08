@@ -17,7 +17,12 @@ function isPublicPath(url: string | undefined): boolean {
  * `baseUrl` null = the deploy has no NEXT_PUBLIC_API_URL: every call fails
  * with a clear message instead of guessing a host.
  */
-export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenProvider, onUnauthorized: () => void): PlatformApi {
+export function createHttpPlatformApi(
+  baseUrl: string | null,
+  getToken: TokenProvider,
+  onUnauthorized: () => void,
+  onPasswordChangeRequired: () => void = () => {},
+): PlatformApi {
   const client: AxiosInstance = axios.create({
     baseURL: baseUrl ? `${baseUrl.replace(/\/+$/, '')}/api/v1/platform` : undefined,
     headers: { 'Content-Type': 'application/json' },
@@ -51,7 +56,10 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
       const axiosError = error as AxiosError;
       const status = axiosError.response?.status ?? 0;
       if (status === 401 && !isPublicPath(axiosError.config?.url)) onUnauthorized();
-      return Promise.reject(toPlatformApiError(status, axiosError.response?.data));
+      const apiError = toPlatformApiError(status, axiosError.response?.data);
+      // The account still has to choose its own password: the console takes over and shows that screen.
+      if (status === 403 && apiError.code === PLATFORM_ERROR_CODES.PASSWORD_CHANGE_REQUIRED) onPasswordChangeRequired();
+      return Promise.reject(apiError);
     },
   );
 
@@ -66,6 +74,7 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
   return {
     login: (body) => post('/auth/login', body),
     verifyMfa: (body) => post('/auth/mfa', body),
+    changePassword: (body) => post('/auth/change-password', body),
     getOverview: () => get('/overview'),
     getUsage: (params) => get('/usage', params),
     listProducts: () => get('/products'),

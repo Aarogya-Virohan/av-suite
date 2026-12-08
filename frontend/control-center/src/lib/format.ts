@@ -75,6 +75,8 @@ const ACTION_LABEL: Record<string, string> = {
   'operator.deactivated': 'Operator deactivated',
   'operator.reactivated': 'Operator reactivated',
   'operator.updated': 'Operator updated',
+  'operator.password_changed': 'Password changed',
+  'operator.password_change_failed': 'Password change not completed',
   'cli.operator.created': 'Operator created (CLI)',
   'auth.mfa_enrollment_started': 'Two-step setup started',
   'auth.mfa_verified': 'Operator signed in',

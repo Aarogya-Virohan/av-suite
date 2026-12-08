@@ -12,7 +12,7 @@ import { errorMessage } from '@/lib/platform-api/errors';
 import type { LoginChallenge } from '@/lib/platform-api/types';
 import { useLogin, useVerifyMfa } from '@/features/auth/hooks';
 import { EnrolmentQr } from '@/features/auth/EnrolmentQr';
-import { useSession } from '@/store/session';
+import { homePathFor, useSession } from '@/store/session';
 import { MockModeBadge } from '@/components/layout/MockModeBadge';
 
 const credentialsSchema = z.object({
@@ -33,12 +33,13 @@ export default function LoginPage() {
   const router = useRouter();
   const hydrated = useSession((s) => s.hydrated);
   const token = useSession((s) => s.token);
+  const operator = useSession((s) => s.operator);
   const [challenge, setChallenge] = useState<LoginChallenge | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (hydrated && token) router.replace('/overview');
-  }, [hydrated, token, router]);
+    if (hydrated && token) router.replace(homePathFor(operator));
+  }, [hydrated, token, operator, router]);
 
   if (!hydrated || token) {
     return (
@@ -125,7 +126,7 @@ export default function LoginPage() {
                 setChallenge(null);
                 setFormError(null);
               }}
-              onDone={() => router.replace('/overview')}
+              onDone={() => router.replace(homePathFor(useSession.getState().operator))}
             />
           ) : (
             <CredentialsStep

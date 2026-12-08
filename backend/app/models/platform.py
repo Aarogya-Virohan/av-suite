@@ -29,6 +29,9 @@ class PlatformOperator(UUIDMixin, TimestampMixin, Base):
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_totp_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # True for operators made with the CLI until they choose their own password
+    # (L-OPW). The platform token then only works for change-password.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class PlatformAuditLog(UUIDMixin, Base):

@@ -1,6 +1,7 @@
 import type {
   AuditLog,
   AuditLogParams,
+  ChangePasswordRequest,
   ClinicCodeChangeRequest,
   ClinicCreate,
   ClinicOnboardRequest,
@@ -45,6 +46,13 @@ export interface PlatformApi {
   // auth (public)
   login(body: LoginRequest): Promise<ItemResponse<LoginChallenge>>;
   verifyMfa(body: MfaRequest): Promise<ItemResponse<PlatformTokenResponse>>;
+
+  /**
+   * Signed-in operator changes their own password. Works for any operator, also
+   * while the first change is still pending. The answer carries a new token;
+   * the old one (and every other session of this operator) stops working.
+   */
+  changePassword(body: ChangePasswordRequest): Promise<ItemResponse<PlatformTokenResponse>>;
 
   // platform.usage.read
   getOverview(): Promise<ItemResponse<Overview>>;

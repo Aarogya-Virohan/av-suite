@@ -15,6 +15,10 @@ from app.core.config import settings
 from app.models.platform import PlatformOperator
 
 
+# Claim value on a platform token that may only be used to change the password.
+PASSWORD_CHANGE_SCOPE = "password_change"
+
+
 def _fernet() -> Fernet:
     key = settings.PLATFORM_MFA_KEY
     return Fernet(key.encode("ascii"))
@@ -77,4 +81,9 @@ def decode_platform_challenge(token: str) -> dict:
 
 def create_platform_access_token(operator: PlatformOperator) -> str:
     now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": str(operator.id), "aud": "av-platform", "typ": "platform", "ver": operator.token_version, "iat": now, "exp": now + timedelta(minutes=settings.PLATFORM_JWT_EXPIRE_MINUTES)}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    claims = {"sub": str(operator.id), "aud": "av-platform", "typ": "platform", "ver": operator.token_version, "iat": now, "exp": now + timedelta(minutes=settings.PLATFORM_JWT_EXPIRE_MINUTES)}
+    if operator.must_change_password:
+        # L-OPW: a token for an operator who must still choose a password works
+        # for change-password only (see get_platform_operator).
+        claims["scp"] = PASSWORD_CHANGE_SCOPE
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)

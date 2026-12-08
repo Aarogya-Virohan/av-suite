@@ -120,6 +120,9 @@ let orgId = '';
 test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
   n = 0;
+  // Operators made with the CLI must choose their own password at first sign-in (L-OPW). This
+  // spec is about the other screens, so it starts with that step already done (LOCAL database only).
+  sql('update platform_operators set must_change_password=false');
   // Staff activity for the usage page: a real clinic login (platform / login) plus a few rows
   // in the LOCAL database for other tools and days.
   const res = await fetch(`${API}/api/v1/auth/login`, {

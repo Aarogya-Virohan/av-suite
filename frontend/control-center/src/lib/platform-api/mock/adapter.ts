@@ -29,6 +29,8 @@ interface MockAdapterOptions {
   backend?: MockPlatformBackend;
   /** Same hook as the HTTP adapter: called on every 401. */
   onUnauthorized?: () => void;
+  /** Same hook as the HTTP adapter: called on a 403 that asks for a new password. */
+  onPasswordChangeRequired?: () => void;
   /** Keep mock data across reloads (sessionStorage). Off in tests. */
   persist?: boolean;
 }
@@ -56,6 +58,7 @@ export function createMockPlatformApi(getToken: TokenProvider, options: MockAdap
           return structuredClone(result);
         } catch (error) {
           if (isPlatformApiError(error) && error.status === 401) options.onUnauthorized?.();
+          if (isPlatformApiError(error) && error.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED') options.onPasswordChangeRequired?.();
           throw error;
         } finally {
           if (persist) saveState(backend);
