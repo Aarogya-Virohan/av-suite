@@ -11,6 +11,7 @@ from app.enums.lead import LeadStage
 from app.models.lead import Lead
 from app.models.user import User
 from app.repositories.base import BaseRepository
+from app.utils.phone import looks_like_phone_query, phone_match
 
 # Allowlisted sort keys for GET /leads. "stage" follows the pipeline order
 # (new, contacted, qualified, converted, lost), the order of the enum.
@@ -50,9 +51,10 @@ class LeadRepository(BaseRepository[Lead]):
             statement = statement.where(Lead.source == source)
         if search:
             pattern = f"%{search.strip()}%"
-            statement = statement.where(
-                or_(Lead.name.ilike(pattern), Lead.phone.ilike(pattern), Lead.email.ilike(pattern))
-            )
+            conditions = [Lead.name.ilike(pattern), Lead.phone.ilike(pattern), Lead.email.ilike(pattern)]
+            if looks_like_phone_query(search):
+                conditions.append(phone_match(Lead.phone, search))
+            statement = statement.where(or_(*conditions))
         # Created date range, India days.
         if start_date is not None:
             statement = statement.where(Lead.created_at >= india_day_start(start_date))

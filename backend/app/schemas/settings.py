@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 
 from app.enums.clinic import ClinicPlanTier
 from app.services.clinic_code import normalize_clinic_code
+from app.utils.phone import OptionalPhoneNumber, PhoneNumber
 
 
 LogoBgMode = Literal["as_is", "white", "transparent"]
@@ -99,7 +100,7 @@ class ClinicSettingsUpdate(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     state: str | None = Field(default=None, max_length=120)
     pincode: str | None = None
-    phone: str | None = Field(default=None, max_length=50)
+    phone: OptionalPhoneNumber = None
     email: EmailStr | None = None
     registration_number: str | None = Field(default=None, max_length=120)
     gstin: str | None = None

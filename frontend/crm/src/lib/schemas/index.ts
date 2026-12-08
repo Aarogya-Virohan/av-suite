@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { dobError } from '../../features/patients/ageDob';
+import { INVALID_PHONE_MESSAGE, isValidPhone, normalizePhone } from '../phone';
+
+/** One phone rule for every form: a valid number in any format, stored as E.164. */
+export const phoneRequired = z.string().refine((v) => isValidPhone(v), { message: INVALID_PHONE_MESSAGE });
+/** Same, for a phone field that may stay empty. */
+export const phoneOptional = z.string().refine((v) => v.trim() === '' || isValidPhone(v), { message: INVALID_PHONE_MESSAGE });
 
 export const patientStatusSchema = z.enum(['active', 'inactive', 'discharged']);
 export const leadStageSchema = z.enum(['new', 'contacted', 'qualified', 'converted', 'lost']);
@@ -31,7 +37,7 @@ export const patientFormSchema = z
     date_of_birth: z.string().nullable().optional(),
     // Typed in a text/number input, so kept as a string until the payload is built.
     age: z.string().nullable().optional(),
-    phone: z.string().min(10, 'Phone number must be at least 10 digits'),
+    phone: phoneRequired,
     // Optional, as in the backend. Blank ('') means "not recorded"; forms send it
     // as null via toPatientPayload(). The forms used to default to 'male' and
     // 'Direct Walk-in', which stored invented values (and overwrote blanks on edit).
@@ -67,7 +73,8 @@ export function toPatientPayload(values: PatientFormValues) {
     ...values,
     first_name: values.first_name.trim(),
     last_name: values.last_name.trim(),
-    phone: values.phone.trim(),
+    // E.164, the one stored format (the form has already checked it is valid).
+    phone: normalizePhone(values.phone) ?? values.phone.trim(),
     gender: values.gender ? values.gender : null,
     referral_source: values.referral_source?.trim() ? values.referral_source.trim() : null,
     date_of_birth: values.date_of_birth ? values.date_of_birth : null,
@@ -78,7 +85,7 @@ export function toPatientPayload(values: PatientFormValues) {
 // Lead Form Schema
 export const leadFormSchema = z.object({
   name: z.string().min(1, 'Lead name is required'),
-  phone: z.string().min(10, 'Phone number must be at least 10 digits'),
+  phone: phoneRequired,
   email: z.string().email('Invalid email address').nullable().optional().or(z.literal('')),
   // Optional, as in the backend; '' (not specified) is sent as null.
   source: z.union([leadSourceSchema, z.literal('')]).nullable(),

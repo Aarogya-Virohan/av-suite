@@ -27,6 +27,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from app.services.brand import font_faces
+from app.utils.phone import display_phone
 from app.services.report_letterhead import (
     LOGO_BG_AS_IS,
     format_address,
@@ -251,7 +252,7 @@ def _clinic_header(doc: InvoiceDoc) -> str:
     address = format_address(doc.address_line, doc.city, doc.state, doc.pincode)
     if address:
         lines.append(_esc(address))
-    contact = " &middot; ".join(_esc(v) for v in (_filled(doc.phone), _filled(doc.email)) if v)
+    contact = " &middot; ".join(_esc(v) for v in (_filled(display_phone(doc.phone)), _filled(doc.email)) if v)
     if contact:
         lines.append(contact)
     ids = " &middot; ".join(
@@ -336,7 +337,7 @@ def _invoice_body(doc: InvoiceDoc) -> str:
         [
             ("Name", f"<b>{_esc(doc.patient_name)}</b>"),
             ("Patient ID", _esc(doc.patient_id) if _filled(doc.patient_id) else ""),
-            ("Phone", _esc(doc.patient_phone) if _filled(doc.patient_phone) else ""),
+            ("Phone", _esc(display_phone(doc.patient_phone)) if _filled(doc.patient_phone) else ""),
         ]
     )
     meta = _kv(

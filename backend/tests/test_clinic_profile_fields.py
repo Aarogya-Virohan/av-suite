@@ -12,7 +12,7 @@ from app.models.user import User
 async def test_clinic_profile_update_and_auth_me_for_staff(client, auth_headers, frontdesk_auth_headers):
     payload = {
         "address_line": "12 Clinic Road", "city": "Pune", "state": "Maharashtra",
-        "pincode": "411001", "phone": "02012345678", "email": "clinic@example.com",
+        "pincode": "411001", "phone": "+919876543210", "email": "clinic@example.com",
         "registration_number": "REG-1", "gstin": "22AAAAA0000A1Z5", "authorised_person": "Dr. Rao",
     }
     updated = await client.patch(f"{settings.API_V1_PREFIX}/settings/clinic", json=payload, headers=auth_headers)

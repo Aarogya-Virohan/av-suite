@@ -7,13 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.enums.booking import AppointmentRequestStatus
 from app.schemas.age_dob import AgeOrDob
+from app.utils.phone import OptionalPhoneNumber, PhoneNumber
 
 
 class AppointmentRequestBase(BaseModel):
     """Base schema for public booking appointment request data."""
 
     name: str = Field(..., min_length=1, max_length=255, description="Full name of requesting patient.")
-    phone: str = Field(..., min_length=1, max_length=50, description="Contact phone number.")
+    phone: PhoneNumber = Field(..., description="Contact phone number. Stored with the country code.")
     age: int | None = Field(default=None, ge=0, le=150, description="Patient age.")
     gender: str | None = Field(default=None, max_length=20, description="Patient gender.")
     chief_complaint: str | None = Field(default=None, max_length=2000, description="Chief medical complaint.")
@@ -52,6 +53,9 @@ class AppointmentRequestApprovePayload(AgeOrDob):
 class AppointmentRequestResponse(AppointmentRequestBase):
     """Schema representing a complete appointment request record."""
 
+    # Output is never re-validated: an old row the migration could not read
+    # must still be listed as it was typed.
+    phone: str
     id: UUID
     clinic_id: UUID
     status: AppointmentRequestStatus

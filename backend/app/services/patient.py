@@ -5,6 +5,7 @@ from uuid import UUID
 from app.models.patient import Patient
 from app.repositories.patient import PatientRepository
 from app.schemas.patient import PatientCreate, PatientUpdate
+from app.utils.phone import looks_like_phone_query
 
 
 class PatientNotFoundError(Exception):
@@ -90,7 +91,7 @@ class PatientService:
         if not cleaned_query:
             return await self.list_patients(clinic_id, offset=offset, limit=limit)
 
-        if cleaned_query.replace("+", "").replace("-", "").replace(" ", "").isdigit():
+        if looks_like_phone_query(cleaned_query):
             return await self.patient_repository.search_by_phone(
                 cleaned_query, clinic_id=clinic_id, offset=offset, limit=limit
             )

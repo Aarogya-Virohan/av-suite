@@ -19,6 +19,7 @@ import { formatMoney } from '../../../lib/money';
 import { localToday } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
 import { DISCOUNT_REASON_THRESHOLD, needsDiscountReason } from '../discountReason';
+import { displayPhone } from '../../../lib/phone';
 
 interface CreateInvoiceSlideOverProps {
   isOpen: boolean;
@@ -240,7 +241,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
             <option value="">Select patient…</option>
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.first_name} {p.last_name} ({p.phone}){p.display_number != null ? ` · ${caseId(p.display_number)}` : ''}
+                {p.first_name} {p.last_name} ({displayPhone(p.phone)}){p.display_number != null ? ` · ${caseId(p.display_number)}` : ''}
               </option>
             ))}
           </select>

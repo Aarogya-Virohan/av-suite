@@ -6,6 +6,7 @@ import { Search, X, Users, Calendar, CreditCard } from 'lucide-react';
 import { usePatients } from '../../features/patients/api';
 import { canAccessModule, hasCapability, type ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
 import { Avatar, Badge, type BadgeTone } from '../ui/brand';
+import { displayPhone } from '../../lib/phone';
 
 const STATUS_TONE: Record<string, BadgeTone> = { active: 'ok', inactive: 'neutral', discharged: 'info' };
 
@@ -129,7 +130,7 @@ export function CommandBar() {
                         <span className="truncate font-semibold text-ink">
                           {patient.first_name} {patient.last_name}
                         </span>
-                        <span className="text-xs text-muted tabular-nums">{patient.phone}</span>
+                        <span className="text-xs text-muted tabular-nums">{displayPhone(patient.phone)}</span>
                       </span>
                       <Badge tone={STATUS_TONE[patient.status] ?? 'neutral'} className="capitalize">
                         {patient.status}

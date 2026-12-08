@@ -29,4 +29,5 @@ pillow-heif==1.8.1
 pytest==9.1.1
 pytest-asyncio==1.4.0
 pypdf==6.21.4
+phonenumbers==9.0.45
 aiosqlite==0.22.1

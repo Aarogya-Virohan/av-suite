@@ -15,6 +15,22 @@ describe('openWhatsApp text', () => {
     expect(opened()).toBe('Hi Jane Doe, greetings from Grove Physio.\nPatient ID: ADP-000003');
   });
 
+  it('opens wa.me with digits only from the stored number, in any typed format', () => {
+    for (const typed of ['9876543210', '09876543210', '+91 98765 43210', '+919876543210']) {
+      const spy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      openWhatsApp(typed, 'Jane Doe');
+      expect(String(spy.mock.calls[0][0]).startsWith('https://wa.me/919876543210?text=')).toBe(true);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('does not open a chat for a number that cannot be read', () => {
+    const spy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    openWhatsApp('12345', 'Jane Doe');
+    openWhatsApp('', 'Jane Doe');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('leaves the line out when there is no Patient ID', () => {
     vi.spyOn(window, 'open').mockImplementation(() => null);
     openWhatsApp('98765 43210', 'Jane Doe', undefined, 'Grove Physio');

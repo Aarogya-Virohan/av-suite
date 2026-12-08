@@ -51,6 +51,7 @@ test("03 patient: add a patient and open the record", async ({ page }, info) => 
   await form.locator('input[placeholder="Rajesh"]').fill("UI");
   await form.locator('input[placeholder="Kumar"]').fill(`Patient ${RUN}`);
   await form.locator("textarea").first().fill("Smoke test: lower back pain");
+  await form.getByLabel("Age (years)").fill("38");
   await form.locator('input[type="tel"]').fill(phone(2));
   await shot(page, info, "patient", "Add Patient form filled");
   await form.locator('button[type="submit"]').click();

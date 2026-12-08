@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { Avatar, Button, Card } from '../../../../components/ui/brand';
 import { cn } from '../../../../lib/cn';
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
+import { displayPhone } from '../../../../lib/phone';
 
 const TOOL_ICONS = {
   posture: Camera,
@@ -164,7 +165,7 @@ export default function PatientWorkspacePage() {
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Phone: <strong className="font-semibold text-ink-2">{patient.phone}</strong>
+                    Phone: <strong className="font-semibold text-ink-2">{displayPhone(patient.phone)}</strong>
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>

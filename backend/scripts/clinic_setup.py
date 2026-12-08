@@ -49,6 +49,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.access_areas import FRONT_DESK_BLOCKED, default_rows  # noqa: E402
 from app.core.tool_capabilities import ENFORCED_KEYS  # noqa: E402
+from app.utils.phone import INVALID_PHONE_MESSAGE, normalize_phone  # noqa: E402
 from scripts.safety import guard_or_exit  # noqa: E402
 
 ROLES = ("admin", "therapist", "front_desk")
@@ -158,6 +159,15 @@ def _require_str(data: dict, key: str, where: str) -> str:
     return value.strip()
 
 
+def _user_phone(item: dict[str, Any], where: str) -> str | None:
+    if not item.get("phone"):
+        return None
+    phone = normalize_phone(str(item["phone"]))
+    if phone is None:
+        raise ConfigError(f"{where}.phone: {INVALID_PHONE_MESSAGE}")
+    return phone
+
+
 def parse_config(raw: dict[str, Any], base_dir: Path) -> SetupConfig:
     from app.core.products import CANONICAL_PRODUCTS
     from app.core.rbac import CAPABILITY_REGISTRY, validate_capability_scope
@@ -182,6 +192,11 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> SetupConfig:
     for key, value in clinic_fields.items():
         if not isinstance(value, str):
             clinic_fields[key] = str(value)
+    if "phone" in clinic_fields:
+        clinic_phone = normalize_phone(clinic_fields["phone"])
+        if clinic_phone is None:
+            raise ConfigError(f"clinic.phone: {INVALID_PHONE_MESSAGE}")
+        clinic_fields["phone"] = clinic_phone
 
     product_ids = {p["id"] for p in CANONICAL_PRODUCTS}
     tools = list(dict.fromkeys(["crm", *(raw.get("tools") or [])]))
@@ -240,7 +255,7 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> SetupConfig:
                 first_name=_require_str(item, "first_name", where),
                 last_name=_require_str(item, "last_name", where),
                 role=role,
-                phone=(str(item["phone"]) if item.get("phone") else None),
+                phone=_user_phone(item, where),
                 preset=preset,
                 tools=user_tools,
                 permissions={k: str(v) for k, v in perms.items()},

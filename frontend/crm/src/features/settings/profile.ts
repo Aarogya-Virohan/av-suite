@@ -1,4 +1,5 @@
 import type { ClinicProfile } from './api';
+import { INVALID_PHONE_MESSAGE, isValidPhone } from '../../lib/phone';
 
 export type ProfileForm = Record<keyof ClinicProfile, string>;
 
@@ -43,6 +44,8 @@ export function clinicProfileErrors(form: ProfileForm): Partial<Record<keyof Cli
   if (pin && !/^\d{6}$/.test(pin)) errors.pincode = 'PIN code must be 6 digits';
   if (gstin && gstin.length !== 15) errors.gstin = 'GSTIN must be 15 characters';
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email';
+  const phone = form.phone.trim();
+  if (phone && !isValidPhone(phone)) errors.phone = INVALID_PHONE_MESSAGE;
   const website = form.website.trim();
   if (website && !WEBSITE_PATTERN.test(website)) errors.website = 'Enter a website like www.yourclinic.in';
   return errors;

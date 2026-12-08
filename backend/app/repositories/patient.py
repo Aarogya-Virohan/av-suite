@@ -9,6 +9,7 @@ from app.enums.patient import PatientStatus
 from app.models.patient import Patient
 from app.repositories.base import BaseRepository
 from app.services.patient_number import allocate_patient_display_number
+from app.utils.phone import normalize_phone, phone_match
 from collections.abc import Mapping
 
 
@@ -66,13 +67,28 @@ class PatientRepository(BaseRepository[Patient]):
         offset: int = 0,
         limit: int = 100,
     ) -> list[Patient]:
-        """Search patients by phone number match."""
+        """Search patients by phone number, typed in any format."""
 
         effective_limit = min(limit, 500)
-        statement = select(Patient).where(Patient.phone.ilike(f"%{phone.strip()}%"))
+        statement = select(Patient).where(phone_match(Patient.phone, phone))
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
+
+    async def find_by_phone(self, phone: str, *, clinic_id: UUID) -> list[Patient]:
+        """Patients of this clinic whose number is exactly this number.
+
+        Both sides are compared as E.164, so "098765 43210", "+91 98765 43210"
+        and "9876543210" all find the same patient. A number that is not valid
+        matches nothing.
+        """
+
+        exact = normalize_phone(phone)
+        if exact is None:
+            return []
+        statement = select(Patient).where(Patient.phone == exact)
+        statement = self._apply_clinic_scope(statement, clinic_id).order_by(Patient.created_at)
+        return list((await self.session.scalars(statement)).all())
 
     async def search_by_email(
         self,

@@ -29,6 +29,8 @@ describe('whatsapp link', () => {
   it('normalises Indian numbers', () => {
     expect(whatsappLink('98765 43210', 'hi')).toBe('https://wa.me/919876543210?text=hi');
     expect(whatsappLink('+91 98765-43210', 'hi')).toBe('https://wa.me/919876543210?text=hi');
+    expect(whatsappLink('+919876543210', 'hi')).toBe('https://wa.me/919876543210?text=hi');
+    expect(whatsappLink('+14155552671', 'hi')).toBe('https://wa.me/14155552671?text=hi');
     expect(whatsappLink('12345', 'hi')).toBeNull();
     expect(whatsappLink(null, 'hi')).toBeNull();
   });

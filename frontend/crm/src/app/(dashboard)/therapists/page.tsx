@@ -10,6 +10,8 @@ import { useUsers, useCreateUser } from '../../../features/users/api';
 import { User } from '../../../types/api';
 import { Plus, Mail, Phone } from 'lucide-react';
 import { toast } from 'sonner';
+import { PhoneInput } from '../../../components/ui/PhoneInput';
+import { INVALID_PHONE_MESSAGE, displayPhone, normalizePhone } from '../../../lib/phone';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, Button, FieldLabel, PageHeader, inputClass } from '../../../components/ui/brand';
 
@@ -30,6 +32,7 @@ export default function TherapistsPage() {
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
 
   const handleCreateTherapist = async (e: React.FormEvent) => {
@@ -43,12 +46,18 @@ export default function TherapistsPage() {
       return;
     }
 
+    const phoneE164 = phone.trim() ? normalizePhone(phone) : null;
+    if (phone.trim() && !phoneE164) {
+      setPhoneError(INVALID_PHONE_MESSAGE);
+      return;
+    }
+
     try {
       await createUser.mutateAsync({
         first_name: firstName,
         last_name: lastName,
         email,
-        phone: phone || undefined,
+        phone: phoneE164 || undefined,
         password,
         role: 'therapist',
         is_active: true,
@@ -59,6 +68,7 @@ export default function TherapistsPage() {
       setLastName('');
       setEmail('');
       setPhone('');
+      setPhoneError(null);
       setPassword('');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to create therapist');
@@ -103,7 +113,7 @@ export default function TherapistsPage() {
         u.phone ? (
           <span className="flex items-center gap-2 tabular-nums">
             <Phone className="h-3.5 w-3.5 text-slate-400" />
-            {u.phone}
+            {displayPhone(u.phone)}
           </span>
         ) : (
           <span className="text-slate-400">-</span>
@@ -184,13 +194,15 @@ export default function TherapistsPage() {
             </div>
 
             <div>
-              <FieldLabel>Phone Number</FieldLabel>
-              <input
-                type="tel"
+              <FieldLabel htmlFor="staff-phone">Phone Number</FieldLabel>
+              <PhoneInput
+                id="staff-phone"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91 9876543210"
-                className={inputClass}
+                onChange={(v) => {
+                  setPhone(v);
+                  setPhoneError(null);
+                }}
+                errorMessage={phoneError}
               />
             </div>
 

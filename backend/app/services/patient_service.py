@@ -21,6 +21,7 @@ from sqlalchemy import func
 from app.models.patient import Patient
 from app.models.clinic import Clinic
 from app.services.usage_events import record_usage
+from app.utils.phone import looks_like_phone_query, phone_match
 from app.services.patient_number import allocate_patient_display_number
 from app.schemas.patient import PatientCreate, PatientUpdate
 from app.schemas.common import PaginationParams
@@ -454,15 +455,20 @@ async def search_patients(
         limit = pagination.page_size
         
         term = search.strip()
-        if term.isascii() and term.isdecimal():
+        if looks_like_phone_query(term):
+            # Digits, or a number typed with +, spaces, hyphens or brackets.
+            # The phone is matched on its normalized form, so any way of
+            # typing the same number finds the same patient.
             matches = [Patient.full_name.ilike(f"%{term}%")]
-            if len(term) == 10:
-                matches.append(Patient.phone.ilike(f"%{term}%"))
-            normalized_number = term.lstrip("0") or "0"
-            if len(normalized_number) <= 19:
-                display_number = int(normalized_number)
-                if display_number <= 9223372036854775807:
-                    matches.append(Patient.display_number == display_number)
+            plain_digits = term.isascii() and term.isdecimal()
+            if not plain_digits or len(term) >= 7:
+                matches.append(phone_match(Patient.phone, term))
+            if plain_digits:
+                normalized_number = term.lstrip("0") or "0"
+                if len(normalized_number) <= 19:
+                    display_number = int(normalized_number)
+                    if display_number <= 9223372036854775807:
+                        matches.append(Patient.display_number == display_number)
             query = select(Patient).where(or_(*matches), Patient.clinic_id == c_id)
         else:
             # Patients have no email column (the old '@' branch read

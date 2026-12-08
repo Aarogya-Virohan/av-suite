@@ -60,7 +60,7 @@ async def test_admin_adds_edits_archives_and_restores(client, db_session, env, c
     assert res.status_code == 201, res.text
     c = res.json()["data"]
     assert (c["name"], c["role"], c["phone"], c["email"], c["note"], c["archived"]) == (
-        "Dr Kavita Rao", "Clinical psychologist", "+91 98765 43210", None, "Tue and Thu", False
+        "Dr Kavita Rao", "Clinical psychologist", "+919876543210", None, "Tue and Thu", False
     )
     assert c["updated_by_name"]
 
@@ -188,7 +188,7 @@ async def test_physio_logs_a_referral_to_a_contact(
 
     picker = (await client.get(PICKER_URL, headers=therapist_auth_headers)).json()["data"]
     assert [x["name"] for x in picker] == ["Dr Kavita Rao"]
-    assert picker[0]["phone"] == "+91 98765 43210"
+    assert picker[0]["phone"] == "+919876543210"  # stored as E.164 (L-PHONE)
 
     patient, session_id = await flagged_session(db_session, env)
     url = f"{API}/psychosocial/sessions/{session_id}/referral-actions"

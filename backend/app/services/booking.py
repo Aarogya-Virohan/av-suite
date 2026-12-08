@@ -202,7 +202,9 @@ class BookingService:
             )
 
         # Find or create patient record
-        matching_patients = await self.patient_repository.search_by_phone(
+        # Matched on the normalized number, so the same number in any format
+        # finds the same patient.
+        matching_patients = await self.patient_repository.find_by_phone(
             req.phone, clinic_id=clinic_id
         )
         if matching_patients:

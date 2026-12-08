@@ -225,7 +225,7 @@ async def test_suspended_public_booking_matches_unknown_slug_404(
     assert branding_suspended.json()["detail"] == f"Clinic '{slug}' not found."
     assert branding_unknown.json()["detail"].startswith("Clinic 'missing-")
 
-    payload = {"name": "Booking Patient", "phone": "5550101"}
+    payload = {"name": "Booking Patient", "phone": "9876500101"}
     request_suspended = await client.post(
         f"{settings.API_V1_PREFIX}/booking/request?clinic_slug={slug}", json=payload
     )

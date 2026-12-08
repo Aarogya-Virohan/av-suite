@@ -16,7 +16,7 @@ staging fingerprint. The seed never truncates or touches other clinics:
 --reset deletes only the demo clinic (slug av-demo-physio) and the
 @physiodemo.in accounts that belong to no other clinic.
 
-Demo phones: one fixed series 90000 00000.. (leads 9000000000-29, patients
+Demo phones: one fixed series 90000 00000.. stored as E.164 (+91; leads 9000000000-29, patients
 9000000100-114), so testers can tell demo rows from real ones.
 
 Logins: every demo user has the same password, AV_SEED_PASSWORD if set,
@@ -57,7 +57,7 @@ DEMO_CONFIG = {
         "city": "Noida",
         "state": "Uttar Pradesh",
         "pincode": "201301",
-        "phone": "+91 98100 12345",
+        "phone": "+919810012345",  # E.164, like every stored number
         "email": f"hello@{DEMO_DOMAIN}",
         "authorised_person": "Dr. Neha Kapoor (PT)",
     },
@@ -294,7 +294,7 @@ async def seed(password: str) -> dict[str, int]:
             first, last = names[i]
             body = {
                 "name": f"{first} {last}",
-                "phone": demo_phone(i),
+                "phone": f"+91{demo_phone(i)}",
                 "email": f"{first.lower()}.{last.lower()}{i}@example.com" if i % 3 else None,
                 "source": sources[i % len(sources)],
                 "stage": "qualified" if stage == "convert" else stage,
@@ -320,7 +320,7 @@ async def seed(password: str) -> dict[str, int]:
                 json={
                     "first_name": first,
                     "last_name": last,
-                    "phone": demo_phone(100 + j),
+                    "phone": f"+91{demo_phone(100 + j)}",
                     "gender": rng.choice(["male", "female"]),
                     "age": age,
                     "date_of_birth": date(today.year - age, rng.randint(1, 12), rng.randint(1, 28)).isoformat(),
