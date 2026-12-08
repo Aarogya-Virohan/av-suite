@@ -80,6 +80,7 @@ export function createHttpPlatformApi(baseUrl: string | null, getToken: TokenPro
     getClinic: (clinicId) => get(`/clinics/${id(clinicId)}`),
     onboardClinic: async (body) => asItem(await post<unknown>('/clinics', body)),
     resetOwnerPassword: async (clinicId) => asItem(await post<unknown>(`/clinics/${id(clinicId)}/owner/reset-password`)),
+    setOwnerTitle: (clinicId, body) => patch(`/clinics/${id(clinicId)}/owner`, body),
     changeClinicCode: (clinicId, body) => patch(`/clinics/${id(clinicId)}/code`, body),
     suspendClinic: (clinicId, body) => post(`/clinics/${id(clinicId)}/suspend`, body),
     activateClinic: (clinicId, body) => post(`/clinics/${id(clinicId)}/activate`, body),

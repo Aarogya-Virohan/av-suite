@@ -1,12 +1,17 @@
 import uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Enum, ForeignKey, Boolean, Integer, text
+from sqlalchemy import String, Enum, ForeignKey, Boolean, Integer, CheckConstraint, text
 from app.enums.user import UserRole
 from app.models.base import Base, TimestampMixin
 
 
 class User(Base, TimestampMixin):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "name_prefix IN ('Dr.', 'Mr.', 'Ms.', 'Mrs.')", name="ck_users_name_prefix"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     clinic_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -26,6 +31,8 @@ class User(Base, TimestampMixin):
         ),
         nullable=False,
     )
+    # Optional title shown before the name on screens. Not used by report letterheads.
+    name_prefix: Mapped[str | None] = mapped_column(String(10), nullable=True)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)

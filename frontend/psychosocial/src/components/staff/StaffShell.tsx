@@ -80,7 +80,14 @@ function Brand() {
       </span>
       <div className="min-w-0">
         <p className="font-display text-[15px] font-bold leading-tight tracking-tight text-white">{TOOL_NAMES.screening}</p>
-        <p className="truncate text-xs text-[#aab2d6]">{me.active_workspace?.name ?? 'AV Suite'}</p>
+        <div
+          role="group"
+          aria-label={me.active_workspace?.name ?? 'AV Suite'}
+          title={me.active_workspace?.name ?? 'AV Suite'}
+          className="text-xs leading-tight text-[#aab2d6]"
+        >
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{me.active_workspace?.name ?? 'AV Suite'}</span>
+        </div>
       </div>
     </div>
   );

@@ -8,12 +8,14 @@ import { toast } from 'sonner';
 import { RequirePermission } from '@/components/auth/RequirePermission';
 import { ReasonActionSlideOver } from '@/components/forms/ReasonActionSlideOver';
 import { Badge, Button, Card, CardHeader, KpiCard, PageHeader } from '@/components/ui/brand';
+import { ClampedName } from '@/components/ui/ClampedName';
 import { ErrorCard } from '@/components/ui/ErrorCard';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { TempPasswordModal } from '@/components/forms/TempPasswordModal';
 import { productLabel, useProductCatalog } from '@/features/catalog/hooks';
 import { EntitlementEditor } from '@/features/clinics/EntitlementEditor';
 import { ACCESS_LABEL, ACCESS_TONE, accessState, isoToUntilDate } from '@/features/clinics/entitlement';
+import { OwnerTitleSlideOver } from '@/features/clinics/OwnerTitleSlideOver';
 import { ChangeCodeSlideOver } from '@/features/clinics/ChangeCodeSlideOver';
 import { useClinic, useResetOwnerPassword, useSetClinicStatus } from '@/features/clinics/hooks';
 import { formatDate, formatNumber, formatRelative, STATUS_LABEL, STATUS_TONE } from '@/lib/format';
@@ -39,6 +41,7 @@ function ClinicDetail() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [titleOpen, setTitleOpen] = useState(false);
   // Held only until the operator confirms "I have saved it".
   const [issued, setIssued] = useState<string | null>(null);
   const resetOwner = useResetOwnerPassword(id);
@@ -70,7 +73,7 @@ function ClinicDetail() {
           href={`/organizations/${clinic.organization_id}`}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-grove hover:text-grove-hover"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> {clinic.organization_name}
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" /> <ClampedName name={clinic.organization_name} />
         </Link>
         <Link href={`/audit-logs?clinic_id=${clinic.id}`} className="text-xs font-semibold text-grove hover:text-grove-hover">
           Audit log for this clinic
@@ -80,11 +83,16 @@ function ClinicDetail() {
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
-            {clinic.name}
+            <ClampedName name={clinic.name} className="max-w-full" />
             <Badge tone={STATUS_TONE[clinic.status]}>{STATUS_LABEL[clinic.status]}</Badge>
           </span>
         }
-        subtitle={`${clinic.slug} · code ${clinic.code ?? 'not set'} · added ${formatDate(clinic.created_at)}`}
+        subtitle={
+          <>
+            {clinic.owner_name ? <span className="mb-0.5 block font-medium text-ink-2">Owner: {clinic.owner_name}</span> : null}
+            <span className="block break-words">{`${clinic.slug} · code ${clinic.code ?? 'not set'} · added ${formatDate(clinic.created_at)}`}</span>
+          </>
+        }
         actions={
           canManage ? (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -92,6 +100,12 @@ function ClinicDetail() {
                 <Tag className="h-4 w-4" />
                 <span>Change code</span>
               </Button>
+              {clinic.owner_name ? (
+                <Button variant="secondary" onClick={() => setTitleOpen(true)}>
+                  <Pencil className="h-4 w-4" />
+                  <span>Owner title</span>
+                </Button>
+              ) : null}
               <Button variant="secondary" onClick={() => setResetOpen(true)}>
                 <KeyRound className="h-4 w-4" />
                 <span>Reset owner password</span>
@@ -258,6 +272,14 @@ function ClinicDetail() {
         }
       />
 
+      <OwnerTitleSlideOver
+        clinicId={clinic.id}
+        ownerName={clinic.owner_name}
+        currentTitle={clinic.owner_name_prefix}
+        isOpen={titleOpen}
+        onClose={() => setTitleOpen(false)}
+      />
+
       <ChangeCodeSlideOver
         clinicId={clinic.id}
         clinicName={clinic.name}
@@ -274,7 +296,7 @@ function ClinicDetail() {
       >
         <div className="space-y-5">
           <p className="rounded-xl border border-line bg-canvas p-4 text-sm text-ink-2">
-            This makes a new temporary password for the clinic owner. It is shown once, here. The owner is signed out everywhere and must choose
+            This makes a new temporary password for the clinic owner{clinic.owner_name ? `, ${clinic.owner_name}` : ''}. It is shown once, here. The owner is signed out everywhere and must choose
             their own password at the next sign-in.
           </p>
           {resetOwner.isError ? (

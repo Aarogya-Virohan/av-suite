@@ -72,7 +72,14 @@ export function Header() {
             <span className="hidden min-w-0 leading-tight sm:block">
               <span className="block max-w-[180px] truncate text-sm font-semibold text-ink">{fullName}</span>
               {me.clinic && (
-                <span className="block max-w-[180px] truncate text-xs text-muted-foreground">{me.clinic.name}</span>
+                <span
+                  role="group"
+                  aria-label={me.clinic.name}
+                  title={me.clinic.name}
+                  className="block max-w-[180px] text-xs leading-tight text-muted-foreground"
+                >
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{me.clinic.name}</span>
+                </span>
               )}
             </span>
           </div>

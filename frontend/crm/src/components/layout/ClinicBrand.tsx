@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { asset } from '../../lib/hub';
+import { ClampedName } from '../ui/ClampedName';
 
 /**
  * Clinic logo on the left of the top bar (D-030). When the clinic has no logo,
@@ -29,12 +30,10 @@ export function ClinicBrand({ logoUrl, name }: { logoUrl?: string | null; name?:
   }
 
   return (
-    <span
-      title={label}
-      className="min-w-0 max-w-[140px] shrink truncate font-display text-[15px] font-bold tracking-tight text-ink md:max-w-[240px] dark:text-slate-100"
-    >
-      {label}
-    </span>
+    <ClampedName
+      name={label}
+      className="max-w-[160px] shrink font-display text-[13px] font-bold leading-tight tracking-tight text-ink md:max-w-[240px] md:text-[15px] xl:max-w-[340px] dark:text-slate-100"
+    />
   );
 }
 

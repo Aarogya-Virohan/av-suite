@@ -10,6 +10,7 @@ import { useAuthStore } from '../../store';
 import { cn } from '../../lib/cn';
 import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
+import { ClampedName } from '../ui/ClampedName';
 
 interface Workspace {
   id: string;
@@ -48,6 +49,7 @@ function initials(name: string): string {
  * clinic stays in memory. With one clinic the card is plain text.
  */
 export function WorkspaceCard({ clinicName, roleText }: { clinicName: string; roleText: string }) {
+  const personName = useAuthStore((s) => s.userName);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const activeClinicId = useAuthStore((s) => s.clinic?.id ?? s.clinicId ?? null);
   const logout = useAuthStore((s) => s.logout);
@@ -100,7 +102,12 @@ export function WorkspaceCard({ clinicName, roleText }: { clinicName: string; ro
         {initials(clinicName)}
       </span>
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[13px] font-semibold">{clinicName}</span>
+        <ClampedName name={clinicName} className="text-[13px] font-semibold leading-snug" />
+        {personName ? (
+          <span title={personName} className="mt-0.5 block truncate text-[11px] font-medium text-[#dde1f5]">
+            {personName}
+          </span>
+        ) : null}
         <span className="block text-[11px] text-[#aab2d6]">{roleText}</span>
       </span>
     </>
@@ -127,7 +134,7 @@ export function WorkspaceCard({ clinicName, roleText }: { clinicName: string; ro
                   className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{w.name}</span>
+                    <ClampedName name={w.name} className="text-sm font-semibold leading-snug text-ink" />
                     <span className="block text-xs text-muted">{ROLE_LABEL[w.role] ?? w.role}</span>
                   </span>
                   {switchingTo === w.id ? (

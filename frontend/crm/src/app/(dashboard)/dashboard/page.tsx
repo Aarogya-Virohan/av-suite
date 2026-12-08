@@ -159,7 +159,6 @@ function LeadsCard({ items }: { items: Lead[] }) {
 
 export default function DashboardPage() {
   const capabilities = useAuthStore((state) => state.capabilities);
-  const clinic = useAuthStore((state) => state.clinic);
   const canViewFinancials =
     Object.prototype.hasOwnProperty.call(capabilities, 'analytics.clinic_financials') &&
     hasCapability('analytics.clinic_financials');
@@ -241,7 +240,7 @@ export default function DashboardPage() {
       <div className="space-y-5">
         <PageHeader
           title={greeting}
-          subtitle={`Here is how ${clinic?.name || 'your clinic'} is doing.`}
+          subtitle="Your clinic today"
         />
 
         {!hasAnyDashboardView ? (

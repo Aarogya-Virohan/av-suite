@@ -66,8 +66,13 @@ function Header({ step }: { step: Step }) {
           {TOOL_NAMES.posture}
         </span>
         <div className="ml-auto flex min-w-0 items-center gap-3 text-[12px] sm:order-last sm:ml-4">
-          <span className="max-w-[160px] truncate text-[#C3C9E6]" title={me.user.email}>
-            {me.clinic?.name ?? me.user.email}
+          <span
+            role="group"
+            aria-label={me.clinic?.name ?? me.user.email}
+            title={me.clinic?.name ?? me.user.email}
+            className="block min-w-0 max-w-[160px] leading-tight text-[#C3C9E6] md:max-w-[220px]"
+          >
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">{me.clinic?.name ?? me.user.email}</span>
           </span>
           <button type="button" onClick={leave} aria-label="Sign out" className="font-semibold text-white underline-offset-2 hover:underline">
             Sign out

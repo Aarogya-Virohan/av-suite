@@ -15,7 +15,7 @@ import { useProductCatalog } from '@/features/catalog/hooks';
 import { useOrganizations } from '@/features/organizations/hooks';
 import { cn } from '@/lib/cn';
 import { errorMessage, isPlatformApiError } from '@/lib/platform-api/errors';
-import { CLIENT_TYPES, CLINIC_CODE_PATTERN, PAGE_SIZE_MAX, type ClientType } from '@/lib/platform-api/types';
+import { CLIENT_TYPES, CLINIC_CODE_PATTERN, NAME_PREFIXES, PAGE_SIZE_MAX, type ClientType } from '@/lib/platform-api/types';
 import { useOnboardClinic } from './hooks';
 
 export const CLIENT_TYPE_LABEL: Record<ClientType, string> = { clinic: 'Clinic', hospital: 'Hospital', home_care: 'Home care' };
@@ -29,6 +29,7 @@ const schema = z.object({
     .regex(CLINIC_CODE_PATTERN, 'Use 2 to 6 capital letters or digits (A-Z, 0-9).'),
   type: z.enum(CLIENT_TYPES),
   tools: z.array(z.string()),
+  name_prefix: z.enum(['', ...NAME_PREFIXES]),
   first_name: z.string().trim().min(1, 'Enter the first name').max(100, 'Keep it under 100 characters'),
   last_name: z.string().trim().min(1, 'Enter the last name').max(100, 'Keep it under 100 characters'),
   email: z.string().trim().min(1, 'Enter the owner email').email('Enter a valid email address').max(255, 'Keep the email under 255 characters'),
@@ -51,6 +52,7 @@ const EMPTY: FormValues = {
   code: '',
   type: 'clinic',
   tools: [],
+  name_prefix: '',
   first_name: '',
   last_name: '',
   email: '',
@@ -78,7 +80,7 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
   const create = useOnboardClinic();
   const catalog = useProductCatalog();
   const orgs = useOrganizations({ page_size: PAGE_SIZE_MAX });
-  const [issued, setIssued] = useState<{ email: string; clinicName: string; password: string } | null>(null);
+  const [issued, setIssued] = useState<{ email: string; ownerName?: string; clinicName: string; password: string } | null>(null);
   const {
     register,
     handleSubmit,
@@ -119,6 +121,7 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
         type: values.type,
         tools: values.tools,
         owner: {
+          ...(values.name_prefix ? { name_prefix: values.name_prefix } : {}),
           first_name: values.first_name.trim(),
           last_name: values.last_name.trim(),
           email,
@@ -130,7 +133,7 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
       {
         onSuccess: (result) => {
           // The password goes to the modal only. No toast text, no log, no storage.
-          setIssued({ email: result.owner.email, clinicName: result.clinic.name, password: result.temp_password });
+          setIssued({ email: result.owner.email, ownerName: result.owner.name, clinicName: result.clinic.name, password: result.temp_password });
           create.reset();
           onClose();
         },
@@ -239,7 +242,18 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
 
           <div className="space-y-4 border-t border-line pt-5">
             <h3 className="font-display text-sm font-bold text-ink">Clinic owner</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
+              <div>
+                <FieldLabel htmlFor="owner-prefix">Title</FieldLabel>
+                <select id="owner-prefix" {...register('name_prefix')} className={inputClass}>
+                  <option value="">None</option>
+                  {NAME_PREFIXES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <FieldLabel htmlFor="owner-first">First name</FieldLabel>
                 <input
@@ -348,7 +362,7 @@ export function NewClinicSlideOver({ isOpen, onClose }: { isOpen: boolean; onClo
       {issued ? (
         <TempPasswordModal
           title={`${issued.clinicName} is ready`}
-          who={`Owner login: ${issued.email}`}
+          who={issued.ownerName ? `Owner: ${issued.ownerName} · Login: ${issued.email}` : `Owner login: ${issued.email}`}
           password={issued.password}
           onClose={() => {
             setIssued(null);

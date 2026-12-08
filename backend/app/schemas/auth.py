@@ -60,6 +60,7 @@ class UserInfoResponse(BaseModel):
     id: UUID
     clinic_id: UUID
     email: EmailStr
+    name_prefix: Optional[str] = None
     first_name: str
     last_name: str
     role: str

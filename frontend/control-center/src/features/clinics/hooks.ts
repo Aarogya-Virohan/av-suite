@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { platformApi } from '@/lib/platform-api';
 import { refreshAfterWrite } from '@/lib/refresh-after-write';
-import type { ClinicCodeChangeRequest, ClinicOnboardRequest, EntitlementUpdate } from '@/lib/platform-api/types';
+import type { ClinicCodeChangeRequest, ClinicOnboardRequest, EntitlementUpdate, OwnerTitleChangeRequest } from '@/lib/platform-api/types';
 
 export const clinicKeys = {
   all: ['clinics'] as const,
@@ -59,6 +59,14 @@ export function useResetOwnerPassword(clinicId: string) {
   return useMutation({
     gcTime: 0,
     mutationFn: async () => (await platformApi().resetOwnerPassword(clinicId)).data,
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetOwnerTitle(clinicId: string) {
+  const invalidate = useInvalidateAfterChange();
+  return useMutation({
+    mutationFn: async (body: OwnerTitleChangeRequest) => (await platformApi().setOwnerTitle(clinicId, body)).data,
     onSuccess: invalidate,
   });
 }

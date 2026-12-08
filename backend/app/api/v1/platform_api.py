@@ -24,6 +24,7 @@ from app.models.organization import Organization
 from app.models.platform import PlatformAuditLog, PlatformOperator
 from app.models.product import Product, WorkspaceProduct
 from app.models.usage_event import UsageEvent
+from app.services.clinic_owner import clinic_owner_name, clinic_owner_prefix
 from app.services.platform_audit import record_platform_audit
 from app.services.product_entitlements import active_entitlement_clause, ensure_canonical_products
 
@@ -82,6 +83,8 @@ class OrganizationOut(BaseModel):
 class ClinicOut(BaseModel):
     id: UUID; organization_id: UUID; name: str; slug: str; type: str; status: str
     staff_count: int; last_activity_at: datetime | None; created_at: datetime
+    owner_name: str | None = None
+    owner_name_prefix: str | None = None
 
 class EntitlementOut(BaseModel):
     product_key: str; status: str; source: str; valid_from: datetime | None
@@ -180,7 +183,7 @@ def _org(o):
 async def _clinic_row(db, c):
     staff = await db.scalar(select(func.count(Membership.id)).where(Membership.clinic_id == c.id, Membership.role != UserRole.PATIENT)) or 0
     last = await db.scalar(select(func.max(UsageEvent.created_at)).where(UsageEvent.clinic_id == c.id))
-    return {"id":c.id,"organization_id":c.organization_id,"name":c.name,"slug":c.slug,"type":c.type.value if hasattr(c.type,"value") else c.type,"status":c.status,"staff_count":staff,"last_activity_at":last,"created_at":c.created_at}
+    return {"id":c.id,"organization_id":c.organization_id,"name":c.name,"slug":c.slug,"type":c.type.value if hasattr(c.type,"value") else c.type,"status":c.status,"staff_count":staff,"last_activity_at":last,"created_at":c.created_at,"owner_name":await clinic_owner_name(db,c),"owner_name_prefix":await clinic_owner_prefix(db,c)}
 
 async def _flush_new(db, obj):
     try:

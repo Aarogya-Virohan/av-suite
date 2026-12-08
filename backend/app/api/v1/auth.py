@@ -78,6 +78,7 @@ async def get_me(
         id=perm_ctx.user.id,
         clinic_id=perm_ctx.clinic.id,
         email=perm_ctx.user.email,
+        name_prefix=perm_ctx.user.name_prefix,
         first_name=perm_ctx.user.first_name,
         last_name=perm_ctx.user.last_name,
         role=str(active_role),
