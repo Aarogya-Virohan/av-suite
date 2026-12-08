@@ -34,21 +34,23 @@ export interface PhoneInputProps {
  * Pasting "+91 98765 43210", "098765 43210" or "9876543210" all work.
  */
 export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage, autoFocus, className }: PhoneInputProps) {
-  const initial = React.useMemo(() => splitPhone(value), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [country, setCountry] = React.useState<PhoneCountryChoice>(initial.country);
-  const [text, setText] = React.useState(initial.national);
+  const [country, setCountry] = React.useState<PhoneCountryChoice>(() => splitPhone(value).country);
+  const [text, setText] = React.useState(() => splitPhone(value).national);
   const [touched, setTouched] = React.useState(false);
+  const [seenValue, setSeenValue] = React.useState(value);
   const errorId = `${id ?? 'phone'}-error`;
 
   // A value set from outside (a form reset, an edit form that loaded late) replaces what is shown.
   // What this field itself produced is left alone, so typing is never rewritten under the cursor.
-  React.useEffect(() => {
+  // The previous value is kept in state and compared while rendering, so no effect is needed.
+  if (value !== seenValue) {
+    setSeenValue(value);
     if ((value ?? '') !== composePhone(country, text)) {
       const next = splitPhone(value);
       setCountry(next.country);
       setText(next.national);
     }
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   const composed = composePhone(country, text);
   const valid = composed !== '' && isValidPhone(composed);
