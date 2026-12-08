@@ -222,10 +222,12 @@ async def test_suspended_public_booking_matches_unknown_slug_404(
         f"{settings.API_V1_PREFIX}/booking/branding/missing-{uuid.uuid4().hex}"
     )
     assert branding_suspended.status_code == branding_unknown.status_code == 404
-    assert branding_suspended.json()["detail"] == f"Clinic '{slug}' not found."
-    assert branding_unknown.json()["detail"].startswith("Clinic 'missing-")
+    unavailable = "This form is not available right now."
+    assert branding_suspended.json()["detail"] == unavailable
+    assert branding_unknown.json()["detail"] == unavailable
 
-    payload = {"name": "Booking Patient", "phone": "9876500101"}
+    payload = {"first_name": "Booking", "last_name": "Patient", "phone": "9876500101",
+               "age": 30, "chief_complaint": "neck", "consent": True}
     request_suspended = await client.post(
         f"{settings.API_V1_PREFIX}/booking/request?clinic_slug={slug}", json=payload
     )
@@ -235,12 +237,8 @@ async def test_suspended_public_booking_matches_unknown_slug_404(
         json=payload,
     )
     assert request_suspended.status_code == request_unknown.status_code == 404
-    assert request_suspended.json()["detail"] == (
-        f"Clinic with slug '{slug}' not found."
-    )
-    assert request_unknown.json()["detail"] == (
-        f"Clinic with slug '{unknown_slug}' not found."
-    )
+    assert request_suspended.json()["detail"] == unavailable
+    assert request_unknown.json()["detail"] == unavailable
 
 
 async def test_multi_clinic_login_can_select_active_clinic_when_other_is_suspended(

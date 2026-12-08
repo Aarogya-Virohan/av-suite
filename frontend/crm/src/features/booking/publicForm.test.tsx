@@ -1,0 +1,186 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { apiClient } from '../../lib/api-client';
+import { DICTIONARIES, dictionary, preferredLanguage, staffLanguageName } from '../../lib/i18n';
+import { patientFormSchema, NAME_NOT_ENGLISH } from '../../lib/schemas';
+import PublicBookingPage from '../../app/(public)/booking/[clinicSlug]/page';
+import { AddPatientSlideOver } from '../patients/components/AddPatientSlideOver';
+
+vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() }, apiErrorCode: vi.fn(), API_BASE_URL: '' }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ clinicSlug: 'demo-clinic' }) }));
+
+const get = vi.mocked(apiClient.get);
+const post = vi.mocked(apiClient.post);
+const hi = dictionary('hi');
+const en = dictionary('en');
+
+const browser = (languages: string[]) => Object.defineProperty(navigator, 'languages', { value: languages, configurable: true });
+
+beforeEach(() => {
+  browser(['en-IN']);
+  get.mockResolvedValue({ data: { data: { clinic_id: 'c1', name: 'Demo Physio', logo_url: null, brand_color: null, documents_enabled: true } } } as never);
+  post.mockResolvedValue({ data: { data: { id: 'r1' } } } as never);
+  URL.createObjectURL = vi.fn(() => 'blob:x');
+  URL.revokeObjectURL = vi.fn();
+  window.scrollTo = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const open = async () => {
+  const view = render(<PublicBookingPage />);
+  await waitFor(() => expect(view.container.querySelector('#public-patient-first')).toBeTruthy());
+  return view;
+};
+
+const type = (root: ParentNode, id: string, value: string) =>
+  fireEvent.change(root.querySelector(`#public-patient-${id}`)!, { target: { value } });
+
+const fill = (root: ParentNode) => {
+  type(root, 'first', 'Asha');
+  type(root, 'last', 'Verma');
+  type(root, 'age', '34');
+  type(root, 'phone', '9876501234');
+  type(root, 'complaint', 'घुटने में दर्द');
+};
+
+const fieldIds = (root: ParentNode, prefix: string) =>
+  Array.from(root.querySelectorAll(`[id^="${prefix}-"]`))
+    .map((el) => el.id.slice(prefix.length + 1))
+    .sort();
+
+describe('one field definition', () => {
+  it('every field of Add Patient is on the public form', async () => {
+    const { container } = await open();
+    const publicFields = fieldIds(container, 'public-patient');
+    cleanup();
+    const staff = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AddPatientSlideOver isOpen onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    const staffFields = fieldIds(document.body, 'add-patient');
+    expect(staffFields.length).toBeGreaterThanOrEqual(8);
+    expect(staffFields.filter((f) => !publicFields.includes(f))).toEqual([]);
+    // every input Add Patient registers belongs to one of those fields
+    const names = Array.from(document.body.querySelectorAll('form [name]'))
+      .map((el) => el.getAttribute('name')!)
+      .filter((n) => n !== 'patient-choice');
+    for (const name of names) expect(Object.keys(patientFormSchema.shape)).toContain(name);
+    staff.unmount();
+  });
+
+  it('every message of the shared checks has words in every language', () => {
+    const result = patientFormSchema.safeParse({
+      first_name: '', last_name: 'आशा', date_of_birth: '2999-01-01', age: '', phone: '12',
+      gender: '', chief_complaint: '', referral_source: null, status: 'active',
+    });
+    const missing = patientFormSchema.safeParse({
+      first_name: 'A', last_name: 'B', date_of_birth: '', age: '', phone: '9876501234',
+      gender: '', chief_complaint: 'x', referral_source: null, status: 'active',
+    });
+    const messages = [...(result.error?.issues ?? []), ...(missing.error?.issues ?? [])].map((i) => i.message);
+    expect(messages).toContain(NAME_NOT_ENGLISH);
+    for (const d of DICTIONARIES) for (const message of messages) expect(d.fields.errors[message], `${d.code}: ${message}`).toBeTruthy();
+  });
+});
+
+describe('language', () => {
+  it('follows the browser, else English', () => {
+    expect(preferredLanguage(['hi-IN', 'en'])).toBe('hi');
+    expect(preferredLanguage(['fr-FR', 'en-GB'])).toBe('en');
+    expect(preferredLanguage(['ta-IN'])).toBe('en');
+    expect(staffLanguageName('hi')).toBe('Hindi');
+    expect(staffLanguageName(null)).toBeNull();
+  });
+
+  it('opens in Hindi for a Hindi browser and the toggle changes form and errors', async () => {
+    browser(['hi-IN']);
+    const { container } = await open();
+    expect(screen.getByText(hi.fields.complaint)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: hi.title })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: hi.submit }));
+    expect(await screen.findByText('कृपया अपना पहला नाम लिखें')).toBeTruthy();
+    expect(screen.getByText(hi.consentMissing)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByRole('heading', { name: 'Book a visit' })).toBeTruthy();
+    expect(await screen.findByText('Please enter your first name')).toBeTruthy();
+    expect(document.title).toBe('Book a visit · Demo Physio');
+    expect(container.querySelector('#public-patient-first')).toBeTruthy();
+  });
+});
+
+describe('sending', () => {
+  it('without a date: the same patient payload staff send, plus language and consent', async () => {
+    browser(['hi']);
+    const { container } = await open();
+    fill(container);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: hi.submit }));
+    expect(await screen.findByText(hi.successNoDate)).toBeTruthy();
+    const [url, body] = post.mock.calls[0] as [string, Record<string, unknown>];
+    expect(url).toBe('/booking/request?clinic_id=c1');
+    expect(body).toMatchObject({
+      first_name: 'Asha', last_name: 'Verma', age: 34, date_of_birth: null, phone: '+919876501234',
+      gender: null, referral_source: null, preferred_date: null, preferred_slot: null,
+      preferred_language: 'hi', consent: true, website: null,
+    });
+    expect(body).not.toHaveProperty('status');
+  });
+
+  it('with a date and files: multipart, five patient categories only', async () => {
+    const { container } = await open();
+    fill(container);
+    const input = screen.getByLabelText(en.documents.add);
+    expect(input.getAttribute('accept')).toBe('image/*,application/pdf');
+    fireEvent.change(input, { target: { files: [new File(['a'], 'mri.pdf', { type: 'application/pdf' })] } });
+    const select = screen.getByLabelText('Type of mri.pdf');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Medical report', 'X-ray or scan', 'Lab test', 'Previous prescription', 'ID proof',
+    ]);
+    fireEvent.change(select, { target: { value: 'x_ray_scan' } });
+    fireEvent.change(screen.getByLabelText('Preferred date'), { target: { value: '2099-01-05' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: en.submit }));
+    expect(await screen.findByText('The clinic will confirm your visit.')).toBeTruthy();
+    const body = post.mock.calls[0][1] as FormData;
+    expect(body.getAll('categories')).toEqual(['x_ray_scan']);
+    expect((body.get('files') as File).name).toBe('mri.pdf');
+    expect(JSON.parse(body.get('data') as string)).toMatchObject({ preferred_date: '2099-01-05', consent: true });
+  });
+
+  it('keeps to five files and turns away other types', async () => {
+    await open();
+    const input = screen.getByLabelText(en.documents.add);
+    fireEvent.change(input, { target: { files: [new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' })] } });
+    expect(toast.error).toHaveBeenCalledWith('a.svg is not a photo or PDF.');
+    const six = Array.from({ length: 6 }, (_, i) => new File(['a'], `${i}.png`, { type: 'image/png' }));
+    fireEvent.change(input, { target: { files: six } });
+    expect(screen.getAllByLabelText(/^Type of /)).toHaveLength(5);
+    expect(toast.error).toHaveBeenCalledWith('You can add up to 5 files.');
+  });
+
+  it('a refusal shows our words, never the server text', async () => {
+    post.mockRejectedValue({ message: 'Error code 42', response: { status: 429 } });
+    const { container } = await open();
+    fill(container);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: en.submit }));
+    expect(await screen.findByText(en.errors.tooMany)).toBeTruthy();
+    expect(screen.queryByText(/Error code/)).toBeNull();
+  });
+
+  it('a clinic that is not active gets a calm message', async () => {
+    get.mockRejectedValue({ response: { status: 404 } });
+    render(<PublicBookingPage />);
+    expect(await screen.findByText('This form is not available right now.')).toBeTruthy();
+  });
+});

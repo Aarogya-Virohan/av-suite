@@ -18,6 +18,8 @@ export interface AuditChange {
 }
 
 export interface AuditLine {
+  /** A short name for the event, shown before the sentence (patient form events). */
+  heading?: string;
   actor: string;
   /** What was done, continuing the actor's name. */
   action: string;
@@ -211,6 +213,7 @@ export function describeAudit(log: AuditLog): AuditLine {
     named = !!patient;
     return text;
   };
+  let heading: string | undefined;
   const sentence = (): string => {
     switch (`${log.entity_type}:${log.action}`) {
       case 'patient:create':
@@ -319,6 +322,29 @@ export function describeAudit(log: AuditLog): AuditLine {
           ...changes.filter((x) => x.label === 'Status'),
         ];
         return `voided ${record ? `receipt ${record}` : 'a payment'}${d.amount ? ` (${money(d.amount)})` : ''} on ${target ? `invoice ${target}` : 'an invoice'}`;
+
+      case 'appointment_request:form_received':
+        heading = 'Patient form received';
+        changes = [
+          ...fact('Visit date asked', d.visit_date ? plainValue('visit_date', d.visit_date) : 'Not given'),
+          ...fact('Documents', d.documents),
+        ];
+        return `sent the patient form${record ? ` (${record})` : ''}`;
+      case 'appointment_request:form_patient_added':
+        heading = 'Patient added from form';
+        return withPatient(`added ${who} from the patient form`);
+      case 'appointment_request:form_linked':
+        heading = `Form linked to ${who}`;
+        return withPatient(`linked the patient form to ${who}`);
+      case 'appointment_request:form_declined':
+        heading = 'Form declined';
+        changes = fact('Documents removed', d.documents_removed);
+        return `declined the patient form${record ? ` of ${record}` : ''}`;
+      case 'appointment_request:download':
+        return `downloaded a document from a patient form${record ? ` (${record})` : ''}`;
+      case 'document:form_document_added':
+        heading = 'Document added from form';
+        return withPatient(`added a document${d.category ? ` (${words(String(d.category))})` : ''}${forWho}`);
 
       case 'document:upload':
       case 'document:download':
@@ -485,5 +511,5 @@ export function describeAudit(log: AuditLog): AuditLine {
   };
 
   const action = sentence();
-  return { actor, action, patient: named ? null : patient, changes };
+  return { heading, actor, action, patient: named ? null : patient, changes };
 }

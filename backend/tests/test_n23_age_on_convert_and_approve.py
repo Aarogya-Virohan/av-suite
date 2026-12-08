@@ -5,6 +5,7 @@ Same rule as creating a patient (#87)."""
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 import pytest
 from httpx import AsyncClient
@@ -12,7 +13,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.booking import AppointmentRequest
 from app.models.patient import Patient
+from app.utils.phone import normalize_phone
 from tests.test_l2_security import register, staff
 
 API = settings.API_V1_PREFIX
@@ -26,13 +29,22 @@ async def _lead(client, headers) -> str:
     return res.json()["id"]
 
 
-async def _booking(client, clinic_id, phone=None, **extra) -> str:
-    body = {"name": "Booking Person", "phone": phone or f"9{uuid.uuid4().int % 10**9:09d}", "chief_complaint": "neck"}
-    body.update(extra)
-    res = await client.post(f"{API}/booking/request", params={"clinic_id": str(clinic_id)}, json=body)
-    assert res.status_code == 201, res.text
-    data = res.json().get("data", res.json())
-    return data["id"]
+async def _booking(db: AsyncSession, clinic_id, phone=None, **extra) -> str:
+    """A request as stored before the patient form asked for age or date of
+    birth: the public form can no longer make one without either."""
+
+    if isinstance(extra.get("date_of_birth"), str):
+        extra["date_of_birth"] = date.fromisoformat(extra["date_of_birth"])
+    request = AppointmentRequest(
+        clinic_id=clinic_id,
+        name="Booking Person",
+        phone=normalize_phone(phone or f"98{uuid.uuid4().int % 10**8:08d}"),
+        chief_complaint="neck",
+        **extra,
+    )
+    db.add(request)
+    await db.commit()
+    return str(request.id)
 
 
 async def _patients(db: AsyncSession, clinic_id) -> int:
@@ -91,10 +103,10 @@ async def test_convert_twice_is_still_refused(client, db_session):
 async def test_approve_new_patient_without_any_age_is_400_and_leaves_nothing(client, db_session):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    req_id = await _booking(client, clinic_id)  # no age on the request
+    req_id = await _booking(db_session, clinic_id)  # no age on the request
     before = await _patients(db_session, clinic_id)
     res = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "create_new": True}, headers=headers
     )
     assert res.status_code == 400
     assert "Age or date of birth is required" in res.text
@@ -110,9 +122,9 @@ async def test_approve_new_patient_without_any_age_is_400_and_leaves_nothing(cli
 async def test_approve_with_age_or_dob_from_staff_creates_the_patient_with_it(client, db_session, extra, field):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    req_id = await _booking(client, clinic_id)
+    req_id = await _booking(db_session, clinic_id)
     res = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, **extra}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "create_new": True, **extra}, headers=headers
     )
     assert res.status_code == 200, res.text
     patient = await db_session.get(Patient, uuid.UUID(res.json()["data"]["patient_id"]))
@@ -123,9 +135,9 @@ async def test_approve_with_age_or_dob_from_staff_creates_the_patient_with_it(cl
 async def test_approve_uses_the_age_the_request_already_has(client, db_session):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    req_id = await _booking(client, clinic_id, age=52)
+    req_id = await _booking(db_session, clinic_id, age=52)
     res = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "create_new": True}, headers=headers
     )
     assert res.status_code == 200, res.text
     patient = await db_session.get(Patient, uuid.UUID(res.json()["data"]["patient_id"]))
@@ -136,9 +148,9 @@ async def test_approve_uses_the_age_the_request_already_has(client, db_session):
 async def test_staff_age_wins_over_the_request_age(client, db_session):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    req_id = await _booking(client, clinic_id, age=52)
+    req_id = await _booking(db_session, clinic_id, age=52)
     res = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "age": 53}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "create_new": True, "age": 53}, headers=headers
     )
     assert res.status_code == 200, res.text
     assert (await db_session.get(Patient, uuid.UUID(res.json()["data"]["patient_id"]))).age == 53
@@ -153,10 +165,10 @@ async def test_approve_for_an_existing_patient_needs_no_age(client, db_session):
         f"{API}/patients", json={"first_name": "Old", "last_name": "Patient", "phone": phone, "age": 60}, headers=headers
     )
     assert made.status_code in (200, 201), made.text
-    req_id = await _booking(client, clinic_id, phone=phone)
+    req_id = await _booking(db_session, clinic_id, phone=phone)
     before = await _patients(db_session, clinic_id)
     res = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "patient_id": made.json()["data"]["id"]}, headers=headers
     )
     assert res.status_code == 200, res.text
     assert await _patients(db_session, clinic_id) == before  # matched, nothing new

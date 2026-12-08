@@ -85,7 +85,7 @@ async def test_lead_export_log_refuses_unknown_filter_values(client, db_session,
 
 async def _approve(client, headers, request_id, therapist, **extra):
     return await client.post(
-        f"{API}/appointment-requests/{request_id}/approve", json={"therapist_id": therapist, **extra}, headers=headers
+        f"{API}/appointment-requests/{request_id}/approve", json={"therapist_id": therapist, "create_new": True, **extra}, headers=headers
     )
 
 
@@ -114,7 +114,7 @@ async def _status(db, request_id) -> str:
 async def test_approve_refuses_a_bad_age_or_dob_and_leaves_nothing(client, db_session, body, message):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    request_id = await _booking(client, clinic_id)
+    request_id = await _booking(db_session, clinic_id)
     before = await _patients(db_session, clinic_id)
     res = await _approve(client, headers, request_id, therapist, **body)
     assert res.status_code == 422, res.text
@@ -127,7 +127,7 @@ async def test_approve_refuses_a_bad_age_or_dob_and_leaves_nothing(client, db_se
 async def test_approve_compares_the_date_of_birth_with_today_in_india(client, db_session, monkeypatch):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    first = await _booking(client, clinic_id)
+    first = await _booking(db_session, clinic_id)
     # 02:30 IST on 3 December: still 2 December in UTC.
     monkeypatch.setattr(clinic_time, "utc_now", lambda: datetime(2026, 12, 2, 21, 0, tzinfo=timezone.utc))
     assert (await _approve(client, headers, first, therapist, date_of_birth="2026-12-04")).status_code == 422
@@ -139,7 +139,7 @@ async def test_approve_compares_the_date_of_birth_with_today_in_india(client, db
 async def test_a_request_age_above_the_patient_limit_is_asked_again(client, db_session):
     clinic_id, headers, _ = await register(client)
     therapist = (await staff(client, headers)).json()["data"]["id"]
-    request_id = await _booking(client, clinic_id, age=145)  # the public form allows up to 150
+    request_id = await _booking(db_session, clinic_id, age=145)  # the public form allows up to 150
     before = await _patients(db_session, clinic_id)
     res = await _approve(client, headers, request_id, therapist)
     assert res.status_code == 400

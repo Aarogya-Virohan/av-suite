@@ -71,6 +71,14 @@ class SupabaseStorageClient:
             logger.warning("Supabase storage signed URL request failed")
             raise StorageUnavailableError from exc
 
+    def copy_file(self, source: str, target: str) -> None:
+        """Copies one file inside the private bucket, without downloading it."""
+        try:
+            self.client.storage.from_(self.bucket_name).copy(source, target)
+        except (StorageException, httpx.HTTPError, OSError) as exc:
+            logger.warning("Supabase storage copy failed")
+            raise StorageUnavailableError from exc
+
     def delete_file(self, path: str) -> None:
         """Deletes one file from the private bucket (used when an exercise
         photo is replaced or removed)."""

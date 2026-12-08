@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.appointment import Appointment
 from app.models.audit import AuditLog
 from app.models.billing import Invoice, Payment
+from app.models.booking import AppointmentRequest
 from app.models.clinic import Clinic
 from app.models.clinic_fee_item import ClinicFeeItem
 from app.models.document import PatientDocument
@@ -201,6 +202,9 @@ async def build_contexts(
     invoice_ids = wanted.get("invoice", set()) | {p.invoice_id for p in payments.values()}
     invoices = await _rows(session, Invoice, clinic_id, invoice_ids)
     leads = await _rows(session, Lead, clinic_id, wanted.get("lead", set()))
+    form_requests = await _rows(
+        session, AppointmentRequest, clinic_id, wanted.get("appointment_request", set())
+    )
     appointments = await _rows(session, Appointment, clinic_id, wanted.get("appointment", set()))
     documents = await _rows(session, PatientDocument, clinic_id, wanted.get("document", set()))
     prescriptions = await _rows(session, Prescription, clinic_id, wanted.get("prescription", set()))
@@ -284,6 +288,9 @@ async def build_contexts(
         elif entity == "lead":
             lead = leads.get(entity_id)
             record = lead.name if lead else None
+        elif entity == "appointment_request":
+            form_request = form_requests.get(entity_id)
+            record = form_request.name if form_request else None
         elif entity == "appointment":
             appointment = appointments.get(entity_id)
             if appointment:
@@ -315,6 +322,8 @@ async def build_contexts(
 
         if log.user_id:
             actor = users.get(log.user_id) or "A former user"
+        elif log.action == "form_received":
+            actor = "The patient"
         elif details.get("by") == "av_support":
             actor = "AV support"
         elif log.action in ("psychosocial.report_opened", "psychosocial.report_locked"):

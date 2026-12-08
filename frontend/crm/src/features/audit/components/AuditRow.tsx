@@ -19,6 +19,7 @@ export function AuditRow({ log }: { log: AuditLog }) {
 
   return (
     <div className="min-w-0">
+      {line.heading && <p className="break-words text-sm font-bold text-ink">{keepNumbers(line.heading)}</p>}
       <p className="break-words text-sm leading-relaxed text-ink-2">
         <span className="font-semibold text-ink">{line.actor}</span> {keepNumbers(line.action)}
         <span className="whitespace-nowrap tabular-nums text-muted"> · {auditTime(log.created_at)}</span>

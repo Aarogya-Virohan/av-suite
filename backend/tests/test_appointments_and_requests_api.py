@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 from httpx import AsyncClient
 from app.core.config import settings
@@ -25,12 +27,14 @@ async def test_public_booking_request_and_approval_flow(client: AsyncClient, aut
 
     # 3. Public Booking Request (Unauthenticated with clinic_id)
     booking_req_payload = {
-        "name": "Vikas Verma",
+        "first_name": "Vikas",
+        "last_name": "Verma",
+        "consent": True,
         "phone": "9899887766",
         "age": 32,
         "gender": "male",
         "chief_complaint": "Acute neck spasm",
-        "preferred_date": "2026-08-10",
+        "preferred_date": (date.today() + timedelta(days=7)).isoformat(),
         "preferred_slot": "10:00 AM",
         "notes": "Prefers morning session"
     }
@@ -51,7 +55,7 @@ async def test_public_booking_request_and_approval_flow(client: AsyncClient, aut
     # 5. Approve Request with valid therapist_id
     approve_res = await client.post(
         f"{settings.API_V1_PREFIX}/appointment-requests/{req_id}/approve",
-        json={"therapist_id": user_id, "duration_minutes": 30},
+        json={"therapist_id": user_id, "duration_minutes": 30, "create_new": True},
         headers=headers
     )
     assert approve_res.status_code == 200

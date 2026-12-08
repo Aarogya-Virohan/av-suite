@@ -117,7 +117,7 @@ async def test_booking_approval_uses_next_clinic_display_number(db_session):
         )
     request = AppointmentRequest(
         clinic_id=clinic.id, name="Booking patient",
-        phone=f"{uuid.uuid4().int % 10**10:010d}",
+        phone=f"98{uuid.uuid4().int % 10**8:08d}",
     )
     db_session.add(request)
     await db_session.commit()
@@ -127,7 +127,7 @@ async def test_booking_approval_uses_next_clinic_display_number(db_session):
         PatientRepository(db_session), ClinicRepository(db_session),
     )
     result = await service.approve_request(
-        clinic.id, request.id, AppointmentRequestApprovePayload(therapist_id=therapist.id, age=40),  # age: #87 rule, CRM batch 2
+        clinic.id, request.id, AppointmentRequestApprovePayload(therapist_id=therapist.id, create_new=True, age=40),  # age: #87 rule, CRM batch 2
     )
     created_patient = await db_session.get(Patient, uuid.UUID(result["patient_id"]))
     assert created_patient is not None

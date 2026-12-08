@@ -1,54 +1,16 @@
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator, ValidationInfo
-import re
 import uuid
 from typing import Optional
 from datetime import date, datetime
 
-from app.utils.phone import OptionalPhoneNumber
-
-NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$")
-
-
 from app.core.timezone import clinic_today
 from app.enums.shared import Gender
+from app.schemas.patient_fields import NAME_PATTERN, PatientFields, check_age_range
+from app.utils.phone import OptionalPhoneNumber
 
-class PatientBase(BaseModel):
-    first_name: str
-    last_name: str
-    date_of_birth: Optional[date] = None
-    phone: OptionalPhoneNumber = None
-    gender: Optional[Gender] = None
-    chief_complaint: Optional[str] = None
-    referral_source: Optional[str] = None
+
+class PatientBase(PatientFields):
     status: Optional[str] = "active"
-    age: Optional[int] = None
-
-    @field_validator("first_name", "last_name")
-    @classmethod
-    def validate_name(cls, v: str, info: ValidationInfo) -> str:
-        v = v.strip()
-        if not v:
-            if info.field_name == "last_name":
-                return v
-            raise ValueError("First name cannot be empty")
-        if not NAME_PATTERN.match(v):
-            raise ValueError(
-                "Name may only contain letters, spaces, hyphens, apostrophes, and periods"
-            )
-        return v
-
-    @field_validator("date_of_birth", mode="before")
-    @classmethod
-    def validate_dob(cls, v):
-        if v is None or v == "":
-            return None
-        if isinstance(v, str):
-            v = date.fromisoformat(v)
-        if v > clinic_today():
-            raise ValueError("Date of birth cannot be in the future")
-        if v.year < clinic_today().year - 130:
-            raise ValueError("Date of birth is not valid")
-        return v
 
 class PatientCreate(PatientBase):
     user_id: Optional[uuid.UUID] = None
@@ -56,11 +18,7 @@ class PatientCreate(PatientBase):
     @field_validator("age")
     @classmethod
     def validate_age(cls, v: Optional[int]) -> Optional[int]:
-        if v is None:
-            return v
-        if v < 0 or v > 130:
-            raise ValueError("Age must be between 0 and 130")
-        return v
+        return check_age_range(v)
 
     @model_validator(mode="after")
     def require_age_or_dob(self) -> "PatientCreate":
@@ -131,5 +89,7 @@ class PatientRead(PatientBase):
     user_id: Optional[uuid.UUID]
     created_at: datetime
     updated_at: datetime
+    # Chosen by the patient on the patient form; staff do not set it.
+    preferred_language: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

@@ -25,7 +25,17 @@ def test_build_whatsapp_link_normalizes_and_encodes_phone_and_message() -> None:
 class _BookingRequestRepo:
     def __init__(self, request: SimpleNamespace) -> None:
         self.request = request
-        self.session = SimpleNamespace(commit=self._commit, scalar=self._scalar)
+        self.session = SimpleNamespace(
+            commit=self._commit, rollback=self._commit, flush=self._commit,
+            scalar=self._scalar, scalars=self._scalars,
+        )
+
+    async def _scalars(self, _stmt):
+        # No documents on this request.
+        return SimpleNamespace(all=lambda: [])
+
+    async def get_for_update(self, clinic_id: UUID, request_id: UUID) -> SimpleNamespace:
+        return self.request
 
     async def _commit(self) -> None:
         pass
@@ -59,7 +69,7 @@ class _BookingPatientRepo:
     async def create(self, payload: dict[str, object]) -> SimpleNamespace:
         return SimpleNamespace(
             id=uuid4(),
-            full_name=payload["full_name"],
+            full_name=f"{payload['first_name']} {payload['last_name']}",
             phone=payload["phone"],
             display_number=12,
         )
@@ -106,7 +116,7 @@ async def test_booking_approval_includes_whatsapp_link() -> None:
 
     payload = SimpleNamespace(
         therapist_id=uuid4(), scheduled_date=date(2026, 8, 3), start_time="17:00:00",
-        age=None, date_of_birth=None,
+        age=None, date_of_birth=None, create_new=True, patient_id=None,
     )
     response = await service.approve_request(clinic_id, request.id, payload)
 

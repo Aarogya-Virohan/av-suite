@@ -36,6 +36,8 @@ class Patient(Base, TimestampMixin):
     gender: Mapped[Gender | None] = mapped_column(Enum(Gender, name="gender_type", values_callable=lambda x: [e.value for e in x], create_type=False), nullable=True)
     chief_complaint: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     referral_source: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # Language code the patient chose on the patient form ("en", "hi").
+    preferred_language: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     status: Mapped[PatientStatus] = mapped_column(Enum(PatientStatus), nullable=False, default=PatientStatus.active)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     deleted_by: Mapped[Optional[uuid.UUID]] = mapped_column(PGUUID(as_uuid=True), nullable=True, default=None)

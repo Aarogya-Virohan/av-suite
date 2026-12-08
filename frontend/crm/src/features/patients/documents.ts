@@ -30,9 +30,19 @@ export const CLINICAL_UPLOAD_NOTE = 'After saving, only a therapist or admin can
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const DOCUMENT_ACCEPT = 'image/*,application/pdf';
 
-export function fileProblem(file: File): string | null {
-  if (file.size === 0) return `${file.name} is empty. Choose another file.`;
-  if (file.size > MAX_DOCUMENT_BYTES) return `${file.name} is larger than 10 MB.`;
+export interface FileProblemCopy {
+  empty: (name: string) => string;
+  tooLarge: (name: string) => string;
+}
+
+const STAFF_FILE_COPY: FileProblemCopy = {
+  empty: (name) => `${name} is empty. Choose another file.`,
+  tooLarge: (name) => `${name} is larger than 10 MB.`,
+};
+
+export function fileProblem(file: File, copy: FileProblemCopy = STAFF_FILE_COPY): string | null {
+  if (file.size === 0) return copy.empty(file.name);
+  if (file.size > MAX_DOCUMENT_BYTES) return copy.tooLarge(file.name);
   return null;
 }
 

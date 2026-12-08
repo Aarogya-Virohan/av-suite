@@ -30,10 +30,19 @@ export const genderSchema = z.enum(['male', 'female', 'other']);
 export const MAX_PATIENT_AGE = 130;
 export const AGE_OR_DOB_MISSING = 'Enter the age or the date of birth';
 
+/** The server takes names in English letters (app/schemas/patient_fields.py). */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$/;
+export const NAME_NOT_ENGLISH = 'Use English letters for the name';
+const nameField = (missing: string) =>
+  z
+    .string()
+    .min(1, missing)
+    .refine((v) => !v.trim() || NAME_PATTERN.test(v.trim()), { message: NAME_NOT_ENGLISH });
+
 export const patientFormSchema = z
   .object({
-    first_name: z.string().min(1, 'First name is required'),
-    last_name: z.string().min(1, 'Last name is required'),
+    first_name: nameField('First name is required'),
+    last_name: nameField('Last name is required'),
     date_of_birth: z.string().nullable().optional(),
     // Typed in a text/number input, so kept as a string until the payload is built.
     age: z.string().nullable().optional(),
