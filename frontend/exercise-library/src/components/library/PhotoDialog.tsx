@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, ImageOff, Loader2, Trash2, X } from "lucide-react";
+import { Camera, ImageOff, Loader2, Trash2, Upload, X } from "lucide-react";
 import { ApiError, deleteExercisePhoto, uploadExercisePhoto } from "@/lib/api";
 import { forgetPhoto, useExercisePhoto } from "@/lib/exercisePhotos";
 import { toast } from "@/components/ui/toaster";
+import { CameraCapture } from "@/components/library/CameraCapture";
+import { photoFileName } from "@/lib/camera";
 import type { Exercise, ExercisePhoto, PhotoAngle } from "@/types/exercise";
 import { displayTitle } from "@/lib/displayTitle";
 
@@ -69,7 +71,10 @@ export function PhotoDialog({ exercise, onClose, onPhotosChange }: PhotoDialogPr
             <h2 id="photo-dialog-title" className="font-display text-base font-bold text-ink">
               {displayTitle(exercise.name)}
             </h2>
-            <p className="mt-0.5 text-xs text-ink-2">Your clinic&apos;s photos. Only your clinic sees them.</p>
+            <p className="mt-0.5 text-xs text-ink-2">
+              Your clinic&apos;s photos. Only your clinic sees them. They print under the exercise in the
+              prescription, next to our picture.
+            </p>
           </div>
           <button
             ref={closeRef}
@@ -114,6 +119,7 @@ interface PhotoSlotProps {
 function PhotoSlot({ exerciseId, angle, label, photo, onChange }: PhotoSlotProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const url = useExercisePhoto(exerciseId, photo);
 
   const upload = async (file: File) => {
@@ -174,15 +180,24 @@ function PhotoSlot({ exerciseId, angle, label, photo, onChange }: PhotoSlotProps
           if (file) void upload(file);
         }}
       />
-      <div className="mt-2 flex gap-1.5">
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => setCameraOpen(true)}
+          className="flex h-9 min-w-[7rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-grove px-2 text-[13px] font-semibold text-white shadow-primary hover:bg-grove-hover disabled:cursor-default disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
+        >
+          <Camera className="h-4 w-4" aria-hidden />
+          Take photo
+        </button>
         <button
           type="button"
           disabled={busy !== null}
           onClick={() => inputRef.current?.click()}
-          className="flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-grove px-2 text-[13px] font-semibold text-white shadow-primary hover:bg-grove-hover disabled:cursor-default disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
+          className="flex h-9 min-w-[7rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-line bg-card px-2 text-[13px] font-semibold text-ink hover:bg-grove-wash disabled:cursor-default disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
         >
-          <Camera className="h-4 w-4" aria-hidden />
-          {photo ? "Replace" : "Add photo"}
+          <Upload className="h-4 w-4" aria-hidden />
+          Upload photo
         </button>
         {photo && (
           <button
@@ -196,6 +211,17 @@ function PhotoSlot({ exerciseId, angle, label, photo, onChange }: PhotoSlotProps
           </button>
         )}
       </div>
+      {cameraOpen && (
+        <CameraCapture
+          label={label}
+          onClose={() => setCameraOpen(false)}
+          onCapture={(file) => {
+            setCameraOpen(false);
+            void upload(file);
+          }}
+          fileName={photoFileName(angle)}
+        />
+      )}
     </div>
   );
 }

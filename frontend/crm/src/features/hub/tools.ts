@@ -111,6 +111,7 @@ export function toolLink(key: ToolDef['key'], patientId: string): string {
   const join = (url: string) => (ret ? `${url}${url.includes('?') ? '&' : '?'}${ret}` : url);
   if (key === 'posture') return join(`${base}/analyze?patient_id=${patientId}`);
   if (key === 'screening') return join(`${base}/patients/${patientId}`);
+  if (key === 'exercises') return join(`${base}?patient_id=${encodeURIComponent(patientId)}`);
   return join(base);
 }
 

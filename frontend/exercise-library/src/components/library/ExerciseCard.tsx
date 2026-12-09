@@ -3,7 +3,6 @@ import { Exercise, PatientGender } from "@/types/exercise";
 import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, ShieldAlert, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
 import { cn } from "@/lib/utils";
-import { useExercisePhoto } from "@/lib/exercisePhotos";
 import { displayTitle } from "@/lib/displayTitle";
 import { pictureCandidates } from "@/lib/exerciseImage";
 
@@ -29,15 +28,12 @@ export function ExerciseCard({
 }: ExerciseCardProps) {
   const [failed, setFailed] = useState<string[]>([]);
   const [viewing, setViewing] = useState(false);
-  // The clinic's own front photo comes first, then the library picture.
-  const front = exercise.photos?.find((p) => p.angle === "front") ?? exercise.photos?.[0];
-  const clinicUrl = useExercisePhoto(exercise.id, front);
-  const showClinic = !!front && clinicUrl !== null;
+  // The library picture always stays. The clinic's own photos are extra: they
+  // open from the photo button and print under the exercise in the prescription.
   const libraryUrl = pictureCandidates(exercise, patientGender).find((url) => !failed.includes(url));
-  const showImage = !showClinic && !!libraryUrl;
+  const showImage = !!libraryUrl;
   const photoCount = exercise.photos?.length ?? 0;
-  // The full-size viewer shows whichever picture the card shows.
-  const viewerSrc = showClinic ? clinicUrl || null : showImage ? libraryUrl : null;
+  const viewerSrc = showImage ? libraryUrl : null;
 
   const zoomButton = (src: string, onError?: () => void) => (
     <button
@@ -66,13 +62,7 @@ export function ExerciseCard({
   return (
     <article className="group flex gap-3.5 rounded-2xl border border-line bg-card p-3 shadow-card transition-colors hover:border-grove/30">
       <div className="grid h-[92px] w-[132px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line-soft bg-white sm:h-[104px] sm:w-[148px]">
-        {showClinic ? (
-          clinicUrl ? (
-            zoomButton(clinicUrl)
-          ) : (
-            <span className="h-full w-full animate-pulse bg-grove-wash" aria-hidden />
-          )
-        ) : showImage && libraryUrl ? (
+        {showImage && libraryUrl ? (
           zoomButton(libraryUrl, () => setFailed((seen) => [...seen, libraryUrl]))
         ) : exercise.videoUrl ? (
           <a
