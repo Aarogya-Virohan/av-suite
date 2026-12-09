@@ -65,18 +65,26 @@ LETTERHEAD_SUBTITLE = "Exercise Prescription Tool"
 
 # Stop-pain line closing every prescription (plan C5, EL-D-015). Founders can
 # change the wording at any time; it lives only here.
-SAFETY_NOTE = (
-    "Prepared for {patient} only; please do not share. Breathe normally and "
-    "do not hold your breath. Stop and contact your physiotherapist if you "
-    "feel sharp or increasing pain, pain spreading into an arm or leg, "
-    "numbness or tingling, dizziness or new swelling. For chest pain or "
-    "breathlessness, call 112."
+# Printed as bullet points, one per line (issue 3, 9 Dec 2026).
+SAFETY_POINTS = (
+    "Prepared for {patient} only; please do not share.",
+    "Breathe normally and do not hold your breath.",
+    "Stop and contact your physiotherapist if you feel sharp or increasing pain, "
+    "pain spreading into an arm or leg, numbness or tingling, dizziness or new swelling.",
+    "For chest pain or breathlessness, call 112.",
 )
+SAFETY_NOTE = " ".join(SAFETY_POINTS)
+
+
+def safety_points(patient_name: str) -> list[str]:
+    """RR-7: the safety points, with the patient's name filled in."""
+    name = (patient_name or "the patient").strip() or "the patient"
+    return [point.format(patient=name) for point in SAFETY_POINTS]
 
 
 def safety_note(patient_name: str) -> str:
-    """RR-7: the safety block, with the patient's name filled in."""
-    return SAFETY_NOTE.format(patient=(patient_name or "the patient").strip() or "the patient")
+    """The safety points as one text."""
+    return " ".join(safety_points(patient_name))
 
 
 CAREGIVER_LABEL = "Caregiver-assisted"
@@ -444,7 +452,8 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .ex-note span {{ display: block; font-size: 7.6pt; font-weight: 600; color: {MUTED}; }}
 .closing {{ page-break-inside: avoid; margin-top: 5mm; }}
 .guidance {{ margin-bottom: 4mm; }}
-.safety {{ font-size: 9.5pt; border-left: 0.8mm solid {SAFETY_RED}; padding-left: 3mm; }}
+.safety {{ font-size: 9.5pt; border-left: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0 0 0 7mm; }}
+.safety li {{ margin: 0 0 1.2mm 0; }}
 </style></head>
 <body>
 {clinical_band_html(brand)}
@@ -455,7 +464,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 <div class="closing">
   {notes}
   <p class="strip">Safety</p>
-  <p class="safety">{_esc(safety_note(doc.patient_name))}</p>
+  <ul class="safety">{"".join(f"<li>{_esc(p)}</li>" for p in safety_points(doc.patient_name))}</ul>
 </div>
 </body></html>
 """
