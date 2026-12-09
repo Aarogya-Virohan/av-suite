@@ -18,6 +18,7 @@ import { ApiError, getToken, login, setSession, type WorkspaceOption } from "@/l
 import { cn } from "@/lib/utils";
 import { roleLabel } from "@/lib/roles";
 import { asset, BASE_PATH, HUB_MODE, hubLoginUrl } from "@/lib/hub";
+import { safeLoginNext } from "@/lib/patient-link";
 
 
 const fieldClass =
@@ -46,15 +47,16 @@ function LoginForm() {
 
   // Already signed in: straight to the library.
   useEffect(() => {
-    if (!HUB_MODE && getToken()) router.replace("/");
-  }, [router]);
+    if (!HUB_MODE && getToken()) router.replace(safeLoginNext(params.get("next")));
+  }, [router, params]);
 
   async function signIn(clinicId?: string) {
     setError(null);
     try {
       const token = await login(email.trim(), password, clinicId);
       setSession(token, email.trim());
-      router.replace("/");
+      // Back to where the user was, patient_id and return included.
+      router.replace(safeLoginNext(params.get("next")));
     } catch (err) {
       if (err instanceof ApiError && err.code === "WORKSPACE_SELECTION_REQUIRED" && err.workspaces?.length) {
         setWorkspaces(err.workspaces);

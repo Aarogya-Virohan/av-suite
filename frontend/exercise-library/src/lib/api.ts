@@ -360,6 +360,11 @@ export async function fetchPatients(): Promise<Patient[]> {
   return (await json<Patient[]>("/patients?page_size=100")) || [];
 }
 
+/** One patient of this clinic, for the patient the CRM opened the library for. */
+export async function fetchPatient(id: string): Promise<Patient> {
+  return json<Patient>(`/patients/${encodeURIComponent(id)}`);
+}
+
 export function createPatient(patient: {
   first_name: string;
   last_name: string;

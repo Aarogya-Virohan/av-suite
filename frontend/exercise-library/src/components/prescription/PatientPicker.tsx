@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search, UserPlus, X } from "lucide-react";
+import { ChevronDown, Lock, Search, UserPlus, X } from "lucide-react";
 import { Patient } from "@/types/exercise";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +11,8 @@ interface PatientPickerProps {
   onChange: (id: string) => void;
   onAddNew: () => void;
   loading: boolean;
+  /** Opened from the CRM patient page: this patient stays chosen (like Posture). */
+  locked?: boolean;
 }
 
 export function patientLabel(p: Patient): string {
@@ -22,7 +24,7 @@ export function patientLabel(p: Patient): string {
  * Enter to pick. Replaces the plain dropdown, which meant scrolling through
  * every patient of the clinic.
  */
-export function PatientPicker({ patients, value, onChange, onAddNew, loading }: PatientPickerProps) {
+export function PatientPicker({ patients, value, onChange, onAddNew, loading, locked }: PatientPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -61,6 +63,35 @@ export function PatientPicker({ patients, value, onChange, onAddNew, loading }: 
     setActive(0);
     requestAnimationFrame(() => inputRef.current?.focus());
   };
+
+  if (locked) {
+    return (
+      <div
+        data-testid="patient-locked"
+        className="flex h-11 w-full items-center gap-2 rounded-[10px] border border-line bg-card px-3 text-sm"
+      >
+        {selected ? (
+          <>
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-grove-wash text-[11px] font-bold text-grove">
+              {selected.first_name[0]}
+              {selected.last_name?.[0]}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{patientLabel(selected)}</span>
+            {selected.phone && <span className="text-xs text-muted-foreground">{selected.phone}</span>}
+          </>
+        ) : (
+          <span className="flex-1 text-muted-foreground">Loading patient...</span>
+        )}
+        <span
+          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-muted-foreground"
+          title="Opened from the patient's page in the CRM"
+        >
+          <Lock className="h-3 w-3" aria-hidden />
+          From CRM
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className="relative">

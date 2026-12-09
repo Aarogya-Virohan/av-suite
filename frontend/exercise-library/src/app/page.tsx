@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { CloudOff, Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
@@ -13,13 +13,18 @@ import { CategoryEditDialog } from "@/components/library/CategoryEditDialog";
 import { PrescriptionBuilder } from "@/components/prescription/PrescriptionBuilder";
 import { Exercise, ExercisePhoto, PrescriptionItem, PatientGender } from "@/types/exercise";
 import { can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup } from "@/lib/api";
-import { redirectToHubLogin } from "@/lib/hub";
+import { BASE_PATH, currentPath, redirectToHubLogin } from "@/lib/hub";
+import { loginPathFor, resolveLockedPatient } from "@/lib/patient-link";
 
 const SEARCH_DEBOUNCE_MS = 250;
+const noSubscribe = () => () => {};
 const PAGE_SIZE = 30;
 
 export default function Home() {
   const router = useRouter();
+  // Opened from the CRM patient page (?patient_id=): that patient is chosen
+  // for the prescription and stays locked. Null on the server and first paint.
+  const lockedPatientId = useSyncExternalStore(noSubscribe, resolveLockedPatient, () => null);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [prescription, setPrescription] = useState<PrescriptionItem[]>([]);
   const [patientGender, setPatientGender] = useState<PatientGender | null>(null);
@@ -50,7 +55,8 @@ export default function Home() {
 
   // Route guard.
   useEffect(() => {
-    if (!getToken() && !redirectToHubLogin()) router.replace("/login");
+    // The whole address (patient_id, return) goes along, so it is the same after sign-in.
+    if (!getToken() && !redirectToHubLogin()) router.replace(loginPathFor(currentPath().slice(BASE_PATH.length) || "/"));
   }, [router]);
 
   useEffect(() => {
@@ -275,6 +281,7 @@ export default function Home() {
               onRemove={removeExercise}
               onReplace={setPrescription}
               onPatientGender={setPatientGender}
+              lockedPatientId={lockedPatientId}
             />
           }
         />

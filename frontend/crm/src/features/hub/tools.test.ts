@@ -89,19 +89,19 @@ describe('tool names (D1)', () => {
 });
 
 describe('toolLink (patient page)', () => {
-  it('hub mode: same window links with ?return= to this patient; EL is the base URL', async () => {
+  it('hub mode: same window links with ?return= to this patient; EL opens with patient_id', async () => {
     const { toolLink } = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
-    expect(toolLink('exercises', 'p1')).toBe('/exercises?return=/crm/patients/p1');
+    expect(toolLink('exercises', 'p1')).toBe('/exercises?patient_id=p1&return=/crm/patients/p1');
     expect(toolLink('posture', 'p1')).toBe('/posture/analyze?patient_id=p1&return=/crm/patients/p1');
     expect(toolLink('screening', 'p1')).toBe('/screening/patients/p1?return=/crm/patients/p1');
   });
-  it('standalone: no return parameter, EL still without /prescribe', async () => {
+  it('standalone: no return parameter, EL still gets the patient', async () => {
     const { toolLink } = await load({
       NEXT_PUBLIC_BASE_PATH: '',
       NEXT_PUBLIC_EXERCISE_APP_URL: 'https://el.example.app/',
       NEXT_PUBLIC_POSTURE_APP_URL: 'https://po.example.app',
     });
-    expect(toolLink('exercises', 'p1')).toBe('https://el.example.app');
+    expect(toolLink('exercises', 'p1')).toBe('https://el.example.app?patient_id=p1');
     expect(toolLink('posture', 'p1')).toBe('https://po.example.app/analyze?patient_id=p1');
   });
 });

@@ -7,6 +7,7 @@ import {
   createPrescription,
   downloadPrescriptionPDF,
   fetchNoteSuggestions,
+  fetchPatient,
   fetchPatients,
   fetchPrescriptions,
   type NoteSuggestions,
@@ -29,6 +30,8 @@ interface PrescriptionBuilderProps {
   onReplace: (items: PrescriptionItem[]) => void;
   /** Tells the library which patient pictures to show (EL-7). */
   onPatientGender?: (gender: PatientGender | null) => void;
+  /** The CRM patient this page was opened for (?patient_id=). Chosen and locked. */
+  lockedPatientId?: string | null;
 }
 
 // Same text the builder has sent with every new prescription since the
@@ -80,11 +83,15 @@ export function PrescriptionBuilder({
   onRemove,
   onReplace,
   onPatientGender,
+  lockedPatientId = null,
 }: PrescriptionBuilderProps) {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patientsLoading, setPatientsLoading] = useState(true);
   const [patientId, setPatientId] = useState("");
   const [showAddPatient, setShowAddPatient] = useState(false);
+  // The patient could not be opened: the normal picker takes over.
+  const [lockFailed, setLockFailed] = useState(false);
+  const locked = !!lockedPatientId && !lockFailed;
   const [history, setHistory] = useState<SavedPrescription[] | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saved, setSaved] = useState<SavedState | null>(null);
@@ -101,14 +108,6 @@ export function PrescriptionBuilder({
   const editingRxId = saved && saved.patientId === patientId ? saved.rxId : null;
   const isSaved = !!editingRxId && saved?.key === key;
   const editingRx = editingRxId ? history?.find((h) => h.id === editingRxId) : undefined;
-
-  // Patients once.
-  useEffect(() => {
-    fetchPatients()
-      .then(setPatients)
-      .catch((err) => toast.error(err instanceof Error ? err.message : "Could not load patients."))
-      .finally(() => setPatientsLoading(false));
-  }, []);
 
   // Quick-pick phrases from this clinic's earlier prescriptions. Optional:
   // without them the fields still work as plain text.
@@ -137,6 +136,33 @@ export function PrescriptionBuilder({
     setHistoryOpen(false);
     if (id) loadHistory(id);
   };
+
+  // Patients once. Opened from the CRM patient page, that patient is loaded
+  // by id (it may not be in the first page of the list), chosen and locked.
+  useEffect(() => {
+    let active = true;
+    const list = fetchPatients().catch((err) => {
+      toast.error(err instanceof Error ? err.message : "Could not load patients.");
+      return [] as Patient[];
+    });
+    const linked = lockedPatientId ? fetchPatient(lockedPatientId) : Promise.resolve(null);
+    Promise.all([list, linked.catch(() => undefined)])
+      .then(([rows, one]) => {
+        if (!active) return;
+        if (lockedPatientId && !one) {
+          setLockFailed(true);
+          toast.error("This patient could not be opened. Please choose the patient below.");
+        }
+        setPatients(one && !rows.some((p) => p.id === one.id) ? [one, ...rows] : rows);
+        if (one) selectPatient(one.id);
+      })
+      .finally(() => active && setPatientsLoading(false));
+    return () => {
+      active = false;
+    };
+    // selectPatient only sets state and loads history; run once per linked patient.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedPatientId]);
 
   // The header asks before signing out while this is true.
   useEffect(() => {
@@ -365,6 +391,7 @@ export function PrescriptionBuilder({
             onChange={selectPatient}
             onAddNew={() => setShowAddPatient(true)}
             loading={patientsLoading}
+            locked={locked}
           />
         )}
 
