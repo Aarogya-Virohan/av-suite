@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -101,7 +101,7 @@ async def test_booking_approval_includes_whatsapp_link() -> None:
         chief_complaint="Back pain",
         notes=None,
         preferred_date=date(2026, 8, 3),
-        preferred_slot="morning",
+        preferred_time=time(10, 0),
         status=AppointmentRequestStatus.PENDING,
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),

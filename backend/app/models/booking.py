@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import UUID
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, Time
 from sqlalchemy.sql import func
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -58,7 +58,9 @@ class AppointmentRequest(UUIDMixin, TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     preferred_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    preferred_slot: Mapped[str | None] = mapped_column(String(length=50), nullable=True)
+    # The exact time the patient picked (clinic wall clock). The old text column
+    # preferred_slot stays in the table, unused (see migration patientform20261208).
+    preferred_time: Mapped[time | None] = mapped_column(Time, nullable=True)
 
     status: Mapped[AppointmentRequestStatus] = mapped_column(
         Enum(

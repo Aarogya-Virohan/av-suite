@@ -130,7 +130,7 @@ describe('sending', () => {
     expect(url).toBe('/booking/request?clinic_id=c1');
     expect(body).toMatchObject({
       first_name: 'Asha', last_name: 'Verma', age: 34, date_of_birth: null, phone: '+919876501234',
-      gender: null, referral_source: null, preferred_date: null, preferred_slot: null,
+      gender: null, referral_source: null, preferred_date: null, preferred_time: null,
       preferred_language: 'hi', consent: true, website: null,
     });
     expect(body).not.toHaveProperty('status');
@@ -155,6 +155,41 @@ describe('sending', () => {
     expect(body.getAll('categories')).toEqual(['x_ray_scan']);
     expect((body.get('files') as File).name).toBe('mri.pdf');
     expect(JSON.parse(body.get('data') as string)).toMatchObject({ preferred_date: '2099-01-05', consent: true });
+  });
+
+  it('has no preset times: the time is picked on a clock and sent exactly', async () => {
+    const { container } = await open();
+    fill(container);
+    expect(container.querySelector('#visit-slot')).toBeNull();
+    expect(screen.queryByRole('option', { name: '10:00 AM' })).toBeNull();
+    const time = screen.getByRole('button', { name: /Any time/ }) as HTMLButtonElement;
+    expect(time.disabled).toBe(true); // needs a date first
+    fireEvent.change(screen.getByLabelText('Preferred date'), { target: { value: '2099-01-05' } });
+    expect(time.disabled).toBe(false);
+    fireEvent.click(time);
+    fireEvent.click(screen.getByRole('button', { name: "11 o'clock" }));
+    fireEvent.click(screen.getByRole('button', { name: '20 minutes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AM' }));
+    fireEvent.click(screen.getByRole('button', { name: en.clock.set }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: en.submit }));
+    expect(await screen.findByText('The clinic will confirm your visit.')).toBeTruthy();
+    expect(post.mock.calls[0][1]).toMatchObject({ preferred_date: '2099-01-05', preferred_time: '11:20' });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('preferred_slot');
+  });
+
+  it('forgets the time when the date is taken away', async () => {
+    const { container } = await open();
+    fill(container);
+    fireEvent.change(screen.getByLabelText('Preferred date'), { target: { value: '2099-01-05' } });
+    fireEvent.click(screen.getByRole('button', { name: /Any time/ }));
+    fireEvent.click(screen.getByRole('button', { name: "9 o'clock" }));
+    fireEvent.click(screen.getByRole('button', { name: en.clock.set }));
+    fireEvent.change(screen.getByLabelText('Preferred date'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: en.submit }));
+    await screen.findByText(en.successNoDate);
+    expect(post.mock.calls[0][1]).toMatchObject({ preferred_date: null, preferred_time: null });
   });
 
   it('keeps to five files and turns away other types', async () => {

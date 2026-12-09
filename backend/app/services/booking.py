@@ -498,13 +498,14 @@ class BookingService:
         # Clinic wall-clock time is IST: the default and any start_time the
         # staff type are IST, stored as an aware datetime.
         day = payload.scheduled_date or req.preferred_date or datetime.now(CLINIC_TZ).date()
-        start = time(hour=9, minute=0)
+        # What staff type wins; else the time the patient picked; else 9:00.
+        start = getattr(req, "preferred_time", None) or time(hour=9, minute=0)
         if payload.start_time:
             try:
                 parts = [int(p) for p in payload.start_time.split(":")]
                 start = time(hour=parts[0], minute=parts[1], second=parts[2] if len(parts) > 2 else 0)
             except (ValueError, IndexError):
-                start = time(hour=9, minute=0)
+                start = getattr(req, "preferred_time", None) or time(hour=9, minute=0)
         return datetime.combine(day, start, tzinfo=CLINIC_TZ)
 
     async def _remove_documents(self, clinic_id: UUID, request_id: UUID) -> int:

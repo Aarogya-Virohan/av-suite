@@ -3,6 +3,7 @@
  * language follows: copy it, translate it, and add one line in ./index.ts.
  */
 import type { PatientFieldsCopy } from '../../features/patients/patientFieldsCopy';
+import type { ClockCopy } from '../../features/booking/ClockTimePicker';
 import type { DocumentPickerCopy } from '../../features/patients/components/NewPatientDocuments';
 import { AGE_OR_DOB_MISSING, NAME_NOT_ENGLISH } from '../schemas';
 import { INVALID_PHONE_MESSAGE } from '../phone';
@@ -27,8 +28,9 @@ export interface Dictionary {
   visitSection: string;
   visitHelp: string;
   preferredDate: string;
-  preferredSlot: string;
+  preferredTime: string;
   anyTime: string;
+  clock: ClockCopy;
   consent: string;
   consentMissing: string;
   submit: string;
@@ -129,8 +131,20 @@ export const en: Dictionary = {
   visitSection: 'Preferred visit time (optional)',
   visitHelp: 'Leave this empty if you would like the clinic to contact you.',
   preferredDate: 'Preferred date',
-  preferredSlot: 'Preferred time',
+  preferredTime: 'Preferred time',
   anyTime: 'Any time',
+  clock: {
+    title: 'Choose a time',
+    hint: 'Touch the clock, or type the time.',
+    hour: 'Hour',
+    minute: 'Minute',
+    am: 'AM',
+    pm: 'PM',
+    hourOption: (hour) => `${hour} o'clock`,
+    minuteOption: (minute) => `${minute} minutes`,
+    set: 'Set time',
+    cancel: 'Cancel',
+  },
   consent: 'I agree that the clinic can use these details for my care.',
   consentMissing: 'Please tick this box to send the form.',
   submit: 'Send to clinic',

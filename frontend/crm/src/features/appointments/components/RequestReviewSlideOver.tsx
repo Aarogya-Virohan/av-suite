@@ -22,7 +22,7 @@ import {
   fetchRequest,
   readableDate,
   requestKind,
-  slotToTime,
+  timeToInput,
   STATUS_LABEL,
   type FormDocument,
   type FormRequest,
@@ -73,7 +73,7 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
         setDetail(data);
         const today = clinicToday();
         setDate(data.preferred_date && data.preferred_date >= today ? data.preferred_date : today);
-        setTime(slotToTime(data.preferred_slot));
+        setTime(timeToInput(data.preferred_time));
       })
       .catch(() => !cancelled && setFailed(true));
     return () => {

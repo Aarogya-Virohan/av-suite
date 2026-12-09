@@ -4,7 +4,6 @@ import type { Dictionary } from '../../lib/i18n';
 import type { PendingDocument } from '../patients/components/NewPatientDocuments';
 
 export const MAX_FORM_FILES = 5;
-export const SLOTS = ['09:00 AM', '10:00 AM', '11:30 AM', '02:00 PM', '04:00 PM', '06:00 PM'];
 
 export const EMPTY_PATIENT: PatientFormValues = {
   first_name: '',
@@ -20,7 +19,8 @@ export const EMPTY_PATIENT: PatientFormValues = {
 
 export interface VisitChoices {
   preferredDate: string;
-  preferredSlot: string;
+  /** "HH:MM" on a 24 hour clock, or empty. */
+  preferredTime: string;
   language: string;
   website: string;
   turnstileToken: string | null;
@@ -33,7 +33,7 @@ export function submissionData(values: PatientFormValues, extra: VisitChoices) {
     ...patient,
     chief_complaint: patient.chief_complaint.trim(),
     preferred_date: extra.preferredDate || null,
-    preferred_slot: extra.preferredDate && extra.preferredSlot ? extra.preferredSlot : null,
+    preferred_time: extra.preferredDate && extra.preferredTime ? extra.preferredTime : null,
     preferred_language: extra.language,
     consent: true,
     website: extra.website || null,

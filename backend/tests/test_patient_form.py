@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import timedelta
+from datetime import time, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.storage import StorageUnavailableError, storage_client
 from app.core.timezone import clinic_today
 from app.enums.organization import ClinicStatus
+from app.core.timezone import CLINIC_TZ
 from app.models.appointment import Appointment
 from app.models.audit import AuditLog
 from app.models.booking import AppointmentRequest, RequestDocument
@@ -144,7 +145,7 @@ async def test_send_the_form(client, db_session, language, with_date):
     res = await send(
         client,
         clinic_id,
-        form(preferred_language=language, preferred_date=day, preferred_slot="10:00 AM",
+        form(preferred_language=language, preferred_date=day, preferred_time="10:35",
              chief_complaint="घुटने में दर्द" if language == "hi" else "Knee pain"),
     )
     assert res.status_code == 201, res.text
@@ -156,7 +157,7 @@ async def test_send_the_form(client, db_session, language, with_date):
     assert row.preferred_language == language and row.consent_at is not None
     assert row.referral_source == "Google" and row.phone == "+919876501234"
     assert (row.preferred_date is None) is not with_date
-    assert row.preferred_slot == ("10:00 AM" if with_date else None)
+    assert row.preferred_time == (time(10, 35) if with_date else None)
     audit = await db_session.scalar(select(AuditLog).where(AuditLog.entity_id == row.id))
     assert (audit.action, audit.user_id) == ("form_received", None)
     assert "Asha" not in json.dumps(audit.details) and "9876501234" not in json.dumps(audit.details)
@@ -548,3 +549,68 @@ async def test_queue_is_one_list_waiting_first(client):
     items = items["items"] if isinstance(items, dict) else items
     assert [i["id"] for i in items] == [new, old, done]
     assert items[0]["preferred_language"] == "hi" and items[0]["document_count"] == 0
+
+
+# --- the time the patient picks (L-FORM issue 7) ------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sent, stored",
+    [("10:35", time(10, 35)), ("00:05", time(0, 5)), ("23:55:00", time(23, 55)), ("", None)],
+)
+async def test_the_picked_time_is_saved_exactly(client, db_session, sent, stored):
+    clinic_id, _, _ = await register(client)
+    day = (clinic_today() + timedelta(days=3)).isoformat()
+    res = await send(client, clinic_id, form(preferred_date=day, preferred_time=sent))
+    assert res.status_code == 201, res.text
+    row = await db_session.get(AppointmentRequest, uuid.UUID(res.json()["data"]["id"]))
+    assert row.preferred_time == stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent", ["25:00", "10:61", "ten", "10:00 AM", "morning"])
+async def test_a_time_that_is_not_a_time_is_refused(client, db_session, sent):
+    clinic_id, _, _ = await register(client)
+    day = (clinic_today() + timedelta(days=3)).isoformat()
+    res = await send(client, clinic_id, form(preferred_date=day, preferred_time=sent))
+    assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_slots_are_gone_from_the_form(client, db_session):
+    clinic_id, _, _ = await register(client)
+    day = (clinic_today() + timedelta(days=3)).isoformat()
+    res = await send(client, clinic_id, form(preferred_date=day, preferred_slot="10:00 AM"))
+    assert res.status_code == 201  # an old page that still sends it is not an error
+    row = await db_session.get(AppointmentRequest, uuid.UUID(res.json()["data"]["id"]))
+    assert row.preferred_time is None
+    assert "preferred_slot" not in AppointmentRequest.__table__.columns.keys()
+
+
+@pytest.mark.asyncio
+async def test_staff_see_the_time_and_booking_starts_from_it(client, db_session):
+    clinic_id, headers, _ = await register(client)
+    therapist = (await staff(client, headers)).json()["data"]["id"]
+    day = (clinic_today() + timedelta(days=2)).isoformat()
+    request_id = (await send(client, clinic_id, form(preferred_date=day, preferred_time="16:25"))).json()["data"]["id"]
+    assert (await detail(client, headers, request_id))["preferred_time"] == "16:25:00"
+    listed = (await client.get(f"{API}/appointment-requests", headers=headers)).json()["data"]
+    assert "16:25:00" in json.dumps(listed)
+
+    # no start_time typed by staff: the patient's time is the default
+    res = await approve(client, headers, request_id, create_new=True, therapist_id=therapist)
+    assert res.status_code == 200, res.text
+    booked = await db_session.get(Appointment, uuid.UUID(res.json()["data"]["appointment_id"]))
+    assert booked.scheduled_at.astimezone(CLINIC_TZ).strftime("%H:%M") == "16:25"
+
+
+@pytest.mark.asyncio
+async def test_staff_can_still_choose_another_time(client, db_session):
+    clinic_id, headers, _ = await register(client)
+    therapist = (await staff(client, headers)).json()["data"]["id"]
+    day = (clinic_today() + timedelta(days=2)).isoformat()
+    request_id = (await send(client, clinic_id, form(preferred_date=day, preferred_time="16:25"))).json()["data"]["id"]
+    res = await approve(client, headers, request_id, create_new=True, therapist_id=therapist, start_time="11:30")
+    booked = await db_session.get(Appointment, uuid.UUID(res.json()["data"]["appointment_id"]))
+    assert booked.scheduled_at.astimezone(CLINIC_TZ).strftime("%H:%M") == "11:30"

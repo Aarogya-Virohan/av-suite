@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { useAuthStore } from '../../store';
 import { describeAudit } from '../audit/describe';
-import { requestKind, slotToTime, type FormRequest } from './requests';
+import { requestKind, timeToInput, type FormRequest } from './requests';
 import { RequestQueue } from './components/RequestQueue';
 import { RequestReviewSlideOver } from './components/RequestReviewSlideOver';
 import { BookingLinkCard } from './components/BookingLinkCard';
@@ -68,7 +68,7 @@ describe('queue', () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
         <RequestQueue
-          requests={[request, { ...request, id: 'r2', name: 'Imran Ali', preferred_date: '2026-12-12', preferred_slot: '10:00 AM', preferred_language: 'en', status: 'approved' }]}
+          requests={[request, { ...request, id: 'r2', name: 'Imran Ali', preferred_date: '2026-12-12', preferred_time: '10:00:00', preferred_language: 'en', status: 'approved' }]}
           onReview={onReview}
         />
       </QueryClientProvider>,
@@ -83,11 +83,13 @@ describe('queue', () => {
     expect(onReview).toHaveBeenCalledWith(request);
   });
 
-  it('reads the preferred slot as a time', () => {
-    expect(slotToTime('02:00 PM')).toBe('14:00');
-    expect(slotToTime('11:30 AM')).toBe('11:30');
-    expect(slotToTime(null)).toBe('09:00');
+  it('reads the time the patient picked', () => {
+    expect(timeToInput('14:00:00')).toBe('14:00');
+    expect(timeToInput('09:05')).toBe('09:05');
+    expect(timeToInput(null)).toBe('09:00');
     expect(requestKind({ preferred_date: null })).toBe('Please contact');
+    expect(requestKind({ preferred_date: '2026-12-12', preferred_time: '22:35:00' })).toMatch(/12 Dec.*2026, 10:35 PM$/);
+    expect(requestKind({ preferred_date: '2026-12-12', preferred_time: null })).not.toContain(',  ');
   });
 });
 
@@ -130,6 +132,21 @@ describe('choosing the patient', () => {
     expect(post).toHaveBeenCalledWith('/appointment-requests/r1/approve', {
       create_new: true, book_appointment: true, therapist_id: 't1', scheduled_date: '2099-01-05', start_time: '11:15',
     });
+  });
+
+  it('books at the time the patient picked unless staff change it', async () => {
+    get.mockImplementation(async (url: string) =>
+      url === '/appointments/therapists'
+        ? ({ data: { data: [{ id: 't1', name: 'Dr Neha' }] } } as never)
+        : ({ data: { data: { ...detail, preferred_date: '2099-01-05', preferred_time: '16:25:00' } } } as never),
+    );
+    await review();
+    expect((screen.getByLabelText('Time') as HTMLInputElement).value).toBe('16:25');
+    fireEvent.click(screen.getByLabelText(/Create a new patient|New patient/));
+    fireEvent.change(screen.getByLabelText('Therapist (needed to book)'), { target: { value: 't1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add patient and book' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith('/appointment-requests/r1/approve', expect.objectContaining({ scheduled_date: '2099-01-05', start_time: '16:25' }));
   });
 
   it('declines only after a second click', async () => {

@@ -1,6 +1,7 @@
 /* The front desk queue of patient forms: types, wording and calls. */
 import { apiClient, API_BASE_URL } from '../../lib/api-client';
 import { getStoredToken } from '../../lib/auth';
+import { formatTime12 } from '../booking/ClockTimePicker';
 
 export interface FormRequest {
   id: string;
@@ -15,7 +16,8 @@ export interface FormRequest {
   referral_source?: string | null;
   notes?: string | null;
   preferred_date?: string | null;
-  preferred_slot?: string | null;
+  /** "HH:MM:SS", the time the patient picked. */
+  preferred_time?: string | null;
   preferred_language?: string | null;
   consent_at?: string | null;
   status: 'pending' | 'approved' | 'rejected';
@@ -59,21 +61,16 @@ export function readableDate(value: string): string {
 }
 
 /** What the patient asked for: a visit on a date, or a call back. */
-export function requestKind(req: Pick<FormRequest, 'preferred_date' | 'preferred_slot'>): string {
+export function requestKind(req: Pick<FormRequest, 'preferred_date' | 'preferred_time'>): string {
   if (!req.preferred_date) return 'Please contact';
-  const slot = req.preferred_slot ? `, ${req.preferred_slot}` : '';
-  return `Visit requested ${readableDate(req.preferred_date)}${slot}`;
+  const at = req.preferred_time ? `, ${formatTime12(req.preferred_time)}` : '';
+  return `Visit requested ${readableDate(req.preferred_date)}${at}`;
 }
 
-/** "02:00 PM" to "14:00" for the time input; 09:00 when there is none. */
-export function slotToTime(slot: string | null | undefined): string {
-  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(slot?.trim() ?? '');
-  if (!match) return '09:00';
-  let hour = Number(match[1]);
-  const half = match[3]?.toUpperCase();
-  if (half === 'PM' && hour < 12) hour += 12;
-  if (half === 'AM' && hour === 12) hour = 0;
-  return hour < 24 ? `${String(hour).padStart(2, '0')}:${match[2]}` : '09:00';
+/** "14:00:00" to "14:00" for the time input; 09:00 when the patient picked none. */
+export function timeToInput(time: string | null | undefined): string {
+  const match = /^(\d{2}):(\d{2})/.exec(time ?? '');
+  return match ? `${match[1]}:${match[2]}` : '09:00';
 }
 
 export const NEW_PATIENT = 'new';

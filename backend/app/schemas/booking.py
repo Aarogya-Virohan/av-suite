@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+import re
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 from uuid import UUID
 
@@ -24,6 +25,7 @@ PATIENT_FORM_CATEGORIES: tuple[DocumentCategory, ...] = (
     DocumentCategory.ID_PROOF,
 )
 MAX_FORM_DOCUMENTS = 5
+_CLOCK_TIME = re.compile(r"^(\d{1,2}):(\d{2})(?::00)?$")
 MAX_PREFERRED_DAYS_AHEAD = 366
 
 
@@ -39,7 +41,8 @@ class AppointmentRequestCreate(PatientFields):
     referral_source: Optional[str] = Field(default=None, max_length=255)
 
     preferred_date: Optional[date] = None
-    preferred_slot: Optional[str] = Field(default=None, max_length=50)
+    # The exact time picked on the clock, "HH:MM" (24 hour). Only meaningful with a date.
+    preferred_time: Optional[time] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
     # A new language needs only a dictionary file in the CRM, no change here.
     preferred_language: str = Field(default="en", pattern=r"^[a-z]{2,3}$")
@@ -63,7 +66,7 @@ class AppointmentRequestCreate(PatientFields):
             raise ValueError("Chief complaint is required")
         return v
 
-    @field_validator("referral_source", "preferred_slot", "notes")
+    @field_validator("referral_source", "notes")
     @classmethod
     def _blank_is_none(cls, v: Optional[str]) -> Optional[str]:
         v = (v or "").strip()
@@ -73,6 +76,18 @@ class AppointmentRequestCreate(PatientFields):
     @classmethod
     def _age(cls, v: Optional[int]) -> Optional[int]:
         return check_age_range(v)
+
+    @field_validator("preferred_time", mode="before")
+    @classmethod
+    def _clock_time(cls, v):
+        if v is None or v == "":
+            return None
+        if isinstance(v, time):
+            return v.replace(second=0, microsecond=0)
+        match = _CLOCK_TIME.match(v.strip()) if isinstance(v, str) else None
+        if not match or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+            raise ValueError("Choose a valid time")
+        return time(int(match.group(1)), int(match.group(2)))
 
     @field_validator("preferred_date", mode="before")
     @classmethod
@@ -96,7 +111,7 @@ class AppointmentRequestCreate(PatientFields):
         if not self.consent:
             raise ValueError(CONSENT_REQUIRED)
         if self.preferred_date is None:
-            self.preferred_slot = None
+            self.preferred_time = None
         return self
 
 
@@ -149,7 +164,7 @@ class AppointmentRequestResponse(BaseModel):
     referral_source: str | None = None
     notes: str | None = None
     preferred_date: date | None = None
-    preferred_slot: str | None = None
+    preferred_time: time | None = None
     preferred_language: str | None = None
     consent_at: datetime | None = None
     status: AppointmentRequestStatus

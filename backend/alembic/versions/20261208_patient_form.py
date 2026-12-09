@@ -5,18 +5,29 @@ the patient's language and the time they agreed to the clinic using them. The
 old single `name` is split: the first word is first_name, the rest last_name (a
 single word leaves last_name empty). `name` itself is kept.
 
+appointment_requests also gets preferred_time (TIME): the exact time the
+patient picks on the clock, in place of the fixed slot list. The old
+preferred_slot text is converted when it can be read ("10:00 AM", "6:15pm",
+"13:45") and left empty when it cannot ("morning"). The preferred_slot column
+itself stays, untouched and no longer written, so nothing a patient once chose is
+lost and the previous code still runs on this schema; a later clean-up can drop it.
+
 patients gets preferred_language. request_documents holds the files a patient
 added, until the front desk accepts or declines the request.
 
 Every new column is nullable, so the previous code keeps working on this schema.
 
-DOWNGRADE drops the new columns and the table. What patients typed into the new
+DOWNGRADE drops the new columns and the table, after writing a time picked since
+the upgrade back into preferred_slot as "04:25 PM" text. What patients typed into the new
 fields is lost, and files still waiting in storage lose their rows: accept or
 decline open requests first, or take a pg_dump.
 
 Revision ID: patientform20261208
 Revises: psyadm20261209
 """
+import re
+from datetime import time
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -33,7 +44,28 @@ NEW_REQUEST_COLUMNS = (
     ("referral_source", sa.String(255)),
     ("preferred_language", sa.String(10)),
     ("consent_at", sa.DateTime(timezone=True)),
+    ("preferred_time", sa.Time()),
 )
+
+_AM_PM = re.compile(r"^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$", re.IGNORECASE)
+_TWENTY_FOUR = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+def slot_to_time(text: str | None) -> time | None:
+    """The time a slot text names, or None when it does not clearly name one."""
+
+    value = (text or "").strip()
+    match = _AM_PM.match(value)
+    if match:
+        hour, minute, half = int(match.group(1)), int(match.group(2) or 0), match.group(3).lower()
+        if not (1 <= hour <= 12 and minute <= 59):
+            return None
+        hour = hour % 12 + (12 if half == "p" else 0)
+        return time(hour, minute)
+    match = _TWENTY_FOUR.match(value)
+    if match and int(match.group(1)) <= 23 and int(match.group(2)) <= 59:
+        return time(int(match.group(1)), int(match.group(2)))
+    return None
 
 # updated_at is not touched, so no old request looks edited.
 SPLIT_NAME = """
@@ -54,6 +86,14 @@ def upgrade() -> None:
     for name, kind in NEW_REQUEST_COLUMNS:
         op.add_column("appointment_requests", sa.Column(name, kind, nullable=True))
     op.execute(sa.text(SPLIT_NAME))
+    bind = op.get_bind()
+    for row in bind.execute(sa.text("SELECT id, preferred_slot FROM appointment_requests WHERE preferred_slot IS NOT NULL")):
+        converted = slot_to_time(row.preferred_slot)
+        if converted:
+            bind.execute(
+                sa.text("UPDATE appointment_requests SET preferred_time = :t WHERE id = :id"),
+                {"t": converted, "id": row.id},
+            )
     op.add_column("patients", sa.Column("preferred_language", sa.String(10), nullable=True))
     op.create_table(
         "request_documents",
@@ -76,6 +116,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # A time picked after the upgrade becomes the old text; an old slot stays as it was.
+    op.execute(
+        sa.text(
+            "UPDATE appointment_requests SET preferred_slot = to_char(preferred_time, 'HH12:MI AM') "
+            "WHERE preferred_time IS NOT NULL AND preferred_slot IS NULL"
+        )
+    )
     op.drop_index("ix_request_documents_request_id", table_name="request_documents")
     op.drop_table("request_documents")
     op.drop_column("patients", "preferred_language")

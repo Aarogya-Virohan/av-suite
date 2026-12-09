@@ -11,7 +11,8 @@ import type { Dictionary, PatientDocumentCategory } from '../../lib/i18n';
 import { clinicToday } from '../../lib/datetime';
 import { PatientFormFields } from '../patients/components/PatientFormFields';
 import { DocumentPicker, type PendingDocument } from '../patients/components/NewPatientDocuments';
-import { EMPTY_PATIENT, MAX_FORM_FILES, SLOTS, submissionBody, submissionData, submissionError } from './publicForm';
+import { ClockTimePicker } from './ClockTimePicker';
+import { EMPTY_PATIENT, MAX_FORM_FILES, submissionBody, submissionData, submissionError } from './publicForm';
 
 const sectionTitle = 'border-b border-line pb-1.5 text-xs font-bold uppercase tracking-wider text-grove';
 
@@ -37,7 +38,7 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
 
   const [documents, setDocuments] = useState<PendingDocument[]>([]);
   const [preferredDate, setPreferredDate] = useState('');
-  const [preferredSlot, setPreferredSlot] = useState('');
+  const [preferredTime, setPreferredTime] = useState('');
   const [consent, setConsent] = useState(false);
   const [consentError, setConsentError] = useState(false);
   const [problem, setProblem] = useState<number | 'fields' | 'security' | 'generic' | null>(null);
@@ -92,7 +93,7 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
     setProblem(null);
     const data = submissionData(values, {
       preferredDate,
-      preferredSlot,
+      preferredTime,
       language: t.code,
       website: website.current?.value ?? '',
       turnstileToken,
@@ -172,26 +173,24 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
               type="date"
               value={preferredDate}
               min={minDate || undefined}
-              onChange={(e) => setPreferredDate(e.target.value)}
+              onChange={(e) => {
+                setPreferredDate(e.target.value);
+                if (!e.target.value) setPreferredTime('');
+              }}
               className={inputClass}
             />
           </div>
           <div>
-            <FieldLabel htmlFor="visit-slot">{t.preferredSlot}</FieldLabel>
-            <select
-              id="visit-slot"
-              value={preferredSlot}
+            <FieldLabel htmlFor="visit-time">{t.preferredTime}</FieldLabel>
+            <ClockTimePicker
+              id="visit-time"
+              value={preferredTime}
+              onChange={setPreferredTime}
               disabled={!preferredDate}
-              onChange={(e) => setPreferredSlot(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">{t.anyTime}</option>
-              {SLOTS.map((slot) => (
-                <option key={slot} value={slot}>
-                  {slot}
-                </option>
-              ))}
-            </select>
+              copy={t.clock}
+              emptyLabel={t.anyTime}
+              label={t.preferredTime}
+            />
           </div>
         </div>
       </section>

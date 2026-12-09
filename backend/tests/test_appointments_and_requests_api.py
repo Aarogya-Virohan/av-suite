@@ -35,7 +35,7 @@ async def test_public_booking_request_and_approval_flow(client: AsyncClient, aut
         "gender": "male",
         "chief_complaint": "Acute neck spasm",
         "preferred_date": (date.today() + timedelta(days=7)).isoformat(),
-        "preferred_slot": "10:00 AM",
+        "preferred_time": "10:00",
         "notes": "Prefers morning session"
     }
     req_res = await client.post(f"{settings.API_V1_PREFIX}/booking/request?clinic_id={clinic_id}", json=booking_req_payload)
