@@ -1,19 +1,17 @@
 "use client"
 
 /*
- * One photograph slot on the intake screen: guided camera capture first,
- * upload as the fallback. Same props as before the 11 October 2026
- * redesign, so the page logic around it is unchanged.
- *
- * An uploaded photo is measured the same way but is not checked against the
- * capture protocol, and the PDF says so. The long explanation of what a
- * usable upload needs now sits behind "What makes a good photo?" instead of
- * filling every card.
+ * One photograph slot on the intake screen. The photo is taken with the live
+ * camera and nothing else: there is no gallery or file upload anywhere (a
+ * file input would give an iPhone its photo library even with a capture
+ * attribute). After a photo there is a preview and "Retake". Where there is no
+ * camera to use (a desktop, or the camera was not allowed) the slot shows one
+ * calm message. Same props as before, so the page logic around it is unchanged.
  */
 
-import type { ChangeEvent } from "react"
-import { useId, useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 
+import { CAMERA_MESSAGE, detectCameraAvailable } from "@/lib/camera-support"
 import type { CaptureLevel } from "@/lib/tilt"
 
 import CameraCapture, { requestMotionPermission } from "./CameraCapture"
@@ -24,8 +22,8 @@ interface UploadZoneProps {
   view: CaptureView
   setImage: (image: string) => void
   setImageFile: (file: File) => void
-  setSource: (source: "camera" | "upload") => void
-  // Phone tilt at capture; null for an upload or a device without a sensor.
+  setSource: (source: "camera") => void
+  // Phone tilt at capture; null for a device without a sensor.
   setLevel: (level: CaptureLevel | null) => void
   required?: boolean
   // "Front photo is required", shown after a Continue with this slot empty.
@@ -69,23 +67,15 @@ export default function UploadZone({
 }: UploadZoneProps) {
   const [cameraOpen, setCameraOpen] = useState(false)
   const [thumb, setThumb] = useState<string | null>(null)
-  const [source, setLocalSource] = useState<"camera" | "upload" | null>(null)
-  const inputId = useId()
-
-  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    const url = URL.createObjectURL(file)
-    setThumb(url)
-    setImage(url)
-    setImageFile(file)
-    setLocalSource("upload")
-    setSource("upload")
-    setLevel(null)
-    // Lets the same file be chosen again after a retake.
-    e.target.value = ""
-  }
+  // The camera was not allowed or could not start on this device.
+  const [cameraRefused, setCameraRefused] = useState(false)
+  // Server render and first paint assume a phone; the browser then corrects it.
+  const cameraAvailable = useSyncExternalStore(
+    () => () => {},
+    detectCameraAvailable,
+    () => true,
+  )
+  const noCamera = !cameraAvailable || cameraRefused
 
   return (
     <div className={`flex flex-row overflow-hidden rounded-2xl border bg-[#FFFDF7] sm:flex-col ${error ? "border-[#B4231B]" : "border-[#E3DCCB]"}`}>
@@ -96,13 +86,9 @@ export default function UploadZone({
         ) : (
           <ViewFigure view={view} />
         )}
-        {thumb && source && (
-          <span
-            className={`absolute left-1.5 top-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium backdrop-blur-md sm:left-2 sm:top-2 sm:px-2.5 sm:py-1 sm:text-[11px] ${
-              source === "camera" ? "bg-[#1C7A54]/90 text-white" : "bg-[#FBF3E6]/95 text-[#6B4A12]"
-            }`}
-          >
-            {source === "camera" ? "Captured" : "Uploaded"}
+        {thumb && (
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-[#1C7A54]/90 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md sm:left-2 sm:top-2 sm:px-2.5 sm:py-1 sm:text-[11px]">
+            Captured
           </span>
         )}
       </div>
@@ -115,28 +101,25 @@ export default function UploadZone({
               *
             </span>
           )}
-          {source === "upload" && (
-            <span className="ml-2 text-[12px] font-normal text-[#A8670F]">not checked</span>
-          )}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            // Must start inside this tap for iOS to grant motion access.
-            void requestMotionPermission()
-            setCameraOpen(true)
-          }}
-          className="h-10 rounded-xl bg-[#4E888F] text-[13px] font-semibold text-white transition hover:bg-[#3B6A70]"
-        >
-          {thumb ? "Retake with camera" : "Use camera"}
-        </button>
-        <label
-          htmlFor={inputId}
-          className="flex h-10 cursor-pointer items-center justify-center rounded-xl border border-[#E3DCCB] text-[13px] font-medium text-[#141A33] transition hover:bg-[#F3EEE2]"
-        >
-          {thumb ? "Replace with upload" : "Upload photo"}
-        </label>
-        <input id={inputId} type="file" accept="image/*" onChange={handleChange} className="sr-only" />
+        {noCamera && !thumb ? (
+          <p role="status" className="rounded-xl bg-[#F3EEE2] px-3 py-2.5 text-[13px] leading-relaxed text-[#5D6380]">
+            {CAMERA_MESSAGE}
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              // Must start inside this tap for iOS to grant motion access.
+              void requestMotionPermission()
+              setCameraRefused(false)
+              setCameraOpen(true)
+            }}
+            className="h-10 rounded-xl bg-[#4E888F] text-[13px] font-semibold text-white transition hover:bg-[#3B6A70]"
+          >
+            {thumb ? "Retake" : "Use camera"}
+          </button>
+        )}
         {error && (
           <p role="alert" className="text-[12px] font-medium text-[#B4231B]">
             {error}
@@ -152,11 +135,11 @@ export default function UploadZone({
             setThumb(previewUrl)
             setImage(previewUrl)
             setImageFile(file)
-            setLocalSource("camera")
             setSource("camera")
             setLevel(level)
           }}
           onClose={() => setCameraOpen(false)}
+          onUnavailable={() => setCameraRefused(true)}
         />
       )}
     </div>
