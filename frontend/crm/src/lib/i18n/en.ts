@@ -5,6 +5,7 @@
 import type { PatientFieldsCopy } from '../../features/patients/patientFieldsCopy';
 import type { ClockCopy } from '../../features/booking/ClockTimePicker';
 import type { DocumentPickerCopy } from '../../features/patients/components/NewPatientDocuments';
+import { AGE_DOB_MISMATCH } from '../../features/patients/ageDob';
 import { AGE_OR_DOB_MISSING, NAME_NOT_ENGLISH } from '../schemas';
 import { INVALID_PHONE_MESSAGE } from '../phone';
 
@@ -101,6 +102,7 @@ export const en: Dictionary = {
       [NAME_NOT_ENGLISH]: 'Please write your name in English letters',
       'Chief complaint is required': 'Please tell us what is troubling you',
       'Age must be a whole number from 0 to 130': 'Age must be a whole number from 0 to 130',
+      [AGE_DOB_MISMATCH]: 'Age and date of birth do not match.',
       [AGE_OR_DOB_MISSING]: 'Enter your age or your date of birth',
       'Enter a valid date of birth.': 'Enter a valid date of birth.',
       'Date of birth cannot be in the future.': 'Date of birth cannot be in the future.',

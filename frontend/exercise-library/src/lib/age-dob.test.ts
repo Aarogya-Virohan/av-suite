@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { AGE_OR_DOB_REQUIRED, ageDobBody, ageDobErrors, clinicToday, hasAgeDobError } from "./age-dob";
+import {
+  AGE_DOB_MISMATCH,
+  AGE_OR_DOB_REQUIRED,
+  ageDobBody,
+  ageDobErrors,
+  ageFieldFor,
+  ageFromDob,
+  clinicToday,
+  currentAge,
+  dobMatchesAge,
+  hasAgeDobError,
+} from "./age-dob";
 
 const now = new Date("2026-12-03T09:00:00Z");
 
@@ -46,5 +57,49 @@ describe("age or date of birth for a new patient (same rule as the API)", () => 
     expect(ageDobBody(" 42 ", "")).toEqual({ age: 42 });
     expect(ageDobBody("", "1984-01-01")).toEqual({ date_of_birth: "1984-01-01" });
     expect(ageDobBody("0", "")).toEqual({ age: 0 });
+  });
+});
+
+describe("age and date of birth must agree (L-FORM issue 8, same rule as the API)", () => {
+  const today = new Date("2026-12-09T06:30:00Z");
+
+  it("uses the message that was asked for", () => {
+    expect(AGE_DOB_MISMATCH).toBe("Age and date of birth do not match.");
+  });
+
+  it("works out the age from the date of birth", () => {
+    expect(ageFromDob("2021-01-01", today)).toBe(5);
+    expect(ageFromDob("2006-12-09", today)).toBe(20);
+    expect(ageFromDob("2006-12-10", today)).toBe(19);
+    expect(ageFromDob("2999-01-01", today)).toBeNull();
+    expect(ageFromDob("", today)).toBeNull();
+  });
+
+  it("shows one age: the date of birth first, then the stored age", () => {
+    expect(currentAge(19, "2021-01-01", today)).toBe(5);
+    expect(currentAge("34", "", today)).toBe(34);
+    expect(currentAge(null, null, today)).toBeNull();
+  });
+
+  it("allows a year of difference and no more", () => {
+    expect(dobMatchesAge("19", "2006-12-09", today)).toBe(true);
+    expect(dobMatchesAge("21", "2006-12-09", today)).toBe(true);
+    expect(dobMatchesAge("22", "2006-12-09", today)).toBe(false);
+    expect(dobMatchesAge("19", "2021-01-01", today)).toBe(false);
+    expect(dobMatchesAge("", "2021-01-01", today)).toBe(true);
+  });
+
+  it("stops the sir's bug before it is sent: age 19 with a date of birth in 2021", () => {
+    const errors = ageDobErrors("19", "2021-01-01", today);
+    expect(errors.mismatch).toBe(AGE_DOB_MISMATCH);
+    expect(hasAgeDobError(errors)).toBe(true);
+    expect(hasAgeDobError(ageDobErrors("19", "2006-06-01", today))).toBe(false);
+  });
+
+  it("fills the age field from a date of birth, and leaves it when there is nothing to fill", () => {
+    expect(ageFieldFor("2000-06-15", today)).toBe("26");
+    expect(ageFieldFor("", today)).toBeNull();
+    expect(ageFieldFor("2999-01-01", today)).toBeNull();
+    expect(ageFieldFor("1800-01-01", today)).toBeNull();
   });
 });

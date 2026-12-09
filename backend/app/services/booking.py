@@ -29,7 +29,7 @@ from app.services.audit import log_event_safely
 from app.services.clinic_status import is_clinic_active
 from app.services.patient_number import format_patient_id
 from app.services.usage_events import record_usage
-from app.schemas.age_dob import AGE_OR_DOB_REQUIRED, MAX_AGE
+from app.schemas.age_dob import AGE_DOB_MISMATCH, AGE_OR_DOB_REQUIRED, MAX_AGE, current_age, dob_matches_age
 from app.schemas.booking import (
     CHOOSE_PATIENT,
     AppointmentRequestApprovePayload,
@@ -66,10 +66,7 @@ class BookingStorageError(Exception):
 
 
 def _age_of(patient: Patient) -> int | None:
-    if patient.date_of_birth:
-        today, born = clinic_today(), patient.date_of_birth
-        return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-    return patient.age
+    return current_age(patient.age, patient.date_of_birth)
 
 
 def _name_parts(req: AppointmentRequest) -> tuple[str, str]:
@@ -316,6 +313,9 @@ class BookingService:
         born = payload.date_of_birth or getattr(req, "date_of_birth", None)
         if age is None and born is None:
             raise BookingValidationError(AGE_OR_DOB_REQUIRED)
+        # Staff may add a date of birth next to the request's age (or the reverse).
+        if not dob_matches_age(age, born):
+            raise BookingValidationError(AGE_DOB_MISMATCH)
         first, last = _name_parts(req)
         return await self.patient_repository.create(
             {
@@ -349,6 +349,8 @@ class BookingService:
             "date_of_birth": payload.date_of_birth or getattr(req, "date_of_birth", None),
         }
         for field, value in offered.items():
+            if field == "date_of_birth" and not dob_matches_age(patient.age, value):
+                continue  # it would contradict the age already on the record
             current = getattr(patient, field, None)
             if value and (current is None or (isinstance(current, str) and not current.strip())):
                 changes[field] = value

@@ -297,9 +297,11 @@ async def test_patients_default_order_sort_and_filters(client):
     rows, total = await _walk(client, headers, "/patients", sort="age", order="asc")
     _no_gaps(rows, total, ids)
     ages = [r["age"] for r in rows]
-    assert ages[-1] is None and [a for a in ages if a is not None] == sorted(a for a in ages if a is not None)
+    # Meera has only a date of birth: she is placed by the age shown for her, not left to the end.
+    assert None not in ages and ages == sorted(ages)
     rows, total = await _walk(client, headers, "/patients", sort="age", order="desc")
-    assert rows[-1]["age"] is None, "missing ages come last in both directions"
+    ages = [r["age"] for r in rows]
+    assert ages == sorted(ages, reverse=True)
     rows, total = await _walk(client, headers, "/patients", sort="created", order="desc")
     _no_gaps(rows, total, ids)
     # sorted search path walks gap-free as well

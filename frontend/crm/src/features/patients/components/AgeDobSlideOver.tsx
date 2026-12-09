@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
-import { ageDobBody, ageDobError, type AgeDobBody } from '../ageDob';
+import { ageDobBody, ageDobError, ageFieldFor, type AgeDobBody } from '../ageDob';
 
 interface AgeDobSlideOverProps {
   isOpen: boolean;
@@ -71,6 +71,8 @@ export function AgeDobSlideOver({ isOpen, title, subtitle, confirmLabel, saving,
               value={dob}
               onChange={(e) => {
                 setDob(e.target.value);
+                const filled = ageFieldFor(e.target.value);
+                if (filled !== null) setAge(filled);
                 setError(null);
               }}
               className={cn(inputClass, error && 'border-danger')}

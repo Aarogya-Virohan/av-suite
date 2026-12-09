@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.timezone import clinic_today
 from app.enums.booking import AppointmentRequestStatus
 from app.enums.document import DocumentCategory
-from app.schemas.age_dob import AGE_OR_DOB_REQUIRED, AgeOrDob
+from app.schemas.age_dob import AGE_OR_DOB_REQUIRED, AgeOrDob, check_age_matches_dob
 from app.schemas.patient_fields import PatientFields, check_age_range
 from app.utils.phone import PhoneNumber
 
@@ -108,6 +108,7 @@ class AppointmentRequestCreate(PatientFields):
     def _rules(self):
         if self.age is None and self.date_of_birth is None:
             raise ValueError(AGE_OR_DOB_REQUIRED)
+        check_age_matches_dob(self.age, self.date_of_birth)
         if not self.consent:
             raise ValueError(CONSENT_REQUIRED)
         if self.preferred_date is None:

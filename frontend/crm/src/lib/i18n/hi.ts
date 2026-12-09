@@ -1,5 +1,6 @@
 /* Patient-facing words in simple spoken Hindi. Same shape as ./en.ts. */
 import type { Dictionary } from './en';
+import { AGE_DOB_MISMATCH } from '../../features/patients/ageDob';
 import { AGE_OR_DOB_MISSING, NAME_NOT_ENGLISH } from '../schemas';
 import { INVALID_PHONE_MESSAGE } from '../phone';
 
@@ -64,6 +65,7 @@ export const hi: Dictionary = {
       [NAME_NOT_ENGLISH]: 'कृपया नाम अंग्रेज़ी अक्षरों में लिखें',
       'Chief complaint is required': 'कृपया अपनी तकलीफ़ लिखें',
       'Age must be a whole number from 0 to 130': 'उम्र 0 से 130 के बीच पूरी संख्या में लिखें',
+      [AGE_DOB_MISMATCH]: 'उम्र और जन्म तारीख़ आपस में मेल नहीं खाते।',
       [AGE_OR_DOB_MISSING]: 'अपनी उम्र या जन्म तारीख़ भरें',
       'Enter a valid date of birth.': 'सही जन्म तारीख़ भरें।',
       'Date of birth cannot be in the future.': 'जन्म तारीख़ आज के बाद की नहीं हो सकती।',

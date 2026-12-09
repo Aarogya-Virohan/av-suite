@@ -13,7 +13,7 @@ import { clinicToday } from '../../../lib/datetime';
 import { canPerformAction, hasCapability } from '../../../config/permissions';
 import { categoryLabel, downloadName, formatFileSize } from '../../patients/documents';
 import { FilePreview } from '../../patients/components/FilePreview';
-import { ageDobBody, ageDobError, MAX_AGE } from '../../patients/ageDob';
+import { ageDobBody, ageDobError, ageFieldFor, currentAge, MAX_AGE } from '../../patients/ageDob';
 import { useAssignableTherapists } from '../api';
 import {
   CHOOSE_PATIENT,
@@ -146,7 +146,7 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
   const rows: [string, React.ReactNode][] = [
     ['Name', detail.name],
     ['Phone', displayPhone(detail.phone)],
-    ['Age', detail.age ?? null],
+    ['Age', currentAge(detail.age, detail.date_of_birth)],
     ['Date of birth', detail.date_of_birth ? readableDate(detail.date_of_birth) : null],
     ['Gender', detail.gender ? (GENDER[detail.gender] ?? detail.gender) : null],
     ['Chief complaint', detail.chief_complaint],
@@ -220,7 +220,11 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
                 </div>
                 <div>
                   <FieldLabel htmlFor="review-dob">Date of birth</FieldLabel>
-                  <input id="review-dob" type="date" max={clinicToday()} value={dob} onChange={(e) => setDob(e.target.value)} className={inputClass} />
+                  <input id="review-dob" type="date" max={clinicToday()} value={dob} onChange={(e) => {
+                    setDob(e.target.value);
+                    const filled = ageFieldFor(e.target.value);
+                    if (filled !== null) setAge(filled);
+                  }} className={inputClass} />
                 </div>
               </div>
             )}

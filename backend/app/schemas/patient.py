@@ -5,6 +5,7 @@ from datetime import date, datetime
 
 from app.core.timezone import clinic_today
 from app.enums.shared import Gender
+from app.schemas.age_dob import check_age_matches_dob, current_age
 from app.schemas.patient_fields import NAME_PATTERN, PatientFields, check_age_range
 from app.utils.phone import OptionalPhoneNumber
 
@@ -27,6 +28,8 @@ class PatientCreate(PatientBase):
         # checked here (see PATCH /patients/{id} for edits).
         if self.age is None and self.date_of_birth is None:
             raise ValueError("Age or date of birth is required")
+        # The two must agree (one year apart at most): see schemas/age_dob.py.
+        check_age_matches_dob(self.age, self.date_of_birth)
         return self
 
 class PatientUpdate(BaseModel):
@@ -79,6 +82,13 @@ class PatientUpdate(BaseModel):
             raise ValueError("Date of birth is not valid")
         return v
 
+    @model_validator(mode="after")
+    def check_age_and_dob_agree(self) -> "PatientUpdate":
+        # Both sent together. When only one is sent, the route compares it
+        # with the stored other one.
+        check_age_matches_dob(self.age, self.date_of_birth)
+        return self
+
 
 class PatientRead(PatientBase):
     # Output is never re-validated (an old row stays readable as typed).
@@ -93,3 +103,10 @@ class PatientRead(PatientBase):
     preferred_language: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def show_the_one_age(self) -> "PatientRead":
+        # The same age on every screen: from the date of birth when there is
+        # one, else the stored age (schemas/age_dob.py).
+        self.age = current_age(self.age, self.date_of_birth)
+        return self

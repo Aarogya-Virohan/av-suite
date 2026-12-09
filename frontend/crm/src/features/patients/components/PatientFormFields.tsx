@@ -1,12 +1,13 @@
 'use client';
 
 import React from 'react';
-import { Controller, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form';
+import { Controller, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from 'react-hook-form';
 import { ReferralSourceField } from './ReferralSourceField';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { AGE_OR_DOB_MISSING, MAX_PATIENT_AGE, type PatientFormValues } from '../../../lib/schemas';
 import { FieldLabel, inputClass } from '../../../components/ui/brand';
 import { clinicToday } from '../../../lib/datetime';
+import { ageFieldFor } from '../ageDob';
 import { cn } from '../../../lib/cn';
 import { STAFF_FIELDS_COPY, type PatientFieldsCopy } from '../patientFieldsCopy';
 
@@ -21,11 +22,14 @@ const sectionTitle = 'border-b border-line pb-1.5 text-xs font-bold uppercase tr
 export function PatientFormFields({
   register,
   control,
+  setValue,
   errors,
   idPrefix,
   copy = STAFF_FIELDS_COPY,
 }: {
   register: UseFormRegister<PatientFormValues>;
+  /** The date of birth fills in the age. */
+  setValue: UseFormSetValue<PatientFormValues>;
   control: Control<PatientFormValues>;
   errors: FieldErrors<PatientFormValues>;
   idPrefix: string;
@@ -75,7 +79,13 @@ export function PatientFormFields({
               <FieldLabel htmlFor={id('dob')}>{copy.dob}</FieldLabel>
               <input
                 id={id('dob')}
-                {...register('date_of_birth')}
+                {...register('date_of_birth', {
+                  // A date of birth fills in the age; clearing it leaves the age alone.
+                  onChange: (e) => {
+                    const age = ageFieldFor(e.target.value);
+                    if (age !== null) setValue('age', age, { shouldValidate: true });
+                  },
+                })}
                 type="date"
                 max={clinicToday()}
                 aria-invalid={ageDobMissing || !!errors.date_of_birth}

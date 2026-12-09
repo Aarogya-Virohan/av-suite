@@ -475,7 +475,8 @@ async def test_existing_patient_is_not_overwritten_and_patient_only(client, db_s
     assert patient.chief_complaint == "Old complaint"
     # only what was empty is filled
     assert patient.referral_source == "Google"
-    assert patient.date_of_birth.isoformat() == "1992-03-04"
+    # A date of birth that gives 34 does not go next to the saved age of 60.
+    assert patient.date_of_birth is None
     assert patient.preferred_language == "hi"
     assert await count(db_session, Patient, clinic_id) == 1
     assert await count(db_session, Appointment, clinic_id) == 0

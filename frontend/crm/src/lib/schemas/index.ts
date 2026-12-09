@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dobError } from '../../features/patients/ageDob';
+import { AGE_DOB_MISMATCH, dobError, dobMatchesAge } from '../../features/patients/ageDob';
 import { INVALID_PHONE_MESSAGE, isValidPhone, normalizePhone } from '../phone';
 
 /** One phone rule for every form: a valid number in any format, stored as E.164. */
@@ -72,6 +72,10 @@ export const patientFormSchema = z
     }
     const badDob = dobError(values.date_of_birth ?? '');
     if (badDob) ctx.addIssue({ code: 'custom', path: ['date_of_birth'], message: badDob });
+    // Both given and more than a year apart: one message, on the age field.
+    else if (age && /^\d+$/.test(age) && Number(age) <= MAX_PATIENT_AGE && !dobMatchesAge(age, values.date_of_birth)) {
+      ctx.addIssue({ code: 'custom', path: ['age'], message: AGE_DOB_MISMATCH });
+    }
   });
 export type PatientFormValues = z.infer<typeof patientFormSchema>;
 

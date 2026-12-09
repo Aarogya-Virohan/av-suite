@@ -17,7 +17,7 @@ Features:
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func
+from sqlalchemy import func, text
 from app.models.patient import Patient
 from app.models.clinic import Clinic
 from app.services.usage_events import record_usage
@@ -66,7 +66,11 @@ PATIENT_SORT = SortSpec(
         "created": SortKey([Patient.created_at], "desc"),
         "modified": SortKey([Patient.updated_at], "desc"),
         "status": SortKey([cast(Patient.status, String)], "asc"),
-        "age": SortKey([Patient.age], "asc", nullable=True),
+        # The age people see: from the date of birth when there is one, else the saved age.
+        "age": SortKey([func.coalesce(
+            text("date_part('year', age((now() AT TIME ZONE 'Asia/Kolkata')::date, patients.date_of_birth))::int"),
+            Patient.age,
+        )], "asc", nullable=True),
     },
     default="display_number",
     tie_break=Patient.id,

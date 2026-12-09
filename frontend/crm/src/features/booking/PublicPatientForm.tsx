@@ -32,6 +32,7 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
     register,
     handleSubmit,
     control,
+    setValue,
     trigger,
     formState: { errors, isSubmitting, isSubmitted },
   } = useForm<PatientFormValues>({ resolver: zodResolver(patientFormSchema), defaultValues: EMPTY_PATIENT });
@@ -147,7 +148,7 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
     >
       <p className="text-xs text-muted">{t.intro}</p>
 
-      <PatientFormFields register={register} control={control} errors={errors} idPrefix="public-patient" copy={t.fields} />
+      <PatientFormFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="public-patient" copy={t.fields} />
 
       {documentsEnabled && (
         <DocumentPicker

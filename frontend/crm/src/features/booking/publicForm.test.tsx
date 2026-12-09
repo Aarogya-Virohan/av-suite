@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { apiClient } from '../../lib/api-client';
 import { DICTIONARIES, dictionary, preferredLanguage, staffLanguageName } from '../../lib/i18n';
 import { patientFormSchema, NAME_NOT_ENGLISH } from '../../lib/schemas';
+import { AGE_DOB_MISMATCH } from '../patients/ageDob';
 import PublicBookingPage from '../../app/(public)/booking/[clinicSlug]/page';
 import { AddPatientSlideOver } from '../patients/components/AddPatientSlideOver';
 
@@ -86,8 +87,34 @@ describe('one field definition', () => {
       gender: '', chief_complaint: 'x', referral_source: null, status: 'active',
     });
     const messages = [...(result.error?.issues ?? []), ...(missing.error?.issues ?? [])].map((i) => i.message);
+    const mismatch = patientFormSchema.safeParse({
+      first_name: 'A', last_name: 'B', date_of_birth: '2021-01-01', age: '19', phone: '9876501234',
+      gender: '', chief_complaint: 'x', referral_source: null, status: 'active',
+    });
+    messages.push(...(mismatch.error?.issues ?? []).map((i) => i.message));
+    expect(messages).toContain(AGE_DOB_MISMATCH);
     expect(messages).toContain(NAME_NOT_ENGLISH);
     for (const d of DICTIONARIES) for (const message of messages) expect(d.fields.errors[message], `${d.code}: ${message}`).toBeTruthy();
+  });
+});
+
+describe('age and date of birth on the public form', () => {
+  it('stops a mismatch in the patient own language, and fills the age from the date of birth', async () => {
+    browser(['hi']);
+    const { container } = await open();
+    fill(container);
+    const dob = container.querySelector('#public-patient-dob') as HTMLInputElement;
+    fireEvent.change(dob, { target: { value: '2006-01-01' } });
+    expect((container.querySelector('#public-patient-age') as HTMLInputElement).value).toBe('20');
+    type(container, 'age', '19');
+    fireEvent.change(dob, { target: { value: '2021-01-01' } }); // picked the wrong year
+    type(container, 'age', '19');
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: hi.submit }));
+    expect(await screen.findByText(hi.fields.errors[AGE_DOB_MISMATCH])).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(await screen.findByText('Age and date of birth do not match.')).toBeTruthy();
   });
 });
 
