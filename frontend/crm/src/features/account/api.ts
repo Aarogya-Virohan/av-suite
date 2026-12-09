@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { clearStoredTokens, setStoredToken } from '../../lib/auth';
 import { asset } from '../../lib/hub';
+import { takeDestination } from '../../lib/after-password-change';
 import { useAuthStore } from '../../store';
 
 export interface ChangePasswordInput {
@@ -35,9 +36,16 @@ export function useChangePassword() {
     onSuccess: (token) => {
       const store = useAuthStore.getState();
       if (token) {
+        const wasForced = store.mustChangePassword;
         setStoredToken(token);
         store.setMustChangePassword(false);
         store.setToken(token);
+        // A new staff member who came for a tool (Posture, Psychosocial) goes on to it, patient and
+        // way back included. Done here, not in the form: the guard removes the form at once.
+        if (wasForced && typeof window !== 'undefined') {
+          const next = takeDestination();
+          if (next) window.location.replace(next);
+        }
         return;
       }
       // No new token in the answer: the old one is already void, so sign in again.
