@@ -340,10 +340,13 @@ async def test_pdf_uses_clinic_photos(
     assert rx.status_code == 201, rx.text
     gen = await client.post(f"{API}/prescriptions/{rx.json()['data']['id']}/pdf", headers=headers)
     assert gen.status_code == 200, gen.text
-    # Library picture fetched only for the exercise without clinic photos.
-    assert asked == [["https://blogger.googleusercontent.com/img/b"]]
+    # The library picture stays for both exercises; clinic photos are extra.
+    assert sorted(asked[0]) == [
+        "https://blogger.googleusercontent.com/img/a", "https://blogger.googleusercontent.com/img/b",
+    ]
     html_out = seen[0]
-    # BR-j: the two clinic photos sit side by side in the left half of the card.
-    pair = html_out[html_out.index('<table class="pair">') :]
+    # The two clinic photos sit side by side in their own block under the card.
+    pair = html_out[html_out.index('class="clinic-photos"') :]
+    pair = pair[pair.index('<table class="pair">') :]
     pair = pair[: pair.index("</table>")]
     assert pair.count('<img src="data:image/jpeg;base64,') == 2

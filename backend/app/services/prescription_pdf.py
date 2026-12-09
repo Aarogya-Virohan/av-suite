@@ -118,10 +118,11 @@ class RxItem:
     note: str | None
     image_url: str | None
     image_src: str = ""
-    # The clinic's own photos (front, side) as data URIs, EL-D-004. When
-    # present they replace the library picture.
+    # The clinic's own photos (front, side) as data URIs, EL-D-004. They print
+    # as an extra block under the exercise; the library picture stays.
     exercise_id: str | None = None
     photo_srcs: list[str] = field(default_factory=list)
+    photo_angles: list[str] = field(default_factory=list)  # same order as photo_srcs
     # EL-D-013 / EL-D-014: caregiver label and the side the therapist picked.
     rx_mode: str = "PATIENT"
     side: str | None = None
@@ -342,18 +343,28 @@ def _patient_box(doc: RxDoc, on: date) -> str:
 
 
 def _photos_html(item: RxItem) -> str:
-    photos = [p for p in item.photo_srcs if p][:2]
-    if len(photos) == 2:
-        return (
-            '<table class="pair"><tr>'
-            + "".join(f'<td><img src="{p}" alt="" /></td>' for p in photos)
-            + "</tr></table>"
-        )
-    if photos:
-        return f'<img src="{photos[0]}" alt="" />'
+    """The library picture. The clinic's own photos print in their own block."""
     if item.image_src:
         return f'<img src="{item.image_src}" alt="" />'
     return '<div class="noimg">Image not available</div>'
+
+
+def _clinic_photos_html(item: RxItem) -> str:
+    """The clinic's own photos of this exercise, under its card (issue 2)."""
+    pairs = [(src, angle) for src, angle in zip(item.photo_srcs, item.photo_angles or [""] * len(item.photo_srcs)) if src][:2]
+    if not pairs:
+        return ""
+    cells = "".join(
+        f'<td><img src="{src}" alt="" />'
+        + (f'<p class="cp-cap">{_esc(angle.capitalize())}</p>' if angle else "")
+        + "</td>"
+        for src, angle in pairs
+    )
+    return (
+        '<div class="clinic-photos">'
+        f'<p class="cp-title">Clinic photos for {_esc(display_title(item.title))}</p>'
+        f'<table class="pair"><tr>{cells}</tr></table></div>'
+    )
 
 
 def _exercise_card(index: int, item: RxItem) -> str:
@@ -408,7 +419,10 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
         raise ValueError("per_page must be 2 or 3")
     on = ist_date(doc.prescribed_on)
     brand = clinic_brand(doc)
-    cards = "".join(_exercise_card(i + 1, it) for i, it in enumerate(doc.items))
+    cards = "".join(
+        f'<div class="ex-item">{_exercise_card(i + 1, it)}{_clinic_photos_html(it)}</div>'
+        for i, it in enumerate(doc.items)
+    )
     card_h = _CARD_H_MM[per_page]
     img_h = card_image_height_mm(per_page)
     notes = (
@@ -427,7 +441,12 @@ p {{ margin: 0; }}
 .ex-card {{ width: 100%; height: {card_h}mm; border-collapse: collapse; table-layout: fixed;
   border: 0.3mm solid {RULE_SOFT}; border-radius: 2.5mm; margin: 0;
   page-break-inside: avoid; }}
-.ex-card + .ex-card {{ margin-top: {_CARD_GAP_MM}mm; }}
+.ex-item {{ page-break-inside: avoid; }}
+.ex-item + .ex-item {{ margin-top: {_CARD_GAP_MM}mm; }}
+.clinic-photos {{ margin-top: 2mm; padding: 2mm; border: 0.3mm solid {RULE_SOFT}; border-radius: 2.5mm; }}
+.cp-title {{ font-size: 8pt; font-weight: 600; color: {MUTED}; margin-bottom: 1.5mm !important; }}
+.cp-cap {{ font-size: 8pt; color: {MUTED}; margin-top: 0.8mm !important; }}
+.clinic-photos img {{ max-width: 100%; max-height: 50mm; width: auto; height: auto; }}
 .ex-card td {{ vertical-align: top; padding: 0; }}
 .ex-card td.ex-img, .ex-card td.ex-body {{ width: 50%; }}
 .ex-img .in {{ height: {img_h}mm; padding: {_CARD_PAD_MM}mm; text-align: center; }}
@@ -494,14 +513,14 @@ async def render_prescription_pdf(doc: RxDoc) -> bytes:
     """Embed images and the clinic logo, build the HTML and render it off the
     event loop."""
     images, logo = await asyncio.gather(
-        # Items with the clinic's own photos do not need the library picture.
-        embed_images([it.image_url for it in doc.items if it.image_url and not it.photo_srcs]),
+        # The library picture stays on every card; clinic photos are extra.
+        embed_images([it.image_url for it in doc.items if it.image_url]),
         letterhead_logo(doc.clinic_logo, doc.logo_bg_mode, doc.clinic_logo_render, fetch_logo),
     )
     doc.clinic_logo_src = logo
     for it in doc.items:
         it.image_src = images.get(it.image_url or "", "")
-    pending = [it for it in doc.items if not it.image_src and not it.photo_srcs]
+    pending = [it for it in doc.items if not it.image_src]
     for depth in range(max((len(it.alt_image_urls) for it in pending), default=0)):
         pending = [it for it in pending if not it.image_src and depth < len(it.alt_image_urls)]
         if not pending:

@@ -263,6 +263,7 @@ async def _attach_clinic_photos(db: AsyncSession, clinic_id: uuid.UUID, doc: RxD
     for it in doc.items:
         rows = by_exercise.get(uuid.UUID(it.exercise_id)) if it.exercise_id else None
         srcs = []
+        angles = []
         for row in rows or []:
             if row.id not in cache:
                 raw = await exercise_photos.load_photo_bytes(row)
@@ -275,7 +276,9 @@ async def _attach_clinic_photos(db: AsyncSession, clinic_id: uuid.UUID, doc: RxD
                     cache[row.id] = ""
             if cache[row.id]:
                 srcs.append(cache[row.id])
+                angles.append(row.angle)
         it.photo_srcs = srcs
+        it.photo_angles = angles
 
 
 def _rx_patient_name(rx: Prescription) -> str:
