@@ -60,7 +60,7 @@ def test_every_capability_has_a_place_in_the_screen():
 def test_role_defaults():
     assert ROLE_DEFAULTS["front_desk"] == {"patients", "appointments", "leads", "billing", "cancel_payment"}
     assert ROLE_DEFAULTS["therapist"] == {"patients", "appointments", "clinical"}
-    assert ROLE_DEFAULTS["admin"] == set(ITEMS) - {"screening_answers"}
+    assert ROLE_DEFAULTS["admin"] == set(ITEMS)  # 9 Dec: admin sees screening answers by default
     desk = default_rows("front_desk")
     assert not set(desk) & FRONT_DESK_BLOCKED
     assert desk["payments.delete"] == "all"
@@ -185,7 +185,8 @@ def on(states: dict) -> set:
 @pytest.mark.parametrize("role", ["front_desk", "therapist", "admin"])
 async def test_new_user_gets_the_standard_of_the_role(client: AsyncClient, role):
     _, admin, _ = await register(client)
-    uid, headers = await make(client, admin, role)
+    # An admin gets "See screening answers" with the Psychosocial tool ticked (9 Dec).
+    uid, headers = await make(client, admin, role, **({"tools": ["psycho-social-screening"]} if role == "admin" else {}))
     states = await access(client, admin, uid)
     assert on(states) == ROLE_DEFAULTS[role]
     assert "partial" not in states.values()
@@ -313,27 +314,31 @@ async def test_screening_answers_switch(client: AsyncClient, db_session: AsyncSe
     owner_id = await my_id(client, owner)
     psy = {"access": {"screening_answers": True}}
 
-    # A solo owner may give it to themselves.
-    res = await client.put(f"{API}/users/{owner_id}/access", headers=owner, json=psy)
-    assert res.status_code == 200, res.text
+    # 9 Dec: an admin has it by default, with every patient of the clinic.
+    assert (await access(client, owner, owner_id))["screening_answers"] == "on"
     assert (await caps(client, owner))["screening.view"] == "all"
     await client.put(f"{API}/users/{owner_id}/access", headers=owner, json={"access": {"screening_answers": False}})
     assert (await caps(client, owner))["screening.view"] == "none"
-
-    second_id, second = await make(client, owner, "admin", tools=["psycho-social-screening"])
-    # With other staff, nobody gives it to themselves ...
-    res = await client.put(f"{API}/users/{second_id}/access", headers=second, json=psy)
-    assert res.status_code == 403 and res.json()["detail"]["code"] == "SCREENING_SELF_GRANT", res.text
-    # ... another admin can, and it is audited.
-    res = await client.put(f"{API}/users/{second_id}/access", headers=owner, json=psy)
+    res = await client.put(f"{API}/users/{owner_id}/access", headers=owner, json=psy)
     assert res.status_code == 200, res.text
+    assert (await caps(client, owner))["screening.view"] == "all"
+
+    # A new admin starts with it on, and may switch their own back on after it was switched off.
+    second_id, second = await make(client, owner, "admin", tools=["psycho-social-screening"])
     assert (await caps(client, second))["screening.view"] == "all"
+    assert (await caps(client, second))["screening.refer"] == "all"
+    await client.put(f"{API}/users/{second_id}/access", headers=owner, json={"access": {"screening_answers": False}})
+    assert (await caps(client, second))["screening.view"] == "none"
     log = (await db_session.scalars(select(AuditLog).where(
         AuditLog.action == "set_access", AuditLog.entity_id == uuid.UUID(second_id)))).all()
-    assert log[-1].details["access"] == [{"label": "See screening answers", "before": "off", "after": "on"}]
-    # Standard access leaves it alone.
+    assert log[-1].details["access"] == [{"label": "See screening answers", "before": "on", "after": "off"}]
+    res = await client.put(f"{API}/users/{second_id}/access", headers=second, json=psy)
+    assert res.status_code == 200, res.text
+    assert (await caps(client, second))["screening.view"] == "all"
+    # It is part of the standard access of an admin.
+    await client.put(f"{API}/users/{second_id}/access", headers=owner, json={"access": {"screening_answers": False}})
     preview = (await client.get(f"{API}/users/{second_id}/access/standard", headers=owner)).json()["data"]
-    assert "See screening answers" not in [c["label"] for c in preview["changes"]]
+    assert "See screening answers" in [c["label"] for c in preview["changes"]]
     await client.post(f"{API}/users/{second_id}/access/standard", headers=owner)
     assert (await caps(client, second))["screening.view"] == "all"
 

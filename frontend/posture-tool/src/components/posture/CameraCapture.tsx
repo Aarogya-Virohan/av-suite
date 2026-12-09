@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { CAMERA_MESSAGE } from "@/lib/camera-support"
 import {
   MAX_TILT_DEG,
   biasFromReversal,
@@ -30,6 +31,8 @@ interface CameraCaptureProps {
   // level is null when the device could not report its tilt.
   onCapture: (file: File, previewUrl: string, level: CaptureLevel | null) => void
   onClose: () => void
+  // The camera cannot be used here (not allowed, not found, or it would not start).
+  onUnavailable?: () => void
 }
 
 // 27 October 2026. Until now the shutter stayed off until the phone was
@@ -122,6 +125,7 @@ export default function CameraCapture({
   label,
   onCapture,
   onClose,
+  onUnavailable,
 }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -172,6 +176,12 @@ export default function CameraCapture({
     const t = window.setTimeout(() => setCalibration(loadCalibration()), 0)
     return () => window.clearTimeout(t)
   }, [])
+
+  // The slot is told when the camera cannot be used, without restarting the camera.
+  const onUnavailableRef = useRef(onUnavailable)
+  useEffect(() => {
+    onUnavailableRef.current = onUnavailable
+  }, [onUnavailable])
 
   // ---- camera ----
   useEffect(() => {
@@ -225,16 +235,10 @@ export default function CameraCapture({
             () => {},
           )
         }
-      } catch (e) {
-        const name = e instanceof DOMException ? e.name : ""
-
-        if (name === "NotAllowedError") {
-          setError("Camera permission was denied. Allow camera access in your browser settings, or upload a photo instead.")
-        } else if (name === "NotFoundError") {
-          setError("No camera found on this device. Upload a photo instead.")
-        } else {
-          setError("Could not start the camera on this device. Upload a photo instead.")
-        }
+      } catch {
+        // Not allowed, no camera, or it would not start: the same calm message.
+        setError(CAMERA_MESSAGE)
+        onUnavailableRef.current?.()
       }
     }
 

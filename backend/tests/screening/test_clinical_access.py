@@ -100,40 +100,18 @@ async def test_front_desk_can_still_send_links(client, db_session, env, auth_hea
     assert await overrides(db_session, env["clinic"].id, frontdesk.id) == {"screening.view": "none"}
 
 
-async def test_admin_cannot_give_themselves_results(client, db_session, env, auth_headers):
+async def test_admin_can_give_themselves_results_back(client, db_session, env, auth_headers):
+    """Admin holds the answers by default (9 Dec), so switching them on again is not special."""
     admin = env["admin"]
-    for key in ("screening.view", "screening.refer"):
-        res = await put(client, auth_headers, admin.id, {key: "all"})
-        assert res.status_code == 403
-        assert code_of(res) == "SCREENING_SELF_GRANT"
-    assert await overrides(db_session, env["clinic"].id, admin.id) == {}
-    # Revoking is always fine.
+    res = await put(client, auth_headers, admin.id, {"screening.view": "all", "screening.refer": "all"})
+    assert res.status_code == 200, res.text
+    assert await overrides(db_session, env["clinic"].id, admin.id) == {
+        "screening.view": "all",
+        "screening.refer": "all",
+    }
     ok = await put(client, auth_headers, admin.id, {"screening.view": "none"})
     assert ok.status_code == 200, ok.text
-
-
-async def test_solo_owner_can_give_themselves_results(client, db_session, env, auth_headers):
-    """The only active staff member treats the patients too."""
-    clinic_id, admin = env["clinic"].id, env["admin"]
-    others = (
-        await db_session.scalars(
-            select(Membership.user_id).where(Membership.clinic_id == clinic_id, Membership.user_id != admin.id)
-        )
-    ).all()
-    await db_session.execute(update(User).where(User.id.in_(others)).values(is_active=False))
-    await db_session.commit()
-    try:
-        res = await put(client, auth_headers, admin.id, {"screening.view": "all", "screening.refer": "all"})
-        assert res.status_code == 200, res.text
-        assert (await overrides(db_session, clinic_id, admin.id))["screening.view"] == "all"
-    finally:
-        await db_session.execute(update(User).where(User.id.in_(others)).values(is_active=True))
-        await db_session.commit()
-        await set_overrides(db_session, clinic_id, admin.id, {})
-
-    # A second staff member is back: the same request is refused again.
-    res = await put(client, auth_headers, admin.id, {"screening.view": "all"})
-    assert res.status_code == 403 and code_of(res) == "SCREENING_SELF_GRANT"
+    await set_overrides(db_session, env["clinic"].id, admin.id, {})
 
 
 async def test_second_admin_can_give_an_admin_results(client, db_session, env):

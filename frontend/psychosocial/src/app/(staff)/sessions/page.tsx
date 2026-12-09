@@ -10,7 +10,8 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
 import type { SessionStatus, WorklistRow } from '@/lib/types';
 import { Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
-import { useCan } from '@/components/staff/session-context';
+import { useCan, useMe } from '@/components/staff/session-context';
+import { ANSWERS_TITLE, answersMessage } from '@/lib/answers-access';
 import {
   EmptyState,
   FlagChips,
@@ -57,6 +58,7 @@ function ResultCell({ row }: { row: WorklistRow }) {
 
 export default function SessionsPage() {
   const canView = useCan('screening.view');
+  const role = useMe().user.role;
   const canAssign = useCan('screening.assign');
   const [view, setView] = useState<View>('attention');
   const [page, setPage] = useState(1);
@@ -90,7 +92,7 @@ export default function SessionsPage() {
   });
 
   if (sendOnly) return null;
-  if (!canView) return <NoAccess what="screening results" />;
+  if (!canView) return <NoAccess title={ANSWERS_TITLE} message={answersMessage(role)} />;
 
   const rows = query.data?.data ?? [];
   const total = query.data?.meta?.total ?? 0;

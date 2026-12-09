@@ -68,18 +68,17 @@ def test_every_enforced_key_is_in_the_registry():
     assert set(TOOL_OF_KEY) <= set(CAPABILITY_REGISTRY)
 
 
-def test_screening_answers_are_never_given_by_the_switch_to_admin_or_front_desk():
+def test_screening_answers_follow_the_role_with_the_switch_on():
+    """Admin holds them by default (9 Dec decision); front desk never."""
     gate = {"screening.assign": "all"}
-    for role in (UserRole.ADMIN, UserRole.FRONT_DESK):
-        assert resolve_capability_scope(role, "screening.view", gate) == NONE
-        assert resolve_capability_scope(role, "screening.refer", gate) == NONE
-    # An explicit grant works only while the switch is on.
-    off = {"screening.assign": "none", "screening.view": "own"}
+    for key in ("screening.view", "screening.refer"):
+        assert resolve_capability_scope(UserRole.ADMIN, key, {}) == CapabilityScope.ALL
+        assert resolve_capability_scope(UserRole.ADMIN, key, gate) == CapabilityScope.ALL
+        assert resolve_capability_scope(UserRole.FRONT_DESK, key, gate) == NONE
+    # The switch off means none of it, a stored "none" switches the answers off for that admin.
+    off = {"screening.assign": "none", "screening.view": "all"}
     assert resolve_capability_scope(UserRole.ADMIN, "screening.view", off) == NONE
-    assert (
-        resolve_capability_scope(UserRole.ADMIN, "screening.view", {**gate, "screening.view": "own"})
-        == CapabilityScope.OWN
-    )
+    assert resolve_capability_scope(UserRole.ADMIN, "screening.view", {**gate, "screening.view": "none"}) == NONE
     # Front desk can never hold them, whatever rows exist.
     assert (
         resolve_capability_scope(UserRole.FRONT_DESK, "screening.view", {**gate, "screening.view": "own"}) == NONE
@@ -178,7 +177,6 @@ async def test_admin_can_switch_psychosocial_off_and_on_again(client: AsyncClien
     clinic_id, headers, _ = await register(client)
     await entitle(db_session, clinic_id, *ALL_TOOL_PRODUCTS)
     admin_id = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["user"]["id"]
-    # A second staff member so the admin cannot self-grant patients' answers (S-D-036).
     await make_staff(client, db_session, headers)
     me = (await client.get(f"{API}/users/{admin_id}/tools", headers=headers)).json()["data"]
     assert me["tools"]["psycho-social-screening"] is True  # the template, now shown as it works
@@ -189,11 +187,11 @@ async def test_admin_can_switch_psychosocial_off_and_on_again(client: AsyncClien
     assert all(caps[k] == "none" for k, t in TOOL_OF_KEY.items() if t == "psycho-social-screening")
 
     on = await client.put(f"{API}/users/{admin_id}/tools", json={"tools": list(TOOL_KEYS)}, headers=headers)
-    assert on.status_code == 200, on.text  # no SCREENING_SELF_GRANT 403 for the admin's own switch
+    assert on.status_code == 200, on.text
     caps = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["capabilities"]
     assert caps["screening.assign"] == "all"
     assert caps["screening.configure"] == "all" and caps["screening.aggregates"] == "all"
-    assert caps["screening.view"] == "none"  # answers stay a separate grant for an admin
+    assert caps["screening.view"] == "all" and caps["screening.refer"] == "all"  # back as the admin default
 
 
 async def test_posting_a_prescription_needs_the_exercise_library_switch(client: AsyncClient, db_session: AsyncSession):

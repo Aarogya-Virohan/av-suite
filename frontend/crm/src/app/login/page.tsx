@@ -8,7 +8,8 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../store';
 import { setStoredToken, setStoredEmail, getStoredToken, isTokenExpired } from '../../lib/auth';
-import { asset, HUB_MODE, safeHubNext } from '../../lib/hub';
+import { asset, HUB_MODE } from '../../lib/hub';
+import { afterLogin, rememberDestination } from '../../lib/after-password-change';
 import { apiClient, apiErrorCode } from '../../lib/api-client';
 import { SUSPENDED_CODE } from '../../lib/suspended';
 import { Check, Lock, Mail, Loader2, Eye, EyeOff, Building2, ChevronRight, ArrowLeft } from 'lucide-react';
@@ -38,11 +39,17 @@ export default function LoginPage() {
   // ?next=/posture/...), else the CRM dashboard.
   const goNext = React.useCallback(() => {
     // D-045: a temporary password must be changed in the CRM first, whatever tool the user came from.
+    // The tool address is kept and opened once the password is changed.
     const forced = useAuthStore.getState().mustChangePassword;
-    const next = HUB_MODE && !forced ? safeHubNext(new URLSearchParams(window.location.search).get('next')) : null;
-    if (next) {
+    const { goTo, remember } = afterLogin({
+      forced,
+      hubMode: HUB_MODE,
+      next: new URLSearchParams(window.location.search).get('next'),
+    });
+    if (forced) rememberDestination(remember);
+    if (goTo) {
       // Another tool is another Next app: full page load, not router.
-      window.location.replace(next);
+      window.location.replace(goTo);
       return;
     }
     router.replace('/dashboard');

@@ -8,6 +8,7 @@ import { ChangePasswordForm } from './ChangePasswordForm';
 import { tokenFromAnswer } from './api';
 import { ForcePasswordChange } from '../../components/auth/ForcePasswordChange';
 import { AuthGuard } from '../../components/auth/AuthGuard';
+import { rememberDestination } from '../../lib/after-password-change';
 
 vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() }, apiErrorCode: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
@@ -123,6 +124,31 @@ describe('forced change (AuthGuard)', () => {
     );
     expect(await screen.findByText('PATIENT LIST')).toBeTruthy();
     expect(screen.queryByTestId('force-password-change')).toBeNull();
+  });
+
+  it('after the forced change, goes on to the tool link the person came for (Issue 5)', async () => {
+    const replace = vi.fn();
+    const realLocation = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, replace } });
+    try {
+      const dest = '/posture/analyze?patient_id=7&return=/crm/patients/7';
+      rememberDestination(dest);
+      window.localStorage.setItem('token', fakeJwt());
+      get.mockResolvedValue({ data: { data: { user: { id: 'u1', email: 'asha@clinic.in', role: 'therapist', must_change_password: true }, capabilities: {} } } } as never);
+      post.mockResolvedValue({ data: { access_token: fakeJwt() } } as never);
+      // The real structure: the guard drops the form the moment the flag turns off.
+      wrap(
+        <AuthGuard>
+          <p>PATIENT LIST</p>
+        </AuthGuard>,
+      );
+      await screen.findByTestId('force-password-change');
+      fill('Temp-Pass-1234', 'a-brand-new-one');
+      fireEvent.click(screen.getByRole('button', { name: 'Set my password' }));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(dest));
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
   });
 
   it('the screen renders on its own too', () => {

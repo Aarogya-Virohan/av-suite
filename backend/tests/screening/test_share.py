@@ -6,6 +6,7 @@ Pure wording rules first, then the API end to end with database checks.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import date, timedelta
 
@@ -34,6 +35,61 @@ PHQ9_18 = [2, 2, 2, 2, 2, 2, 2, 2, 2]  # 18, includes an item 9 answer
 GAD7_6 = [1, 1, 1, 1, 1, 1, 0]
 # Words the patient must never read on the shared page.
 FORBIDDEN = ("severe", "moderate", "minimal", "risk", "referral", "urgent", "flag", "self-harm", "harm")
+
+# The scores and the wording the report shows (PHQ-9 18, GAD-7 6). Audit details may hold ids and
+# counts, never these. Ids are random uuid4 values, so a plain `"18" in text` matches one by chance
+# (about one run in four); the check reads the values instead of searching the raw text.
+SCORE_NUMBERS = (18, 6)
+SCORE_WORDS = re.compile(r"\b(?:18|6)\b|elevated|mild", re.IGNORECASE)
+
+
+def score_leaks(details) -> list[str]:
+    found: list[str] = []
+
+    def walk(key: str, value) -> None:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if "score" in str(k).lower():
+                    found.append(f"key {k}")
+                walk(str(k), v)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(key, v)
+        elif isinstance(value, bool) or value is None:
+            return
+        elif isinstance(value, (int, float)):
+            if key != "resources" and value in SCORE_NUMBERS:  # "resources" is a count of links
+                found.append(f"{key}={value}")
+        else:
+            text = str(value)
+            try:
+                uuid.UUID(text)
+                return  # an id, never a score
+            except ValueError:
+                pass
+            if SCORE_WORDS.search(text):
+                found.append(f"{key}={text}")
+
+    walk("", details)
+    return found
+
+
+def test_score_leak_check_ignores_ids_and_catches_scores():
+    # The id from the CI run that failed: it holds "18" but is not a score.
+    ci_id = "956-f1fd-4186-8a0c-37c7af92e30f"
+    assert "18" in ci_id
+    safe = {
+        "patient_id": "0a1b2c3d-f1fd-4186-8a0c-37c7af92e30f",
+        "assignment_id": "7d4232d2-ea29-48a6-b597-2c52f18276cd",
+        "resources": 6,
+        "has_advice": True,
+    }
+    assert score_leaks(safe) == []
+    assert score_leaks({"patient_id": "x", "phq9": 18}) == ["phq9=18"]
+    assert score_leaks({"short_name": "GAD-7", "value": "6/21"}) == ["value=6/21"]
+    assert score_leaks({"phrase": "Elevated indicators of low mood"})
+    assert score_leaks({"nested": {"total_score": 4}}) == ["key total_score"]
+    assert score_leaks({"list": ["Mild indicators", "ok"]})
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +256,7 @@ async def test_provider_shares_and_patient_reads_a_sanitised_report(client, db_s
     ).all()
     assert [e.action for e in events] == ["psychosocial.report_shared", "psychosocial.report_opened"]
     for e in events:
-        assert "18" not in json.dumps(e.details) and "elevated" not in json.dumps(e.details).lower()
+        assert score_leaks(e.details) == [], e.details
 
 
 async def test_five_wrong_years_lock_the_link(client, db_session, env, therapist_auth_headers):
@@ -259,7 +315,8 @@ async def test_only_providers_who_see_the_result_can_share(
     client, db_session, env, therapist_auth_headers, auth_headers
 ):
     _, aid = await completed(client, db_session, env, therapist_auth_headers)
-    assert (await share(client, auth_headers, aid)).status_code == 403  # admin: no results access
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
+    assert (await share(client, auth_headers, aid)).status_code == 403  # answers switched off for this admin
     assert (await client.get(f"{API}/psychosocial/share-options", headers=auth_headers)).status_code == 403
 
     # Own scope: a link someone else sent is invisible.

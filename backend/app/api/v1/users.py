@@ -26,7 +26,7 @@ from app.schemas.user import (
     UserToolsRead,
     UserToolsUpdate,
 )
-from app.core.access_areas import INHERITED_KEYS, ITEMS, NOT_STANDARD, ROLE_DEFAULTS, default_rows
+from app.core.access_areas import INHERITED_KEYS, ITEMS, ROLE_DEFAULTS, default_rows, not_standard
 from app.core.access_service import (
     access_states,
     apply_access,
@@ -133,9 +133,10 @@ async def create_user(
     defaults = ROLE_DEFAULTS.get(role.value, frozenset())
     access = dict(payload.access or {})
     validate_changes(role, access)
-    # Sending the standard itself is not a change of access. The screening switch
-    # has no standard: with the tool on, a therapist already has it.
-    access = {k: v for k, v in access.items() if k in NOT_STANDARD or v != (k in defaults)}
+    # Sending the standard itself is not a change of access. For therapist and
+    # front desk the screening switch has no standard (the tool gives a therapist
+    # their own patients' answers); an admin has it on by default.
+    access = {k: v for k, v in access.items() if not_standard(k, role.value) or v != (k in defaults)}
     if (tools or access) and perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
         raise HTTPException(
             status_code=403, detail="Missing required capability: permissions.edit"

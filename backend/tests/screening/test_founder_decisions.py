@@ -30,7 +30,7 @@ from app.screening import registry
 from app.screening.consent import CONSENT_PARAGRAPHS, CONSENT_TEXT_VERSION
 from app.services.psychosocial import utcnow
 from app.services.psychosocial_schedule import schedule_state
-from tests.screening.conftest import API, PRODUCT, make_patient
+from tests.screening.conftest import API, PRODUCT, make_patient, set_overrides
 from tests.screening.test_api import answer, answer_all, assign, code_of, consent, submit, token_of
 
 pytestmark = pytest.mark.asyncio
@@ -107,10 +107,11 @@ async def test_old_dass21_repeat_shows_retired_and_leaves_the_due_list(
 # pilot consent text (F6 = 6B)
 # ---------------------------------------------------------------------------
 async def test_pilot_consent_text_and_old_consent_asked_again(client, db_session, env, therapist_auth_headers):
-    assert CONSENT_TEXT_VERSION == "2026-11-07.pilot1"
+    assert CONSENT_TEXT_VERSION == "2026-12-09.pilot2"
     text = " ".join(CONSENT_PARAGRAPHS)
     assert "physiotherapist" not in text.lower()
-    assert "Administrative staff cannot see your answers or scores." in text
+    assert "Front desk staff cannot see your answers or scores." in text
+    assert "Administrative staff" not in text
 
     patient = await make_patient(db_session, env["clinic"].id)
     token = token_of(await assign(client, therapist_auth_headers, patient.id, ["phq9"]))
@@ -250,7 +251,8 @@ async def test_risk_result_stays_pinned_until_a_provider_opens_it(client, db_ses
     assert await count(db_session, PsychosocialSessionReview, PsychosocialSessionReview.session_id == risk_session.id) == 1
 
 
-async def test_admin_cannot_read_the_priority_list(client, env, auth_headers):
+async def test_admin_cannot_read_the_priority_list(client, db_session, env, auth_headers):
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
     res = await client.get(f"{API}/psychosocial/priority", headers=auth_headers)
     assert res.status_code == 403
 

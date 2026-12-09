@@ -93,6 +93,8 @@ async def test_product_entitlement_required(client: AsyncClient, db_session: Asy
 
 
 async def test_admin_assigns_but_cannot_read_individual_results(client, db_session, env, auth_headers):
+    """An admin whose "See screening answers" was switched off (it is on by default since 9 Dec)."""
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
     patient = await make_patient(db_session, env["clinic"].id)
     res = await assign(client, auth_headers, patient.id, ["phq9"])
     assert res.status_code == 201, res.text

@@ -590,7 +590,7 @@ test('after a withdrawal the provider asks again and the patient opts back in', 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto(new URL(url).pathname);
   await expect(phone.getByRole('heading', { name: 'Would you like to take part again?' })).toBeVisible();
-  await expect(phone.getByText(/Administrative staff cannot see your answers or scores/)).toBeVisible();
+  await expect(phone.getByText(/Front desk staff cannot see your answers or scores/)).toBeVisible();
   const yes = phone.getByRole('button', { name: 'Yes, I agree' });
   await expect(yes).toBeDisabled();
   await phone.getByText('I have read this and I agree to take part again.').click();

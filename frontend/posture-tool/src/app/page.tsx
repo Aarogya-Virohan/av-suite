@@ -354,7 +354,7 @@ if (
 !sideFile ||
 !backFile
 ) {
-toast.error("Please upload front, side and back images.")
+toast.error("Please take the front, side and back photographs.")
 return
 }
 
@@ -577,8 +577,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
         <div className="mt-4 rounded-2xl border border-[#E3DCCB] bg-[#FFFDF7] p-5 sm:p-6">
           <h2 className="font-display text-[17px] font-bold text-[#141A33]">Photographs</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-[#5D6380]">
-            The camera measures how the phone is tilted and corrects for it. An uploaded photo is
-            measured the same way, but without that correction, and the report marks it.
+            The camera measures how the phone is tilted and corrects for it. Take each photograph with the camera of this phone.
           </p>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <UploadZone label="Front" view="front" required error={photoError(frontImage, "Front")} setImage={setFrontImage} setImageFile={setFrontFile} setSource={setFrontSource} setLevel={setFrontLevel} />

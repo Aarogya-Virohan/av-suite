@@ -12,7 +12,7 @@ export default function ImagePreview({ image }: ImagePreviewProps) {
   return (
     <Image
       src={image}
-      alt="Uploaded posture preview"
+      alt="Posture photograph preview"
       width={256}
       height={256}
       unoptimized
