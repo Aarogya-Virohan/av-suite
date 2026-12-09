@@ -1,7 +1,7 @@
 """Who may hold the clinical screening capabilities (S-D-036, closes S-L-008).
 
-The pilot consent text promises patients that administrative staff cannot see
-their answers or scores. `screening.view` and `screening.refer` show answers,
+The pilot consent text tells patients that front desk staff cannot see their
+answers or scores. `screening.view` and `screening.refer` show answers,
 so granting either (any scope other than none) follows these rules:
 
 - therapist: always allowed.

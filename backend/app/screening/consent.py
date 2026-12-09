@@ -6,10 +6,12 @@ and patients are asked again on their next link.
 
 Status: approved by the founders for pilot clinics (F6 = 6B, S-D-016). A
 legal check under the DPDP Act is required before a wider launch (P-15).
-The wording below is theirs, word for word.
+The wording below is theirs, word for word, except that "Administrative
+staff" became "Front desk staff" (9 Dec 2026, version pilot2): an admin now
+sees answers by default, front desk never does.
 """
 
-CONSENT_TEXT_VERSION = "2026-11-07.pilot1"
+CONSENT_TEXT_VERSION = "2026-12-09.pilot2"
 
 CONSENT_TITLE = "Before you start"
 
@@ -24,7 +26,7 @@ CONSENT_PARAGRAPHS: tuple[str, ...] = (
     "to your healthcare provider as part of your treatment record. This is a "
     "screening check to help guide your care, not a medical diagnosis.",
     "Who can see it: Only your treating healthcare provider and you. "
-    "Administrative staff cannot see your answers or scores. Your information "
+    "Front desk staff cannot see your answers or scores. Your information "
     "is never shared with anyone outside your provider's practice without "
     "your explicit permission.",
     "Your choice: Your participation is completely voluntary. You can stop at "

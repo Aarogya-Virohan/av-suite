@@ -100,6 +100,7 @@ A one-line index of every decision, and the points to review before deploy, duri
 - Text status: `2026-11-07.pilot1`, the founders' own wording (7 Nov), replacing draft `2026-10-20.draft1`. Patients who agreed to the draft are asked again on their next link, because `consent_satisfied` checks the version.
 - Approved for pilot clinics only. A legal check under the DPDP Act is required before a wider launch (P-15).
 - Decided by: founders, 7 Nov 2026 (F6 = 6B).
+- 9 Dec 2026: the text is now `2026-12-09.pilot2`. "Administrative staff cannot see your answers or scores" became "Front desk staff cannot see your answers or scores", because an admin sees answers by default and front desk never does. Earlier consent records keep their own version and are not changed; patients are asked again on their next link.
 
 ## S-D-018 Public screener routes and rate limiting
 - Routes under `/api/v1/screener/{token}`: GET (questions and saved answers, no patient identity, no session ids, no scores), `/consent`, `/withdraw`, `/answers` (auto-save, one call per answer), `/submit`. Added to the ClinicGate public allowlist (shared file change).

@@ -107,10 +107,11 @@ async def test_old_dass21_repeat_shows_retired_and_leaves_the_due_list(
 # pilot consent text (F6 = 6B)
 # ---------------------------------------------------------------------------
 async def test_pilot_consent_text_and_old_consent_asked_again(client, db_session, env, therapist_auth_headers):
-    assert CONSENT_TEXT_VERSION == "2026-11-07.pilot1"
+    assert CONSENT_TEXT_VERSION == "2026-12-09.pilot2"
     text = " ".join(CONSENT_PARAGRAPHS)
     assert "physiotherapist" not in text.lower()
-    assert "Administrative staff cannot see your answers or scores." in text
+    assert "Front desk staff cannot see your answers or scores." in text
+    assert "Administrative staff" not in text
 
     patient = await make_patient(db_session, env["clinic"].id)
     token = token_of(await assign(client, therapist_auth_headers, patient.id, ["phq9"]))
