@@ -107,7 +107,7 @@ async def test_round_trip_grants_only_active_admins_where_the_tool_is_on(test_da
         down = _alembic(url, "downgrade", PARENT)
         assert "left in place" in down
         # Up again: nothing more to grant.
-        again = _alembic(url, "upgrade", "head")
+        again = _alembic(url, "upgrade", REVISION)
         assert "admin screening answers: 0 admins granted" in again
         conn = await asyncpg.connect(dsn)
         try:

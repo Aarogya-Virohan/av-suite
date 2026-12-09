@@ -170,8 +170,8 @@ ADDITIONAL: tuple[AccessItem, ...] = (
             "permissions.edit",
         ),
     ),
-    # S-D-036: a patient's answers. A therapist gets this (own patients) with the
-    # Psychosocial Screening tool. An admin has it on by default (decision 9 Dec
+    # S-D-036: a patient's answers. A therapist gets this (every patient of the
+    # clinic, whoever sent the link) with the Psychosocial Screening tool. An admin has it on by default (decision 9 Dec
     # 2026) and another admin can switch it off. It needs the tool switch, and
     # front desk never has it.
     _item(
@@ -183,10 +183,12 @@ ADDITIONAL: tuple[AccessItem, ...] = (
 )
 
 SCREENING_ITEM = "screening_answers"
-# A therapist sees the answers of their own patients, as the tool switch gives it.
-ROLE_SCOPES: Mapping[tuple[str, str], str] = MappingProxyType({(SCREENING_ITEM, "therapist"): "own"})
+# No role is limited any more: a therapist sees the answers of every patient of
+# the clinic, as the tool switch gives it (10 Dec 2026), so the item's own scope
+# ("all") applies to every role. Kept as a hook for a future role limit.
+ROLE_SCOPES: Mapping[tuple[str, str], str] = MappingProxyType({})
 # Not part of the standard access of therapist and front desk (the tool gives a
-# therapist their own patients' answers), so "Apply standard access" leaves it
+# therapist the answers), so "Apply standard access" leaves it
 # alone for them. It is part of the standard access of an admin.
 NOT_STANDARD: frozenset[str] = frozenset({SCREENING_ITEM})
 

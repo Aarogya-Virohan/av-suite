@@ -74,7 +74,7 @@ export function viewItem(item: AccessItem, changes: AccessChanges, ctx: ToolCont
   if (item.key === SCREENING_ITEM) {
     const ticked = ctx.tools.includes(SCREENING_TOOL);
     if (!ticked) return { item, state: 'off', locked: true, note: SCREENING_TOOL_NOTE };
-    // A therapist gets the answers of their own patients with the tool itself.
+    // A therapist gets the answers of every patient in the clinic with the tool itself.
     const comesWithTool = ctx.role === 'therapist' && !ctx.toolsBefore.includes(SCREENING_TOOL);
     return { item, state: changed ?? (comesWithTool ? 'on' : item.state), locked: false, note: null };
   }

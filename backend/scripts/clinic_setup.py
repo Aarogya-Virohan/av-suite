@@ -96,8 +96,8 @@ TOOL_CAPABILITIES: dict[str, dict[str, str]] = {
     "posture-tool": {"posture.view": "all", "posture.create": "all"},
     "psycho-social-screening": {
         "screening.assign": "all",
-        "screening.view": "own",
-        "screening.refer": "own",
+        "screening.view": "all",
+        "screening.refer": "all",
     },
 }
 # A user tool needs these clinic products enabled.

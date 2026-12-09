@@ -78,9 +78,10 @@ SCREENING_EXPLICIT: frozenset[str] = frozenset(
 CLINICAL_KEYS: frozenset[str] = frozenset({"screening.view", "screening.refer"})
 
 # What the switch writes when it is turned on, so the stored rows say the same
-# as the resolver. view / refer own are the therapist's results access.
+# as the resolver. view / refer all: whoever holds "See screening answers" sees
+# every screening of the clinic's patients, whoever sent the link (10 Dec 2026).
 SCREENING_ON_ROWS: Mapping[str, str] = MappingProxyType(
-    {"screening.assign": "all", "screening.view": "own", "screening.refer": "own"}
+    {"screening.assign": "all", "screening.view": "all", "screening.refer": "all"}
 )
 
 SCREENING_ADMIN_ROWS: Mapping[str, str] = MappingProxyType(

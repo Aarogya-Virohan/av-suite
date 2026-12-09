@@ -359,7 +359,8 @@ async def test_screening_answers_for_therapist_and_front_desk(client: AsyncClien
 
     doc_id, doc = await make(client, owner, "therapist", tools=["psycho-social-screening"])
     assert (await access(client, owner, doc_id))["screening_answers"] == "on"
-    assert (await caps(client, doc))["screening.view"] == "own"  # as the tool gives it
+    got = await caps(client, doc)  # as the tool gives it: every patient of the clinic (10 Dec 2026)
+    assert got["screening.view"] == got["screening.refer"] == "all"
 
     desk_id, desk = await make(client, owner, "front_desk", tools=["psycho-social-screening"])
     assert "screening_answers" not in await access(client, owner, desk_id)
