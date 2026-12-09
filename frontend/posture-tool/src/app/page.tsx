@@ -657,6 +657,12 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
             data={report}
           />
 
+          {/* The same list as on the first screen, so a new report shows up
+              in it and an older one can be opened from here. */}
+          {patient && (
+            <PreviousReports patientId={patient.id} version={reportsVersion} onOpen={openSaved} busyId={openingId} />
+          )}
+
           {/* Actions in a bar that stays at the bottom of the screen while
               the report is read, and settles under the report at its end.
               At the top (before 12 October) they asked for a download
