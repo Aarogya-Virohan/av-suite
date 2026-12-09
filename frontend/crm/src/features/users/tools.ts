@@ -21,7 +21,7 @@ export function toolHint(key: ToolKey, role: string | null | undefined): string 
   if (key === 'psycho-social-screening') {
     if (role === 'front_desk') return 'Can send questionnaires to patients. Cannot see the answers.';
     if (role === 'admin') return 'Send questionnaires, set clinic defaults and see anonymised statistics. Patient answers are not included.';
-    return 'Send questionnaires and see results of own patients.';
+    return 'Send questionnaires and see results of patients in this clinic.';
   }
   if (key === 'exercise-library') return 'Browse and manage exercises and write prescriptions.';
   return 'Run posture assessments and view reports.';
