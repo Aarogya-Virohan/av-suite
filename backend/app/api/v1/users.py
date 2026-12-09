@@ -135,7 +135,7 @@ async def create_user(
     validate_changes(role, access)
     # Sending the standard itself is not a change of access. For therapist and
     # front desk the screening switch has no standard (the tool gives a therapist
-    # their own patients' answers); an admin has it on by default.
+    # the clinic's patient answers); an admin has it on by default.
     access = {k: v for k, v in access.items() if not_standard(k, role.value) or v != (k in defaults)}
     if (tools or access) and perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
         raise HTTPException(
