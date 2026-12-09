@@ -8,28 +8,30 @@ import { Ban, CheckCircle2, ChevronLeft, ChevronRight, Clock, Hourglass, ListChe
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import type { SentLink, SentLinkStatus } from '@/lib/types';
-import { Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
+import { Badge, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
 import { useCan, useMe } from '@/components/staff/session-context';
 import { answersMessage } from '@/lib/answers-access';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
 import { LinkRequests, useLinkRequests } from '@/components/screening/LinkRequests';
+import { DueList } from '@/components/screening/Schedules';
+import { SendNewLink } from '@/components/screening/SendNewLink';
+import { canSendNewLink } from '@/lib/link-actions';
+import { statusInfo } from '@/lib/status-labels';
 
 type Filter = 'all' | SentLinkStatus;
 
 const FILTERS: { key: Filter; label: string; icon: React.ElementType }[] = [
   { key: 'all', label: 'All', icon: ListChecks },
-  { key: 'pending', label: 'Pending', icon: Hourglass },
-  { key: 'completed', label: 'Completed', icon: CheckCircle2 },
-  { key: 'expired', label: 'No longer active', icon: Clock },
-  { key: 'cancelled', label: 'Cancelled', icon: Ban },
+  { key: 'pending', label: statusInfo('sentLink', 'pending').label, icon: Hourglass },
+  { key: 'completed', label: statusInfo('sentLink', 'completed').label, icon: CheckCircle2 },
+  { key: 'expired', label: statusInfo('sentLink', 'expired').label, icon: Clock },
+  { key: 'cancelled', label: statusInfo('sentLink', 'cancelled').label, icon: Ban },
 ];
 
-const STATUS: Record<SentLinkStatus, { label: string; tone: BadgeTone }> = {
-  pending: { label: 'Pending', tone: 'neutral' },
-  completed: { label: 'Completed', tone: 'ok' },
-  expired: { label: 'No longer active', tone: 'warn' },
-  cancelled: { label: 'Cancelled', tone: 'neutral' },
-};
+function StatusBadge({ status }: { status: SentLinkStatus }) {
+  const s = statusInfo('sentLink', status);
+  return <Badge tone={s.tone}>{s.label}</Badge>;
+}
 
 const PAGE_SIZE = 25;
 function Restricted() {
@@ -43,10 +45,11 @@ function Restricted() {
 }
 
 /**
- * Every link the clinic sent, with its status only (founders' decision F3 =
- * enhanced 3A). Admins work from this list: they can see who has not
- * answered yet and cancel a link nobody opened. Scores, answers and flags
- * never reach this page; the API does not send them.
+ * Links: requests for a new link, screeners that are due again, and every
+ * link the clinic sent, with its status only (founders' decision F3 =
+ * enhanced 3A). Staff who send links work from here: they see who has not
+ * answered yet, cancel a link nobody opened and send a new one. Scores,
+ * answers and flags never reach this page; the API does not send them.
  */
 export default function SentLinksPage() {
   const canAssign = useCan('screening.assign');
@@ -98,9 +101,10 @@ export default function SentLinksPage() {
   }
 
   function action(r: SentLink) {
-    if (r.can_cancel) {
-      return (
+    const buttons = [
+      r.can_cancel ? (
         <Button
+          key="cancel"
           variant="secondary"
           className="h-9"
           onClick={() => cancel.mutate(r.id)}
@@ -110,8 +114,10 @@ export default function SentLinksPage() {
           {cancel.isPending && cancel.variables === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Cancel link
         </Button>
-      );
-    }
+      ) : null,
+      canSendNewLink(r) ? <SendNewLink key="new" link={r} /> : null,
+    ].filter(Boolean);
+    if (buttons.length > 0) return <div className="flex flex-wrap justify-end gap-2">{buttons}</div>;
     if (r.status === 'completed') {
       return canView && canSeePatients ? (
         <Link href={`/patients/${r.patient_id}`} className="text-sm font-semibold text-grove hover:underline">
@@ -127,12 +133,26 @@ export default function SentLinksPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Sent links"
-        subtitle="Every screener link the clinic has sent and whether the patient has answered. Results are not shown here."
+        title="Links"
+        subtitle="Follow every screener link the clinic has sent, and send a new one when a link stops working. Results are not shown here."
       />
 
       <LinkRequests />
 
+      <section aria-labelledby="due-h" className="space-y-3">
+        <div>
+          <h2 id="due-h" className="font-display text-[15.5px] font-bold text-ink">
+            Due again
+          </h2>
+          <p className="text-sm text-muted">Screeners set to repeat that are ready to send again.</p>
+        </div>
+        <DueList />
+      </section>
+
+      <section aria-labelledby="all-links-h" className="space-y-3">
+      <h2 id="all-links-h" className="font-display text-[15.5px] font-bold text-ink">
+        All links
+      </h2>
       <SegmentGroup role="group" aria-label="Filter links">
         {FILTERS.map((f) => (
           <SegmentTab
@@ -184,7 +204,7 @@ export default function SentLinksPage() {
                     {r.sent_by_name ? <span className="block text-xs">by {r.sent_by_name}</span> : null}
                   </td>
                   <td className="px-5 py-3.5">
-                    <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
+                    <StatusBadge status={r.status} />
                     {r.status === 'pending' ? (
                       <span className="block pt-1 text-xs text-muted">Works until {formatDateTime(r.expires_at)}</span>
                     ) : null}
@@ -211,7 +231,7 @@ export default function SentLinksPage() {
                       {r.sent_by_name ? ` by ${r.sent_by_name}` : ''}
                     </p>
                   </div>
-                  <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
+                  <StatusBadge status={r.status} />
                 </div>
                 {asked.has(r.id) ? <Badge tone="active">New link requested</Badge> : null}
                 {action(r)}
@@ -236,6 +256,7 @@ export default function SentLinksPage() {
           ) : null}
         </div>
       )}
+      </section>
     </div>
   );
 }

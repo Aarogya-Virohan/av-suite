@@ -37,13 +37,13 @@ export default function LoginPage() {
   // Hub mode: one AV Suite login page in the CRM (HUB-2).
   useEffect(() => {
     if (HUB_MODE) {
-      const url = hubLoginUrl({ next: `${BASE_PATH}/sessions` });
+      const url = hubLoginUrl({ next: BASE_PATH });
       if (url) window.location.replace(url);
     }
   }, []);
 
   useEffect(() => {
-    if (!HUB_MODE && tokenStatus === 'valid') router.replace('/sessions');
+    if (!HUB_MODE && tokenStatus === 'valid') router.replace('/');
   }, [tokenStatus, router]);
 
   async function signIn(clinicId?: string) {
@@ -73,7 +73,7 @@ export default function LoginPage() {
     const token = body?.data?.access_token;
     if (!token) throw new Error('The server did not return a session. Please try again.');
     setStoredToken(token);
-    router.replace('/sessions');
+    router.replace('/');
   }
 
   async function onSubmit(e: React.FormEvent) {

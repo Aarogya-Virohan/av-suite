@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { API, assignVia, completeVia, makeClinic, shot, signIn, watch } from './support';
+import { API, assignVia, completeVia, makeClinic, makeSendOnly, shot, signIn, watch } from './support';
 
 test('physio sends a screener, patient answers, physio reviews and logs a referral', async ({ page, browser, request }) => {
   const c = await makeClinic(request);
@@ -8,7 +8,8 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
 
   // --- physio: send a screener from the patient page -----------------------
   await signIn(page, c.therapistEmail, c.password);
-  await expect(page.getByRole('heading', { name: 'Screenings' })).toBeVisible();
+  await page.goto('/sessions');
+  await expect(page.getByRole('heading', { level: 1, name: 'To review' })).toBeVisible();
   await shot(page, '01-worklist-empty');
 
   if (page.viewportSize()!.width < 600) {
@@ -127,23 +128,29 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
 
   // Opened once: it leaves Priority review, the worklist still has it.
   await page.goto('/sessions');
-  await expect(page.getByRole('heading', { name: 'Screenings' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'To review' })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) }).first()).toBeVisible();
   await expect(page.getByRole('region', { name: /Priority review/ })).toHaveCount(0);
 
   expect(problems).toEqual([]);
 });
 
-test('admin sees Sent links, not individual results, and no access editor here', async ({ page, request }) => {
+test('send-only staff see Links, not individual results, and no access editor here', async ({ page, request }) => {
   const c = await makeClinic(request);
+  const desk = await makeSendOnly(request, c);
   await assignVia(request, c.therapistToken, c.patientId, ['phq9']);
   const problems = watch(page, [403]);
 
-  await signIn(page, c.adminEmail, c.password);
-  await expect(page).toHaveURL(/\/links$/);
+  await signIn(page, desk.email, desk.password);
+  await expect(page).toHaveURL(/\/patients$/);
   await expect(page.getByText("You don't have access to screening results")).toHaveCount(0);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Open menu' }).click();
-  await expect(page.getByRole('link', { name: 'Screenings' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'To review' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Links/ }).first()).toBeVisible();
+  // The old address stays and explains itself; it does not move the admin anywhere.
+  await page.goto('/sessions');
+  await expect(page.getByText('Screening answers are not turned on for you')).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions$/);
   // Access is edited in the CRM only. The link shows in hub builds; this standalone run has no CRM address.
   await expect(page.getByRole('link', { name: 'CRM Tool Access' })).toHaveCount(0);
   await shot(page, '12-no-access-editor');
@@ -176,9 +183,11 @@ test('admin deletes a patient\'s screening data on request', async ({ page, requ
   await signIn(page, c.adminEmail, c.password);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByRole('link', { name: 'Patients' }).first().click();
-  // Admins land on Sent links, which also lists Ritu: wait for the Patients page.
+  // Admins land on Patients: wait for the page.
   await expect(page.getByRole('heading', { level: 1, name: 'Patients' })).toBeVisible();
   await page.getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) }).click();
+  // Delete sits last on the patient page, collapsed.
+  await page.getByText("Remove this patient's screening data").click();
   await expect(page.getByText('2 questionnaires, 2 links, 0 referral notes and 1 consent record')).toBeVisible();
   await shot(page, '14-delete-panel');
 
@@ -261,9 +270,9 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
   await expect(schedule).toContainText('Due since');
 
   // It shows in the clinic's Due list.
-  await page.goto('/sessions');
-  await page.getByRole('button', { name: 'Due again' }).click();
-  const row = page.getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
+  await page.goto('/links');
+  await expect(page.getByRole('heading', { name: 'Due again' })).toBeVisible();
+  const row = page.getByRole('region', { name: 'Due again' }).getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
   await expect(row).toContainText('PHQ-9 every 4 weeks');
   await shot(page, '19-due-list');
   await row.click();
@@ -381,8 +390,8 @@ test('admin sees anonymised statistics with small groups hidden and exports CSV'
 
   await signIn(page, c.adminEmail, c.password);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Open menu' }).click();
-  await page.getByRole('link', { name: 'Reports' }).click();
-  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
+  await page.getByRole('link', { name: 'Clinic stats' }).click();
+  await expect(page.getByRole('heading', { name: 'Clinic stats' })).toBeVisible();
   const phq = page.locator('div.rounded-2xl').filter({ has: page.getByRole('heading', { name: 'PHQ-9', exact: true }) });
   const band = (label: string) =>
     phq.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) });
@@ -422,7 +431,7 @@ test('admin sees anonymised statistics with small groups hidden and exports CSV'
   expect(csv).not.toContain('Stat');
   expect(problems.filter((x) => !x.includes('http 403'))).toEqual([]);
 
-  // A physio has no Reports and no statistics.
+  // A physio has no Clinic stats and no statistics.
   const res = await request.get(`${API}/psychosocial/aggregates`, { headers: { Authorization: `Bearer ${c.therapistToken}` } });
   expect(res.status()).toBe(403);
 });
@@ -513,25 +522,29 @@ test('a session the server rejects goes back to sign-in and clears the stored to
   expect(problems.filter((x) => !x.includes('http 401'))).toEqual([]);
 });
 
-test('admin follows sent links: status only, cancels an unopened link, results stay locked', async ({ page, request }) => {
+test('send-only staff follow links: status only, cancel an unopened link, results stay locked', async ({ page, request }) => {
   const c = await makeClinic(request);
+  const desk = await makeSendOnly(request, c);
   // A completed PHQ-9 with a risk answer and an unopened GAD-7 link.
   const done = await assignVia(request, c.therapistToken, c.patientId, ['phq9']);
   await completeVia(request, done, 'phq9', [0, 0, 0, 0, 0, 0, 0, 0, 2]);
   const open = await assignVia(request, c.therapistToken, c.patientId, ['gad7']);
   const problems = watch(page, [403]);
 
-  await signIn(page, c.adminEmail, c.password);
-  await expect(page).toHaveURL(/\/links$/);
+  await signIn(page, desk.email, desk.password);
+  await page.goto('/links');
+  await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
   const rowWith = (text: string) => page.locator('tr, li').filter({ hasText: text }).filter({ visible: true });
 
   const completed = rowWith('PHQ-9');
-  await expect(completed).toContainText('Completed');
-  await expect(completed).toContainText('Clinical data restricted to treating provider.');
+  await expect(completed).toContainText('Done');
+  await expect(completed).toContainText('Screening answers are shown to treating providers.');
   await expect(page.getByText(/risk|self-harm|referral|severe/i)).toHaveCount(0); // status only
   const pending = rowWith('GAD-7');
-  await expect(pending).toContainText('Pending');
+  await expect(pending).toContainText('Waiting for patient');
   await expect(pending).toContainText('by Arjun Mehta');
+  await expect(pending.getByRole('button', { name: `Send new link for Ritu ${c.patientLast}` })).toBeVisible();
+  await expect(completed.getByRole('button', { name: /Send new link/ })).toHaveCount(0);
   await shot(page, '27-sent-links');
 
   await pending.getByRole('button', { name: `Cancel link for Ritu ${c.patientLast}` }).click();
@@ -544,7 +557,8 @@ test('admin follows sent links: status only, cancels an unopened link, results s
   // The patient page says the same: sending yes, results no.
   await rowWith('GAD-7').getByRole('link', { name: `Ritu ${c.patientLast}` }).click();
   await expect(page.getByRole('heading', { level: 1, name: `Ritu ${c.patientLast}` })).toBeVisible();
-  await expect(page.getByText(/Clinical data restricted to treating provider/)).toBeVisible();
+  await expect(page.getByText(/Screening answers are not turned on for you/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'See links' })).toBeVisible();
   await shot(page, '29-patient-locked');
   expect(problems.filter((x) => !x.includes('http 403'))).toEqual([]);
 });

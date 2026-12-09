@@ -13,14 +13,16 @@ import { BackToCrm } from '@/components/BackToCrm';
 import { roleLabel } from '@/lib/roles';
 import { TOOL_NAMES } from '@/lib/tool-names';
 import { useLinkRequests } from '@/components/screening/LinkRequests';
+import { usePriority } from '@/components/screening/PriorityReview';
+import { activeNav, visibleNav, type NavKey } from '@/lib/nav';
 
-const NAV = [
-  { href: '/sessions', label: 'Screenings', icon: ClipboardList, capability: 'screening.view' },
-  { href: '/links', label: 'Sent links', icon: Send, capability: 'screening.assign' },
-  { href: '/patients', label: 'Patients', icon: Users, capability: 'patients.view' },
-  { href: '/reports', label: 'Reports', icon: BarChart3, capability: 'screening.aggregates' },
-  { href: '/settings', label: 'Settings', icon: SlidersHorizontal, capability: 'screening.configure' },
-] as const;
+const NAV_ICONS: Record<NavKey, React.ElementType> = {
+  patients: Users,
+  review: ClipboardList,
+  links: Send,
+  stats: BarChart3,
+  settings: SlidersHorizontal,
+};
 
 /** Who may use this tool is set in the CRM (Tool Access); there is no second editor here. */
 const crmBase = toolUrl('crm');
@@ -30,10 +32,14 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const me = useMe();
   const waiting = useLinkRequests().data?.length ?? 0;
+  // Same gate and same query as the list on To review.
+  const toReview = usePriority(me.capabilities.includes('screening.view')).data?.length ?? 0;
+  const current = activeNav(pathname);
   return (
     <nav aria-label="Main" className="space-y-1">
-      {NAV.filter((n) => me.capabilities.includes(n.capability)).map(({ href, label, icon: Icon }) => {
-        const active = pathname === href || pathname.startsWith(`${href}/`);
+      {visibleNav(me.capabilities).map(({ key, href, label }) => {
+        const Icon = NAV_ICONS[key];
+        const active = current?.key === key;
         return (
           <Link
             key={href}
@@ -47,7 +53,13 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className={cn('h-[18px] w-[18px]', active ? 'text-lime' : '')} strokeWidth={1.8} aria-hidden="true" />
             {label}
-            {href === '/links' && waiting > 0 ? (
+            {key === 'review' && toReview > 0 ? (
+              <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-lime px-1.5 text-xs font-bold text-midnight">
+                {toReview}
+                <span className="sr-only"> {toReview === 1 ? 'result' : 'results'} to review</span>
+              </span>
+            ) : null}
+            {key === 'links' && waiting > 0 ? (
               <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-lime px-1.5 text-xs font-bold text-midnight">
                 {waiting}
                 <span className="sr-only"> new link {waiting === 1 ? 'request' : 'requests'}</span>

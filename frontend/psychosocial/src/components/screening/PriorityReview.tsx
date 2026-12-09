@@ -13,18 +13,24 @@ const STATUS_WORDS: Record<PriorityItem['status'], string> = {
   cancelled: 'Answered, then the patient withdrew consent',
 };
 
+/** The priority list. One shared query: the page and the menu count read the same data. */
+export function usePriority(enabled = true) {
+  return useQuery({
+    queryKey: ['priority'],
+    enabled,
+    queryFn: () => api.get<PriorityItem[]>('/psychosocial/priority'),
+    refetchOnMount: 'always',
+    refetchInterval: 60_000,
+  });
+}
+
 /**
  * Risk results no provider has opened yet (founders' decision F4 = 4A).
  * A row stays here until a provider opens the result. Renders nothing when
  * the list is empty, so the page stays calm on a normal day.
  */
 export function PriorityReview() {
-  const query = useQuery({
-    queryKey: ['priority'],
-    queryFn: () => api.get<PriorityItem[]>('/psychosocial/priority'),
-    refetchOnMount: 'always',
-    refetchInterval: 60_000,
-  });
+  const query = usePriority();
 
   if (query.isError) {
     return (
