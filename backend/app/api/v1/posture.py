@@ -972,6 +972,9 @@ async def report_from_review(
     # from the form.
     patient_id: uuid.UUID = Form(...),
     patient_height_cm: float = Form(...),
+    # Still accepted so an old client that sends it gets no error, but never
+    # read: the clinician on the report is the clinic's doctor from CRM
+    # Settings (L-POS, 10 December 2026).
     clinician_name: str = Form(""),
     front_source: str = Form("unknown"),
     side_source: str = Form("unknown"),
@@ -995,11 +998,16 @@ async def report_from_review(
             ),
         )
 
-    clinician_name = blank_if_placeholder(clinician_name)
+    # The report's clinician is the clinic's doctor from CRM Settings (the
+    # clinic's owner admin when none is set), whatever the form sent. Who
+    # confirmed the landmarks is a different fact, taken from the sign-in
+    # below.
+    clinic = perm_ctx.clinic
+    clinician_name = await display_doctor_name(db, clinic)
+    confirmed_by = f"{perm_ctx.user.first_name} {perm_ctx.user.last_name}".strip()
 
     # AUD-05 style: a patient of another clinic, a deleted one or an unknown
     # id is the same 404. Checked before any analysis work.
-    clinic = perm_ctx.clinic
     patient_row = await store.get_clinic_patient(db, clinic.id, patient_id)
     today = datetime.now(IST).date()
     age = store.patient_age(patient_row, today)
@@ -1114,7 +1122,7 @@ async def report_from_review(
         patient_id=str(patient_row.id),
         landmark_review={
             "confirmedAt": datetime.now(timezone.utc).isoformat(),
-            "confirmedBy": clinician_name,
+            "confirmedBy": confirmed_by,
             "views": audit_views,
         },
     )

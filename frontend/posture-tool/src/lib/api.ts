@@ -299,7 +299,8 @@ interface ReportPayload {
   // patient record on the server, not from the form.
   patientId: string
   patientHeightCm: string
-  clinicianName: string
+  // No clinician: the report's clinician is the clinic's doctor from CRM
+  // Settings, set by the server.
   frontSource: string
   sideSource: string
   backSource: string
@@ -327,7 +328,6 @@ export async function generateReport(payload: ReportPayload): Promise<PostureRep
 
   formData.append("patient_id", payload.patientId)
   formData.append("patient_height_cm", payload.patientHeightCm)
-  formData.append("clinician_name", payload.clinicianName)
   formData.append("front_source", payload.frontSource)
   formData.append("side_source", payload.sideSource)
   formData.append("back_source", payload.backSource)

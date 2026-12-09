@@ -267,9 +267,6 @@ useEffect(() => {
 const [patientHeightCm, setPatientHeightCm] =
 useState("")
 
-const [clinicianName, setClinicianName] =
-useState("")
-
 // A report opened from the list of earlier reports: saved data, no photographs.
 const [savedView, setSavedView] =
 useState(false)
@@ -427,7 +424,6 @@ const resetAll = () => {
                 if (!patientLocked) setPatient(null)
                 setSavedView(false)
                 setPatientHeightCm("")
-                setClinicianName("")
                 setShowErrors(false)
 
                 setReport(
@@ -468,7 +464,6 @@ try {
     review,
     patientId: patient?.id ?? "",
     patientHeightCm,
-    clinicianName,
     frontSource,
     sideSource,
     backSource,
@@ -563,9 +558,6 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Height (cm)" required hint={<HeightHint />} error={heightError}>
               <input type="number" inputMode="decimal" value={patientHeightCm} onChange={(e) => setPatientHeightCm(e.target.value)} className={INPUT_CLASS} />
-            </Field>
-            <Field label="Clinician">
-              <input type="text" value={clinicianName} onChange={(e) => setClinicianName(e.target.value)} className={INPUT_CLASS} />
             </Field>
           </div>
         </div>
