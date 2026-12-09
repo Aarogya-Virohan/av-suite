@@ -13,7 +13,8 @@ import { deltaWords, REFERRAL_LABELS, scoreDelta } from '@/lib/severity';
 import { contactLabel, contactReach } from '@/lib/contacts';
 import type { ReferralAction, ReferralActionKey, ReferralContact, Scale, SessionDetail } from '@/lib/types';
 import { Button, Card, CardHeader, FieldLabel, inputClass } from '@/components/ui/brand';
-import { useCan } from '@/components/staff/session-context';
+import { useCan, useMe } from '@/components/staff/session-context';
+import { ANSWERS_TITLE, answersMessage } from '@/lib/answers-access';
 import {
   EmptyState,
   FlagChips,
@@ -210,13 +211,14 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
 export default function SessionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const canView = useCan('screening.view');
+  const role = useMe().user.role;
   const query = useQuery({
     queryKey: ['session', id],
     enabled: canView,
     queryFn: () => api.get<SessionDetail>(`/psychosocial/sessions/${id}`),
   });
 
-  if (!canView) return <NoAccess what="screening results" />;
+  if (!canView) return <NoAccess title={ANSWERS_TITLE} message={answersMessage(role)} />;
   if (query.isPending) {
     return (
       <div className="flex justify-center py-20">

@@ -9,7 +9,8 @@ import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import type { SentLink, SentLinkStatus } from '@/lib/types';
 import { Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
-import { useCan } from '@/components/staff/session-context';
+import { useCan, useMe } from '@/components/staff/session-context';
+import { answersMessage } from '@/lib/answers-access';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
 import { LinkRequests, useLinkRequests } from '@/components/screening/LinkRequests';
 
@@ -31,13 +32,12 @@ const STATUS: Record<SentLinkStatus, { label: string; tone: BadgeTone }> = {
 };
 
 const PAGE_SIZE = 25;
-const RESTRICTED = 'Clinical data restricted to treating provider.';
-
 function Restricted() {
+  const role = useMe().user.role;
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted">
       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-      {RESTRICTED}
+      {answersMessage(role)}
     </span>
   );
 }

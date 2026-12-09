@@ -183,16 +183,17 @@ export function EmptyState({
   );
 }
 
-export function NoAccess({ what }: { what: string }) {
+export function NoAccess({ what, title, message }: { what?: string; title?: string; message?: string }) {
   return (
     <div className="rounded-2xl border border-line bg-card p-8 text-center shadow-card">
       <span className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-warn-wash text-warn">
         <ShieldAlert className="h-5 w-5" aria-hidden="true" />
       </span>
-      <p className="mt-3 font-display text-[15px] font-bold text-ink">You don&apos;t have access to {what}</p>
+      <p className="mt-3 font-display text-[15px] font-bold text-ink">
+        {title ?? `You don't have access to ${what}`}
+      </p>
       <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
-        Ask your admin for access. Individual screening results are visible only to
-        treating providers.
+        {message ?? 'Ask your admin for access.'}
       </p>
     </div>
   );

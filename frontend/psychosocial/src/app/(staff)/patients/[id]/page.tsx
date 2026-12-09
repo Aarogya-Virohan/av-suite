@@ -15,7 +15,8 @@ import { REFERRAL_LABELS } from '@/lib/severity';
 import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction } from '@/lib/types';
 import { Avatar, Badge, Button, Card, CardHeader } from '@/components/ui/brand';
 import { SlideOver } from '@/components/ui/SlideOver';
-import { useCan } from '@/components/staff/session-context';
+import { useCan, useMe } from '@/components/staff/session-context';
+import { answersMessage } from '@/lib/answers-access';
 import { AssignDrawer, LinkReady } from '@/components/screening/AssignDrawer';
 import { ConsentPanel } from '@/components/screening/ConsentPanel';
 import { SharedReports } from '@/components/screening/ShareReport';
@@ -142,6 +143,7 @@ export default function PatientPage() {
   const canViewPatient = useCan('patients.view');
   const canAssign = useCan('screening.assign');
   const canViewResults = useCan('screening.view');
+  const role = useMe().user.role;
   const canDelete = useCan('screening.delete');
   const [assigning, setAssigning] = useState(false);
   const [preselect, setPreselect] = useState<InstrumentId[]>([]);
@@ -265,8 +267,7 @@ export default function PatientPage() {
         <Card className="flex items-start gap-2 p-5 text-sm text-ink-2">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
           <span>
-            Clinical data restricted to treating provider. You can send screeners here and follow their status
-            on{' '}
+            {answersMessage(role)} You can still send screeners here and follow their status on{' '}
             <Link href="/links" className="font-semibold text-grove hover:underline">
               Sent links
             </Link>
