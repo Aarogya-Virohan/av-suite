@@ -10,6 +10,7 @@ import type { CaptureLevel } from "@/lib/tilt"
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors"
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended"
 import { documentFileName, filenameFromDisposition } from "@/lib/download-name"
+import { pdfRequestBody } from "@/lib/pdf-request"
 
 // ------------------------------------------------------------------ session
 // Same storage keys as the Exercise Library. Each app runs on its own origin,
@@ -298,7 +299,8 @@ interface ReportPayload {
   // patient record on the server, not from the form.
   patientId: string
   patientHeightCm: string
-  clinicianName: string
+  // No clinician: the report's clinician is the clinic's doctor from CRM
+  // Settings, set by the server.
   frontSource: string
   sideSource: string
   backSource: string
@@ -326,7 +328,6 @@ export async function generateReport(payload: ReportPayload): Promise<PostureRep
 
   formData.append("patient_id", payload.patientId)
   formData.append("patient_height_cm", payload.patientHeightCm)
-  formData.append("clinician_name", payload.clinicianName)
   formData.append("front_source", payload.frontSource)
   formData.append("side_source", payload.sideSource)
   formData.append("back_source", payload.backSource)
@@ -374,10 +375,13 @@ function saveBlob(blob: Blob, response: Response, patientName: string, reportNum
  * Request the server-rendered clinical PDF of a report.
  *
  * Since POS-10 (24 Nov 2026) the server renders only the copy it saved when
- * the report was made, found by report ID and the signed-in clinic. Nothing
- * from the screen is sent back, so what is printed cannot differ from what
- * was saved. The PDF is rendered server-side from a layout designed for
- * paper (the browser's print view stamped its own URL and buttons on it).
+ * the report was made, found by report ID and the signed-in clinic. The saved
+ * copy has no photographs, so the annotated photographs this screen holds for
+ * a new report are sent along; the server prints one only if it is exactly the
+ * photograph it made (checked with a hash saved with the report). Scores and
+ * everything else on the page still come from the saved copy. The PDF is
+ * rendered server-side from a layout designed for paper (the browser's print
+ * view stamped its own URL and buttons on it).
  */
 export async function downloadPostureReportPdf(report: PostureReport): Promise<void> {
   const response = await request(
@@ -385,7 +389,7 @@ export async function downloadPostureReportPdf(report: PostureReport): Promise<v
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reportId: report.reportId }),
+      body: JSON.stringify(pdfRequestBody(report)),
     },
     "Failed to generate report PDF",
   )

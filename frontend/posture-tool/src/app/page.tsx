@@ -267,9 +267,6 @@ useEffect(() => {
 const [patientHeightCm, setPatientHeightCm] =
 useState("")
 
-const [clinicianName, setClinicianName] =
-useState("")
-
 // A report opened from the list of earlier reports: saved data, no photographs.
 const [savedView, setSavedView] =
 useState(false)
@@ -427,7 +424,6 @@ const resetAll = () => {
                 if (!patientLocked) setPatient(null)
                 setSavedView(false)
                 setPatientHeightCm("")
-                setClinicianName("")
                 setShowErrors(false)
 
                 setReport(
@@ -468,7 +464,6 @@ try {
     review,
     patientId: patient?.id ?? "",
     patientHeightCm,
-    clinicianName,
     frontSource,
     sideSource,
     backSource,
@@ -564,9 +559,6 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
             <Field label="Height (cm)" required hint={<HeightHint />} error={heightError}>
               <input type="number" inputMode="decimal" value={patientHeightCm} onChange={(e) => setPatientHeightCm(e.target.value)} className={INPUT_CLASS} />
             </Field>
-            <Field label="Clinician">
-              <input type="text" value={clinicianName} onChange={(e) => setClinicianName(e.target.value)} className={INPUT_CLASS} />
-            </Field>
           </div>
         </div>
 
@@ -656,6 +648,12 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
           <ReportCard
             data={report}
           />
+
+          {/* The same list as on the first screen, so a new report shows up
+              in it and an older one can be opened from here. */}
+          {patient && (
+            <PreviousReports patientId={patient.id} version={reportsVersion} onOpen={openSaved} busyId={openingId} />
+          )}
 
           {/* Actions in a bar that stays at the bottom of the screen while
               the report is read, and settles under the report at its end.

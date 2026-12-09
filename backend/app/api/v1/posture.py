@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi import Body
+from fastapi import Request
 from fastapi import File
 from fastapi import Form
 from fastapi import UploadFile
@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncio
 import base64
+import copy
+import hashlib
 import logging
 import re
 import uuid
@@ -23,6 +25,7 @@ from mediapipe.framework.formats import landmark_pb2
 
 from app.core.database import get_db
 from app.core.dependencies import PermissionContextDep, require_capability
+from app.core.upload_limits import payload_too_large, reject_oversized_request
 from app.services import posture_report_store as store
 from app.services.clinic_brand import display_doctor_name
 from app.services.download_names import document_disposition
@@ -969,6 +972,9 @@ async def report_from_review(
     # from the form.
     patient_id: uuid.UUID = Form(...),
     patient_height_cm: float = Form(...),
+    # Still accepted so an old client that sends it gets no error, but never
+    # read: the clinician on the report is the clinic's doctor from CRM
+    # Settings (L-POS, 10 December 2026).
     clinician_name: str = Form(""),
     front_source: str = Form("unknown"),
     side_source: str = Form("unknown"),
@@ -992,11 +998,16 @@ async def report_from_review(
             ),
         )
 
-    clinician_name = blank_if_placeholder(clinician_name)
+    # The report's clinician is the clinic's doctor from CRM Settings (the
+    # clinic's owner admin when none is set), whatever the form sent. Who
+    # confirmed the landmarks is a different fact, taken from the sign-in
+    # below.
+    clinic = perm_ctx.clinic
+    clinician_name = await display_doctor_name(db, clinic)
+    confirmed_by = f"{perm_ctx.user.first_name} {perm_ctx.user.last_name}".strip()
 
     # AUD-05 style: a patient of another clinic, a deleted one or an unknown
     # id is the same 404. Checked before any analysis work.
-    clinic = perm_ctx.clinic
     patient_row = await store.get_clinic_patient(db, clinic.id, patient_id)
     today = datetime.now(IST).date()
     age = store.patient_age(patient_row, today)
@@ -1111,7 +1122,7 @@ async def report_from_review(
         patient_id=str(patient_row.id),
         landmark_review={
             "confirmedAt": datetime.now(timezone.utc).isoformat(),
-            "confirmedBy": clinician_name,
+            "confirmedBy": confirmed_by,
             "views": audit_views,
         },
     )
@@ -1125,6 +1136,15 @@ async def report_from_review(
             if levels[name] is None
             else {"degrees": round(levels[name], 2), "calibrated": bool(calibrated[name])}
         )
+
+    # The sha256 of each annotated photograph, saved with the report in place
+    # of the photograph. It lets POST /report/pdf accept the browser's copy of
+    # a photo only if it is exactly the one made here. A hash is not a photo,
+    # so the saved copy still holds no photographs.
+    for name in ("side", "front", "back"):
+        photo = report["views"][name].get("photoUrl")
+        if isinstance(photo, str) and photo:
+            report["views"][name]["photoSha256"] = hashlib.sha256(photo.encode()).hexdigest()
 
     # Saved in the database, linked to the patient (POS-2 / BE-2). The saved
     # copy has no photographs and no branding; see report_for_storage.
@@ -1240,32 +1260,88 @@ async def _pdf_response(perm_ctx, db: AsyncSession, report: dict) -> Response:
     )
 
 
+# The annotated photograph of a view, as /report returns it: a JPEG data URL.
+_PHOTO_PREFIX = "data:image/jpeg;base64,"
+_MAX_PHOTO_CHARS = 3_000_000
+_MAX_PDF_BODY_BYTES = 10 * 1024 * 1024
+
+
+def _checked_photos(photos, saved_views: dict) -> dict[str, str]:
+    """
+    The photographs the browser sent for this PDF, each one checked against
+    the hash saved with the report. Anything that is not exactly a photograph
+    the server made for this report raises HTTPException 422 (fixed message).
+    """
+
+    if photos is None:
+        return {}
+    if not isinstance(photos, dict):
+        raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
+    accepted: dict[str, str] = {}
+    for name, photo in photos.items():
+        if name not in _VIEW_KEYS:
+            raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
+        if (
+            not isinstance(photo, str)
+            or not photo.startswith(_PHOTO_PREFIX)
+            or len(photo) > _MAX_PHOTO_CHARS
+        ):
+            raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
+        saved_view = saved_views.get(name)
+        saved_hash = saved_view.get("photoSha256") if isinstance(saved_view, dict) else None
+        if not isinstance(saved_hash, str) or hashlib.sha256(photo.encode()).hexdigest() != saved_hash:
+            raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
+        accepted[name] = photo
+    return accepted
+
+
 @router.post("/report/pdf", dependencies=_CAN_RUN)
 async def export_posture_pdf(
+    request: Request,
     perm_ctx: PermissionContextDep,
-    body: dict = Body(...),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    The clinical PDF of a saved report, by id.
+    The clinical PDF of a saved report, by id, with the annotated photographs
+    the browser holds for it.
 
-    Since POS-10 (24 Nov 2026) the PDF is made only from the report saved in
-    the database for this clinic (#86 saves every report); nothing the client
-    sends is rendered. The body carries the report id and nothing else is
-    read from it, so an old client that still sends the whole report gets the
-    stored copy, not its own. Same result as GET /reports/{id}/pdf.
+    Since POS-10 (24 Nov 2026) the PDF is made from the report saved in the
+    database for this clinic and nothing the client sends is rendered. The
+    saved copy has no photographs (founders, 6a), so since then every PDF
+    came out without them. The body is {"reportId", "photos"?: {"front"?,
+    "side"?, "back"?}}. Scores, angles, patient, number and letterhead all
+    come from the saved copy; the body is read for the report id and the
+    photos and nothing else. A photo is used only if it is a JPEG data URL of
+    at most 3,000,000 characters whose sha256 equals the photoSha256 saved
+    with the report, so only the exact photo the server made can be printed.
+    The photos are placed on a copy in memory for this render; they are not
+    stored or logged. Same result as GET /reports/{id}/pdf when no photos are
+    sent.
     """
+
+    reject_oversized_request(request, _MAX_PDF_BODY_BYTES, "The report")
+    raw = await request.body()
+    if len(raw) > _MAX_PDF_BODY_BYTES:
+        raise payload_too_large("The report", _MAX_PDF_BODY_BYTES)
 
     # AUD-10: a malformed body gets a fixed 422 message, and an unexpected
     # failure a fixed 500 message; the exception text stays in the server log.
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
     report_id = body.get("reportId")
     if not isinstance(report_id, str) or not report_id.strip():
         raise HTTPException(status_code=422, detail=PDF_BAD_PAYLOAD)
 
-    return await _saved_report_pdf_response(perm_ctx, db, report_id.strip())
+    return await _saved_report_pdf_response(perm_ctx, db, report_id.strip(), photos=body.get("photos"))
 
 
-async def _saved_report_pdf_response(perm_ctx, db: AsyncSession, report_id: str) -> Response:
+async def _saved_report_pdf_response(
+    perm_ctx, db: AsyncSession, report_id: str, photos=None
+) -> Response:
     # Looked up by the signed-in clinic's id: another clinic's report is a 404.
     row = await store.get_saved_report(db, perm_ctx.clinic.id, report_id)
     report = dict(row.report_json or {})
@@ -1275,6 +1351,14 @@ async def _saved_report_pdf_response(perm_ctx, db: AsyncSession, report_id: str)
     # that is a server-side fault, not a bad request.
     if not _pdf_payload_ok(report):
         raise HTTPException(status_code=500, detail=PDF_FAILED)
+    if photos is not None:
+        # Checked against the saved hashes, then put on a COPY for this render
+        # only: the row, the storage and the log never see a photograph.
+        accepted = _checked_photos(photos, report["views"])
+        if accepted:
+            report = copy.deepcopy(report)
+            for name, photo in accepted.items():
+                report["views"][name]["photoUrl"] = photo
     return await _pdf_response(perm_ctx, db, report)
 
 
