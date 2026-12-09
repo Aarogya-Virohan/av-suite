@@ -19,7 +19,7 @@ from app.screening.scoring import score
 from app.screening.trend import build_series
 from app.services import psychosocial_report as report
 from app.services.psychosocial import hash_token, serialise_result
-from tests.screening.conftest import API, entitle, make_patient
+from tests.screening.conftest import API, entitle, make_patient, set_overrides
 from tests.screening.test_api import answer_all, assign, consent, submit, token_of
 
 pytestmark = pytest.mark.asyncio
@@ -154,7 +154,8 @@ async def test_trend_api_respects_scope_and_order(
     assert [(s["instrument_id"], [p["score"] for p in s["points"]]) for s in series] == [("phq9", [13, 5])]
     assert series[0]["referral_from"] == 10 and series[0]["max_score"] == 27
 
-    # The admin cannot read results (SRS 3.2).
+    # An admin whose "See screening answers" is switched off cannot read results.
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
     assert (
         await client.get(f"{API}/patients/{patient.id}/psychosocial/trend", headers=auth_headers)
     ).status_code == 403
@@ -162,7 +163,6 @@ async def test_trend_api_respects_scope_and_order(
 
 async def test_trend_and_report_are_clinic_isolated(client, db_session, env, therapist_auth_headers):
     from app.models.user import User
-    from tests.screening.conftest import set_overrides
 
     patient = await make_patient(db_session, env["clinic"].id)
     await insert_completed(db_session, env["clinic"].id, patient.id, env["therapist"].id, "phq9", 9, START)
@@ -240,7 +240,8 @@ async def test_report_pdf_download_and_audit(client, db_session, env, auth_heade
     assert events[0].user_id == env["therapist"].id
     assert events[0].details == {"patient_id": str(patient.id), "sessions": 1}
 
-    # Admins cannot download individual results (SRS 3.2).
+    # An admin whose "See screening answers" is switched off cannot download them.
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
     denied = await client.get(f"{API}/patients/{patient.id}/psychosocial/report.pdf", headers=auth_headers)
     assert denied.status_code == 403
 

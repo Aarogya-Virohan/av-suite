@@ -32,7 +32,7 @@ from app.models.product import WorkspaceProduct
 from app.models.user_permission import UserPermission
 from app.repositories.user_permission import UserPermissionRepository
 from app.schemas.user_permission import UserPermissionCreate
-from app.screening.access import CLINICAL_CAPABILITIES, check_clinical_grant
+from app.screening.access import check_clinical_grant
 
 TOOL_LABELS: Mapping[str, str] = MappingProxyType(
     {
@@ -180,23 +180,15 @@ async def apply_tools(
 
     changes = {k: v for k, v in desired.items() if existing.get(k) != v}
     if changes:
-        try:
-            await check_clinical_grant(
-                db,
-                clinic_id=clinic_id,
-                actor_id=actor_id,
-                target_id=target_id,
-                target_role=role,
-                requested=[UserPermissionCreate(capability_key=k, scope=v) for k, v in changes.items()],
-                existing=existing_rows,
-            )
-        except HTTPException as exc:
-            code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
-            if code != "SCREENING_SELF_GRANT":
-                raise
-            # An admin switching Psychosocial on for themselves in a clinic with
-            # other staff gets the tool, not the patients' answers (S-D-036).
-            changes = {k: v for k, v in changes.items() if k not in CLINICAL_CAPABILITIES}
+        await check_clinical_grant(
+            db,
+            clinic_id=clinic_id,
+            actor_id=actor_id,
+            target_id=target_id,
+            target_role=role,
+            requested=[UserPermissionCreate(capability_key=k, scope=v) for k, v in changes.items()],
+            existing=existing_rows,
+        )
         for key, scope in changes.items():
             await repo.set_override(
                 clinic_id=clinic_id,

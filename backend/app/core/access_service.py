@@ -18,7 +18,6 @@ from app.core.access_areas import (
     AREAS,
     INHERITED_KEYS,
     ITEMS,
-    NOT_STANDARD,
     ROLE_DEFAULTS,
     ROLE_SCOPES,
     SCREENING_ITEM,
@@ -26,6 +25,7 @@ from app.core.access_areas import (
     AccessItem,
     available_for,
     grantable_to,
+    not_standard,
     shown_for,
 )
 from app.core.rbac import resolve_capability_scope
@@ -188,11 +188,9 @@ async def _check_screening_grant(
     role: UserRole,
     overrides: Overrides,
 ) -> None:
-    """S-D-036: needs the Psychosocial Screening tool, and nobody gives
-    themselves a patient's answers unless they are the only active staff member."""
+    """S-D-036: needs the Psychosocial Screening tool on."""
 
     from app.core.tool_access import tools_state
-    from app.screening.access import active_staff_count
 
     if not tools_state(role, overrides)["psycho-social-screening"]:
         raise HTTPException(
@@ -200,14 +198,6 @@ async def _check_screening_grant(
             detail={
                 "code": "SCREENING_TOOL_OFF",
                 "message": "Switch on Psychosocial Screening under Tool access first.",
-            },
-        )
-    if actor_id == target_id and await active_staff_count(db, clinic_id) != 1:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "SCREENING_SELF_GRANT",
-                "message": "You cannot give yourself access to screening answers. Another admin can, if you treat patients.",
             },
         )
 
@@ -273,7 +263,7 @@ def standard_changes(role: UserRole | str, overrides: Overrides) -> dict[str, bo
     states = access_states(role, overrides)
     changes: dict[str, bool] = {}
     for key in ITEMS:
-        if key in NOT_STANDARD or not grantable_to(key, role.value):
+        if not_standard(key, role.value) or not grantable_to(key, role.value):
             continue
         want = key in defaults
         if states[key] != ("on" if want else "off"):

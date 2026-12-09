@@ -259,7 +259,8 @@ async def test_only_providers_who_see_the_result_can_share(
     client, db_session, env, therapist_auth_headers, auth_headers
 ):
     _, aid = await completed(client, db_session, env, therapist_auth_headers)
-    assert (await share(client, auth_headers, aid)).status_code == 403  # admin: no results access
+    await set_overrides(db_session, env["clinic"].id, env["admin"].id, {"screening.view": "none", "screening.refer": "none"})
+    assert (await share(client, auth_headers, aid)).status_code == 403  # answers switched off for this admin
     assert (await client.get(f"{API}/psychosocial/share-options", headers=auth_headers)).status_code == 403
 
     # Own scope: a link someone else sent is invisible.

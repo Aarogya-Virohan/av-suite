@@ -84,7 +84,13 @@ SCREENING_ON_ROWS: Mapping[str, str] = MappingProxyType(
 )
 
 SCREENING_ADMIN_ROWS: Mapping[str, str] = MappingProxyType(
-    {"screening.configure": "all", "screening.aggregates": "all", "screening.delete": "all"}
+    {
+        "screening.view": "all",
+        "screening.refer": "all",
+        "screening.configure": "all",
+        "screening.aggregates": "all",
+        "screening.delete": "all",
+    }
 )
 
 TOOL_OF_KEY: Mapping[str, str] = MappingProxyType(
@@ -125,7 +131,8 @@ def rows_when_on(tool: str, role: str) -> Mapping[str, str]:
                 rows.pop(key, None)
         if role == "admin":
             # Switching off writes none to every screening key; switching on again
-            # must bring the admin template back, not only the daily work.
+            # must bring the admin template back (answers for all patients
+            # included), not only the daily work.
             rows.update(SCREENING_ADMIN_ROWS)
         return rows
     return BUNDLES[tool]

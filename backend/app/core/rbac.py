@@ -139,9 +139,10 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
         "posture.view": CapabilityDefinition("posture.view", _NOA),
         "posture.create": CapabilityDefinition("posture.create", _NA),
         # --- psycho-social screening (Tool 03) -----------------------------
-        # OWN = sessions this user assigned. Individual results are clinical
-        # data: screening.view and screening.refer are NOT in the admin
-        # template (see ADMIN_TEMPLATE_EXCLUDED below, SRS 3.2, S-D-011).
+        # OWN = sessions this user assigned. Admin holds screening.view and
+        # screening.refer with scope ALL by default (decision 9 Dec 2026, so an
+        # admin can open a patient's Psychosocial report). Front desk never does
+        # (S-D-036, see core/tool_capabilities.py).
         # screening.delete erases a patient's screening data on request
         # (SRS 3.2). It is in the admin template so one accountable role
         # handles an action that cannot be undone (S-D-024).
@@ -158,13 +159,10 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
     }
 )
 
-# Capabilities an admin does not get by default. SRS 3.2 for Tool 03:
-# administrators see anonymised aggregates only, never individual patient
-# responses. A clinic can still grant these to a user explicitly, and every
-# grant is written to the audit log by the permissions endpoint.
-ADMIN_TEMPLATE_EXCLUDED: frozenset[str] = frozenset(
-    {"screening.view", "screening.refer"}
-)
+# Capabilities an admin does not get by default. None since the 9 Dec 2026
+# decision: an admin sees screening answers unless another admin switches
+# "See screening answers" off for them.
+ADMIN_TEMPLATE_EXCLUDED: frozenset[str] = frozenset()
 
 
 _ALL = CapabilityScope.ALL

@@ -170,10 +170,10 @@ ADDITIONAL: tuple[AccessItem, ...] = (
             "permissions.edit",
         ),
     ),
-    # S-D-036: a patient's answers. A therapist gets this with the Psychosocial
-    # Screening tool; the switch here is how another admin gives it to an admin.
-    # It needs that tool switch, nobody gives it to themselves (see
-    # core/access_service.py), and front desk never has it.
+    # S-D-036: a patient's answers. A therapist gets this (own patients) with the
+    # Psychosocial Screening tool. An admin has it on by default (decision 9 Dec
+    # 2026) and another admin can switch it off. It needs the tool switch, and
+    # front desk never has it.
     _item(
         "screening_answers",
         "See screening answers",
@@ -185,8 +185,14 @@ ADDITIONAL: tuple[AccessItem, ...] = (
 SCREENING_ITEM = "screening_answers"
 # A therapist sees the answers of their own patients, as the tool switch gives it.
 ROLE_SCOPES: Mapping[tuple[str, str], str] = MappingProxyType({(SCREENING_ITEM, "therapist"): "own"})
-# Never part of any standard access, so "Apply standard access" leaves it alone.
+# Not part of the standard access of therapist and front desk (the tool gives a
+# therapist their own patients' answers), so "Apply standard access" leaves it
+# alone for them. It is part of the standard access of an admin.
 NOT_STANDARD: frozenset[str] = frozenset({SCREENING_ITEM})
+
+
+def not_standard(item_key: str, role: str) -> bool:
+    return item_key in NOT_STANDARD and role != "admin"
 
 ITEMS: Mapping[str, AccessItem] = MappingProxyType({i.key: i for i in (*AREAS, *ADDITIONAL)})
 AREA_KEYS: tuple[str, ...] = tuple(i.key for i in AREAS)
@@ -224,7 +230,7 @@ INHERITED_KEYS: Mapping[str, str] = MappingProxyType(
 # Defaults for NEW users (decision 4). Admin gets everything from the admin template.
 ROLE_DEFAULTS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
-        "admin": frozenset(ITEMS) - NOT_STANDARD,
+        "admin": frozenset(ITEMS),
         "therapist": frozenset({"patients", "appointments", "clinical"}),
         "front_desk": frozenset({"patients", "appointments", "leads", "billing", "cancel_payment"}),
     }
