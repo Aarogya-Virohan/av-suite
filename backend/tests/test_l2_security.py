@@ -302,8 +302,8 @@ async def _booking_request(client, clinic_id):
     res = await client.post(
         f"{API}/booking/request",
         params={"clinic_id": str(clinic_id)},
-        json={"name": "Walk In", "phone": f"9{uuid.uuid4().int % 10**9:09d}", "age": 30,
-              "gender": "male", "chief_complaint": "neck"},
+        json={"first_name": "Walk", "last_name": "In", "phone": f"9{uuid.uuid4().int % 10**9:09d}", "age": 30,
+              "gender": "male", "chief_complaint": "neck", "consent": True},
     )
     assert res.status_code == 201, res.text
     data = res.json().get("data", res.json())
@@ -319,10 +319,10 @@ async def test_approve_without_or_foreign_therapist_is_400(client: AsyncClient, 
     req_id = await _booking_request(client, clinic_a)
 
     url = f"{API}/appointment-requests/{req_id}/approve"
-    assert (await client.post(url, json={}, headers=headers_a)).status_code == 400
-    assert (await client.post(url, json={"therapist_id": foreign}, headers=headers_a)).status_code == 400
-    assert (await client.post(url, json={"therapist_id": str(uuid.uuid4())}, headers=headers_a)).status_code == 400
-    ok = await client.post(url, json={"therapist_id": own}, headers=headers_a)
+    assert (await client.post(url, json={"create_new": True}, headers=headers_a)).status_code == 400
+    assert (await client.post(url, json={"therapist_id": foreign, "create_new": True}, headers=headers_a)).status_code == 400
+    assert (await client.post(url, json={"therapist_id": str(uuid.uuid4()), "create_new": True}, headers=headers_a)).status_code == 400
+    ok = await client.post(url, json={"therapist_id": own, "create_new": True}, headers=headers_a)
     assert ok.status_code == 200, ok.text
 
 
@@ -351,8 +351,8 @@ async def test_approve_default_and_given_time_are_ist(client: AsyncClient, db_se
     ist = ZoneInfo("Asia/Kolkata")
 
     for body, expected in (
-        ({"therapist_id": therapist, "scheduled_date": "2026-12-01"}, (9, 0)),
-        ({"therapist_id": therapist, "scheduled_date": "2026-12-01", "start_time": "17:30"}, (17, 30)),
+        ({"therapist_id": therapist, "create_new": True, "scheduled_date": "2026-12-01"}, (9, 0)),
+        ({"therapist_id": therapist, "create_new": True, "scheduled_date": "2026-12-01", "start_time": "17:30"}, (17, 30)),
     ):
         req_id = await _booking_request(client, clinic_id)
         res = await client.post(f"{API}/appointment-requests/{req_id}/approve", json=body, headers=headers)

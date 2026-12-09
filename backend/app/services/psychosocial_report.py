@@ -29,6 +29,7 @@ from app.enums.permission import CapabilityScope
 from app.models.clinic import Clinic
 from app.screening.registry import get_instrument
 from app.screening.trend import TrendSeries, build_series
+from app.schemas.age_dob import current_age
 from app.utils.phone import display_phone
 from app.services import psychosocial as svc
 from app.services.brand import (
@@ -170,6 +171,19 @@ async def _new_report_number(db: AsyncSession, clinic, patient_id: uuid.UUID, us
     return number
 
 
+def patient_detail_lines(patient, today: date) -> list[str]:
+    """The age (the one every screen shows), sex and phone under the patient's name."""
+    details = []
+    age = current_age(patient.age, patient.date_of_birth, today)
+    if age is not None:
+        details.append(f"{age} yrs")
+    if patient.gender:
+        details.append(str(getattr(patient.gender, "value", patient.gender)).replace("_", " ").title())
+    if patient.phone:
+        details.append(display_phone(patient.phone))
+    return details
+
+
 async def build_report_data(
     db: AsyncSession,
     *,
@@ -186,22 +200,11 @@ async def build_report_data(
     names = await svc.user_names(db, {user_id} | {a.recorded_by for a in actions if a.recorded_by})
     clinic = await db.get(Clinic, clinic_id)
     brand = await clinic_brand(db, clinic, fetch_logo)
-    age = patient.age
-    if age is None and patient.date_of_birth:
-        today = ist(svc.utcnow()).date()
-        dob = patient.date_of_birth
-        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
     sex = str(getattr(patient.gender, "value", patient.gender) or "").replace("_", " ")
 
-    details = []
-    if patient.age:
-        details.append(f"{patient.age} yrs")
-    elif patient.date_of_birth:
-        details.append(f"Born {display_date(patient.date_of_birth)}")
-    if patient.gender:
-        details.append(str(getattr(patient.gender, "value", patient.gender)).replace("_", " ").title())
-    if patient.phone:
-        details.append(display_phone(patient.phone))
+    today = ist(svc.utcnow()).date()
+    age = current_age(patient.age, patient.date_of_birth, today)
+    details = patient_detail_lines(patient, today)
 
     by_id = {s.id: s for s in sessions}
     rows = []

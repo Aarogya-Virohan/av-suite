@@ -74,7 +74,8 @@ async def test_invalid_number_is_422_with_the_calm_message_on_every_form(client:
         assert res.json()["detail"][0]["msg"] == MESSAGE
     booking = await client.post(
         f"{API}/booking/request", params={"clinic_id": str(clinic_id)},
-        json={"name": "Visitor", "phone": bad, "chief_complaint": "neck"},
+        json={"first_name": "Visitor", "last_name": "One", "age": 30, "consent": True,
+              "phone": bad, "chief_complaint": "neck"},
     )
     assert booking.status_code == 422 and booking.json()["detail"][0]["msg"] == MESSAGE
     clinic = await client.patch(f"{API}/settings/clinic", json={"phone": bad}, headers=headers)
@@ -153,12 +154,13 @@ async def test_booking_request_search_finds_the_number_in_any_format(client: Asy
     for phone, name in (("9876543210", "Mine"), ("9123456780", "Other")):
         res = await client.post(
             f"{API}/booking/request", params={"clinic_id": str(clinic_id)},
-            json={"name": name, "phone": phone, "chief_complaint": "neck"},
+            json={"first_name": name, "last_name": "Visitor", "age": 30, "consent": True,
+                  "phone": phone, "chief_complaint": "neck"},
         )
         assert res.status_code == 201, res.text
     res = await client.get(f"{API}/appointment-requests", params={"search": query}, headers=headers)
     assert res.status_code == 200, res.text
-    assert [r["name"] for r in _items(res)] == ["Mine"]
+    assert [r["name"] for r in _items(res)] == ["Mine Visitor"]
 
 
 # --- lead and patient match on the normalized number ---------------------------------------------
@@ -208,12 +210,13 @@ async def test_booking_approval_links_to_the_existing_patient_and_builds_the_wa_
     patient = await _patient(client, headers, "+91 98765 43210")
     res = await client.post(
         f"{API}/booking/request", params={"clinic_id": str(clinic_id)},
-        json={"name": "Anita Sharma", "phone": "098765 43210", "chief_complaint": "neck"},
+        json={"first_name": "Anita", "last_name": "Sharma", "age": 30, "consent": True,
+              "phone": "098765 43210", "chief_complaint": "neck"},
     )
     assert res.status_code == 201, res.text
     req_id = res.json().get("data", res.json())["id"]
     approved = await client.post(
-        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist}, headers=headers
+        f"{API}/appointment-requests/{req_id}/approve", json={"therapist_id": therapist, "patient_id": patient["id"]}, headers=headers
     )
     assert approved.status_code == 200, approved.text
     body = approved.json().get("data", approved.json())

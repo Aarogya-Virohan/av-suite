@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, Loader2, Plus, Search, Users } from 'lucide-react';
 import { api } from '@/lib/api';
+import { AGE_OR_DOB_HELP, MAX_PATIENT_AGE, ageDobBody, ageDobErrors, ageFieldFor, clinicToday, hasAgeDobError } from '@/lib/age-dob';
 import { fullName } from '@/lib/format';
 import type { Patient } from '@/lib/types';
 import { Avatar, Button, FieldLabel, inputClass, PageHeader } from '@/components/ui/brand';
@@ -25,7 +26,10 @@ function useDebounced<T>(value: T, ms: number): T {
 
 function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const [form, setForm] = useState({ first_name: '', last_name: '', phone: '' });
+  const [form, setForm] = useState({ first_name: '', last_name: '', phone: '', age: '', dob: '' });
+  const [tried, setTried] = useState(false);
+  const checks = ageDobErrors(form.age, form.dob);
+  const ageMessage = tried ? (checks.missing ?? checks.mismatch) : undefined;
   const [error, setError] = useState<string | null>(null);
   const create = useMutation({
     mutationFn: () =>
@@ -33,6 +37,7 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
         phone: form.phone.trim() || null,
+        ...ageDobBody(form.age, form.dob),
       }),
     onSuccess: (p) => {
       toast.success('Patient added');
@@ -42,16 +47,18 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
     onError: (e: Error) => setError(e.message),
   });
   return (
-    <SlideOver isOpen={open} onClose={onClose} title="Add patient" subtitle="Name and phone are enough to send a screener.">
+    <SlideOver isOpen={open} onClose={onClose} title="Add patient" subtitle="Name and age or date of birth are needed to send a screener.">
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
+          setTried(true);
           if (!form.first_name.trim() || !form.last_name.trim()) {
             setError('First and last name are required.');
             return;
           }
+          if (hasAgeDobError(checks)) return;
           create.mutate();
         }}
       >
@@ -70,6 +77,53 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
             <input id="p-last" className={inputClass} value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} autoComplete="off" />
           </div>
         </div>
+        <fieldset aria-describedby="p-age-help">
+          <legend className="sr-only">Age or date of birth (one is needed)</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="p-age">Age (years)</FieldLabel>
+              <input
+                id="p-age"
+                className={inputClass}
+                inputMode="numeric"
+                maxLength={3}
+                placeholder={`0 to ${MAX_PATIENT_AGE}`}
+                value={form.age}
+                aria-invalid={!!(checks.age || ageMessage)}
+                onChange={(e) => setForm({ ...form, age: e.target.value.replace(/\D/g, '').slice(0, 3) })}
+              />
+              {checks.age ? (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-danger">
+                  {checks.age}
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <FieldLabel htmlFor="p-dob">Date of birth</FieldLabel>
+              <input
+                id="p-dob"
+                className={inputClass}
+                type="date"
+                max={clinicToday()}
+                value={form.dob}
+                aria-invalid={!!(checks.dob || ageMessage)}
+                onChange={(e) => {
+                  // The date of birth fills in the age; clearing it leaves the age alone.
+                  const filled = ageFieldFor(e.target.value);
+                  setForm({ ...form, dob: e.target.value, ...(filled !== null ? { age: filled } : {}) });
+                }}
+              />
+              {checks.dob ? (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-danger">
+                  {checks.dob}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <p id="p-age-help" role={ageMessage ? 'alert' : undefined} className={ageMessage ? 'mt-1.5 text-xs font-medium text-danger' : 'mt-1.5 text-xs text-muted'}>
+            {ageMessage ?? AGE_OR_DOB_HELP}
+          </p>
+        </fieldset>
         <div>
           <FieldLabel htmlFor="p-phone">Mobile number</FieldLabel>
           <input id="p-phone" className={inputClass} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="98765 43210" />

@@ -14,25 +14,24 @@ import {
 import { useClinicSettings } from '../../../features/settings/api';
 import { AddAppointmentSlideOver } from '../../../features/appointments/components/AddAppointmentSlideOver';
 import { RescheduleSlideOver } from '../../../features/appointments/components/RescheduleSlideOver';
-import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
-import { isAgeDobMissingMessage, type AgeDobBody } from '../../../features/patients/ageDob';
-import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
+import { RequestQueue } from '../../../features/appointments/components/RequestQueue';
+import { RequestReviewSlideOver } from '../../../features/appointments/components/RequestReviewSlideOver';
+import { BookingLinkCard } from '../../../features/appointments/components/BookingLinkCard';
+import type { FormRequest } from '../../../features/appointments/requests';
 import { AppointmentStatus, Appointment } from '../../../types/api';
-import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, CheckCircle2, XCircle, Copy, ExternalLink, QrCode, Phone } from 'lucide-react';
-import { QRCodeCanvas } from 'qrcode.react';
+import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, XCircle, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../../lib/api-client';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, canPerformAction, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
-import { Avatar, Badge, type BadgeTone, Button, Card, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
+import { Avatar, Button, Card, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
-import { displayPhone } from '../../../lib/phone';
 
 const dayTitle = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const isDateParam = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime());
@@ -44,27 +43,8 @@ const STATUS_STYLE: Record<string, string> = {
   no_show: 'bg-warn-wash text-warn border-warn/20',
 };
 
-const REQUEST_TONE: Record<BookingRequest['status'], BadgeTone> = {
-  pending: 'warn',
-  approved: 'ok',
-  rejected: 'danger',
-};
-
 function apptTime(iso: string): string {
   return new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
-}
-
-interface BookingRequest {
-  id: string;
-  name: string;
-  phone: string;
-  preferred_date: string;
-  preferred_slot: string;
-  chief_complaint: string;
-  age?: number | null;
-  notes?: string;
-  status: 'pending' | 'approved' | 'rejected';
-  created_at: string;
 }
 
 const APPOINTMENT_SORT_OPTIONS = [
@@ -153,7 +133,9 @@ function AppointmentsPageContent() {
   const appointments: Appointment[] = appointmentsResponse?.data || [];
   const total = appointmentsResponse?.meta.total ?? 0;
   const pager = pageInfo(page, APPOINTMENTS_PAGE_SIZE, total, appointments.length);
-  const [requests, setRequests] = useState<BookingRequest[]>([]);
+  const [requests, setRequests] = useState<FormRequest[]>([]);
+  const [reviewing, setReviewing] = useState<FormRequest | null>(null);
+  const [requestsVersion, setRequestsVersion] = useState(0);
 
   const canViewBookingRequests = hasCapability('booking.view');
 
@@ -187,7 +169,7 @@ function AppointmentsPageContent() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [canViewBookingRequests]);
+  }, [canViewBookingRequests, requestsVersion]);
 
   // Booking link uses the clinic's unique slug from /auth/me (exact match on
   // the backend; the old fuzzy name match is gone, so D-016 is retired). If the
@@ -205,7 +187,7 @@ function AppointmentsPageContent() {
       setBookingUrl(`${window.location.origin}${BASE_PATH}/booking/${encodeURIComponent(bookingKey)}`);
     }
   }, [bookingKey]);
-  const [showQr, setShowQr] = useState(false);
+  const clinicName = useAuthStore((s) => s.clinic?.name) ?? clinicSettings?.name ?? '';
 
   if (!isAllowed) {
     return <AccessRestricted />;
@@ -219,56 +201,6 @@ function AppointmentsPageContent() {
       console.error(err);
       toast.error('Failed to update status');
     }
-  };
-
-  // CRM batch 2: a new patient needs an age or date of birth. The request's own
-  // age is used when it has one; otherwise the server says so and staff are asked.
-  const [ageRequest, setAgeRequest] = useState<BookingRequest | null>(null);
-  const [ageSaving, setAgeSaving] = useState(false);
-
-  const handleApproveRequest = async (req: BookingRequest, ageDob?: AgeDobBody) => {
-    try {
-      const userId = useAuthStore.getState().userId;
-      setAgeSaving(!!ageDob);
-      await apiClient.post(`/appointment-requests/${req.id}/approve`, {
-        therapist_id: userId || undefined,
-        duration_minutes: 30,
-        ...(ageDob ?? {}),
-      });
-      setAgeRequest(null);
-
-      // Refetch requests from backend to reflect actual state
-      const res = await apiClient.get('/appointment-requests');
-      setRequests(res.data?.data || res.data || []);
-      toast.success(`Request approved! Appointment created for ${req.name}`);
-    } catch (err: any) {
-      console.error(err);
-      if (isAgeDobMissingMessage(err?.message)) {
-        setAgeRequest(req);
-        return;
-      }
-      toast.error(err?.message || 'Failed to approve request');
-    } finally {
-      setAgeSaving(false);
-    }
-  };
-
-  const handleRejectRequest = async (req: BookingRequest) => {
-    try {
-      await apiClient.post(`/appointment-requests/${req.id}/reject`);
-
-      // Refetch requests from backend to reflect actual state
-      const res = await apiClient.get('/appointment-requests');
-      setRequests(res.data?.data || res.data || []);
-      toast.success(`Request rejected`);
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err?.message || 'Failed to reject request');
-    }
-  };
-
-  const handleSaveBookingUrl = (url: string) => {
-    // URL is now read-only and dynamically generated based on clinic name
   };
 
   const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
@@ -482,146 +414,18 @@ function AppointmentsPageContent() {
           </div>
         )}
 
-        {/* Sub-Tab 2: Pending Booking Requests */}
+        {/* Sub-Tab 2: patient forms from the public link, one queue */}
         {activeSubTab === 'requests' && (
           <div className="space-y-3">
             <p className="text-xs text-muted">
-              Incoming appointment requests from the public booking form. Approving auto-creates confirmed appointment & patient records.
+              Forms sent through your booking link. Open each one, check the details and choose the patient.
             </p>
-
-            {requests.length === 0 ? (
-              <Card className="p-10 text-center">
-                <Clock className="mx-auto h-8 w-8 text-slate-300" />
-                <p className="mt-2 text-sm text-muted">No public booking requests found.</p>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                {requests.map((req) => (
-                  <Card
-                    key={req.id}
-                    className="flex flex-col items-start justify-between gap-4 p-5 md:flex-row md:items-center"
-                  >
-                    <div className="flex min-w-0 gap-4">
-                      <Avatar name={req.name} size={40} />
-                      <div className="min-w-0 space-y-2">
-                        <div className="flex items-center gap-2.5">
-                          <h3 className="text-[15px] font-semibold text-ink">{req.name}</h3>
-                          <Badge tone={REQUEST_TONE[req.status] ?? 'neutral'} className="capitalize">
-                            {req.status}
-                          </Badge>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-                          <span className="flex items-center gap-1">
-                            <Phone className="h-3.5 w-3.5" />
-                            <strong className="font-semibold text-ink-2">{displayPhone(req.phone)}</strong>
-                          </span>
-                          <WhatsAppButton phone={req.phone} name={req.name} />
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            Service: <strong className="font-semibold text-ink-2">{req.notes ? req.notes.replace('Service Requested: ', '') : 'Consultation'}</strong>
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            Slot: <strong className="font-semibold text-ink-2">{req.preferred_date} at {req.preferred_slot}</strong>
-                          </span>
-                        </div>
-
-                        <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-2">
-                          <strong className="font-semibold text-ink">Complaint:</strong> {req.chief_complaint}
-                        </p>
-                      </div>
-                    </div>
-
-                    {req.status === 'pending' && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleRejectRequest(req)}
-                          className="flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] bg-danger-wash px-3 text-xs font-semibold text-danger transition-colors hover:bg-[#f7d6d1]"
-                        >
-                          <XCircle className="h-4 w-4" />
-                          <span>Reject</span>
-                        </button>
-                        <Button className="h-9 px-3.5 text-xs" onClick={() => handleApproveRequest(req)}>
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>Approve & Book</span>
-                        </Button>
-                      </div>
-                    )}
-                  </Card>
-                ))}
-              </div>
-            )}
+            <RequestQueue requests={requests} onReview={setReviewing} />
           </div>
         )}
 
         {/* Sub-Tab 3: Public Booking Link & QR Code */}
-        {activeSubTab === 'bookingLink' && (
-          <Card className="max-w-2xl space-y-6 p-6">
-            <div className="relative space-y-4 overflow-hidden rounded-2xl bg-[radial-gradient(90%_120%_at_100%_0%,#1d5a5a_0%,rgba(29,90,90,0)_55%),linear-gradient(135deg,#0b1238_0%,#13235a_60%,#1b4a54_100%)] p-6 text-white shadow-hero">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-gradient-to-br from-fresh to-[#0b665a] opacity-50"
-              />
-              <h3 className="relative text-lg font-bold">Public Appointment Booking Link</h3>
-              <p className="relative text-xs text-[#c3c9e6]">
-                Share this URL with patients on WhatsApp, Instagram bio, or print the QR Code for your clinic reception.
-              </p>
-
-              <div className="relative flex items-center gap-2">
-                <input
-                  type="text"
-                  value={bookingUrl ?? 'Loading your booking link...'}
-                  readOnly
-                  aria-label="Public booking link"
-                  className="flex-1 cursor-not-allowed rounded-[10px] border border-white/20 bg-white/10 px-3 py-2 text-xs text-white focus:outline-none"
-                />
-                <button
-                  onClick={() => {
-                    if (!bookingUrl) return;
-                    navigator.clipboard.writeText(bookingUrl);
-                    toast.success('Booking link copied to clipboard!');
-                  }}
-                  disabled={!bookingUrl}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-[10px] bg-lime px-3.5 py-2 text-xs font-bold text-midnight transition-colors hover:bg-[#d3ff9a] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy</span>
-                </button>
-                <a
-                  href={bookingUrl ?? undefined}
-                  aria-disabled={!bookingUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex cursor-pointer items-center gap-1 rounded-[10px] bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Preview</span>
-                </a>
-              </div>
-            </div>
-
-            {/* QR Code Action */}
-            <div className="space-y-4">
-              <Button variant="secondary" onClick={() => setShowQr((prev) => !prev)}>
-                <QrCode className="h-4 w-4" />
-                <span>{showQr ? 'Hide QR Code' : 'Generate & Display QR Code'}</span>
-              </Button>
-
-              {showQr && bookingUrl && (
-                <div className="flex items-center gap-6 rounded-2xl border border-line bg-canvas p-6">
-                  <div className="flex h-32 w-32 items-center justify-center rounded-xl border border-line bg-white p-2 shadow-card">
-                    <QRCodeCanvas value={bookingUrl} size={110} fgColor="#0b1238" />
-                  </div>
-                  <div className="space-y-1 text-xs text-muted">
-                    <p className="text-sm font-bold text-ink">Scan to Book</p>
-                    <p>Patients can scan this QR code with their mobile cameras to launch the public booking form directly.</p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </Card>
-        )}
+        {activeSubTab === 'bookingLink' && <BookingLinkCard url={bookingUrl} clinicName={clinicName} />}
 
         {/* Add Appointment Drawer */}
         <AddAppointmentSlideOver isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} defaultDate={selectedDate} />
@@ -633,14 +437,10 @@ function AppointmentsPageContent() {
           appointment={rescheduleAppointment}
         />
 
-        <AgeDobSlideOver
-          isOpen={!!ageRequest}
-          title="Age or date of birth"
-          subtitle={ageRequest?.name}
-          confirmLabel="Approve & Book"
-          saving={ageSaving}
-          onClose={() => setAgeRequest(null)}
-          onConfirm={(body) => ageRequest && handleApproveRequest(ageRequest, body)}
+        <RequestReviewSlideOver
+          request={reviewing}
+          onClose={() => setReviewing(null)}
+          onChanged={() => setRequestsVersion((n) => n + 1)}
         />
       </div>
     </AppShell>

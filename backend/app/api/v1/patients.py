@@ -30,6 +30,7 @@ from app.models.patient import PatientStatus
 from app.core.database import get_db
 from app.core.dependencies import require_capability
 from app.enums.permission import CapabilityScope
+from app.schemas.age_dob import AGE_DOB_MISMATCH, dob_matches_age
 from app.schemas.patient import PatientCreate, PatientRead, PatientUpdate
 from app.schemas.envelope import ResponseEnvelope, MetaPagination
 from app.schemas.common import PaginationParams
@@ -403,6 +404,8 @@ async def update_patient(
             new_dob = changes_in.get("date_of_birth", previous.date_of_birth)
             if new_age is None and new_dob is None:
                 raise HTTPException(status_code=422, detail="Age or date of birth is required")
+            if not dob_matches_age(new_age, new_dob):
+                raise HTTPException(status_code=422, detail=AGE_DOB_MISMATCH)
         before = {
             key: getattr(previous, key)
             for key in patient_in.model_dump(exclude_unset=True)

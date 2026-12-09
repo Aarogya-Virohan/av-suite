@@ -23,7 +23,9 @@ async def test_clinic_slug_lookup_is_exact_and_public_booking_isolated(db_sessio
     assert await repository.get_by_slug_or_id("physiotherapy") is None
 
     payload = {
-        "name": "Booking Patient",
+        "first_name": "Booking",
+        "last_name": "Patient",
+        "consent": True,
         "phone": f"+9198{uuid4().int % 10**8:08d}",
         "age": 34,
         "chief_complaint": "Back pain",

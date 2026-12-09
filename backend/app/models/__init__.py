@@ -22,7 +22,7 @@ from app.models.posture_session import PostureSession, PostureMeasurement
 # --- CRM models ---
 from app.models.lead import Lead
 from app.models.appointment import Appointment
-from app.models.booking import AppointmentRequest
+from app.models.booking import AppointmentRequest, RequestDocument
 from app.models.treatment import TreatmentSession, SoapAssessment
 from app.models.billing import Package, PatientPackage, Invoice, InvoiceItem, Payment
 from app.models.document import PatientDocument
@@ -77,6 +77,7 @@ __all__ = [
     "Lead",
     "Appointment",
     "AppointmentRequest",
+    "RequestDocument",
     "TreatmentSession",
     "SoapAssessment",
     "Package",

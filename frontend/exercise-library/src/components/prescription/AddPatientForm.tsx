@@ -12,6 +12,7 @@ import {
   ageDobErrors,
   hasAgeDobError,
   clinicToday,
+  ageFieldFor,
 } from "@/lib/age-dob";
 
 // Name and phone: same rules as before the redesign.
@@ -47,6 +48,8 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
   const ageError = tried || touched.age ? checks.age : undefined;
   const dobError = tried || touched.dob ? checks.dob : undefined;
   const missing = tried ? checks.missing : undefined;
+  // Both filled and not matching: said as soon as the date of birth is left, and again on Add.
+  const mismatch = tried || touched.dob ? checks.mismatch : undefined;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,13 +133,13 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
           <label className="block">
             <span className={label}>Age (years)</span>
             <input
-              className={cn(input, (ageError || missing) && "border-danger")}
+              className={cn(input, (ageError || missing || mismatch) && "border-danger")}
               type="text"
               inputMode="numeric"
               maxLength={3}
               placeholder={`0 to ${MAX_PATIENT_AGE}`}
               value={age}
-              aria-invalid={!!(ageError || missing)}
+              aria-invalid={!!(ageError || missing || mismatch)}
               onChange={(e) => setAge(e.target.value.replace(/\D/g, "").slice(0, 3))}
               onBlur={() => setTouched((t) => ({ ...t, age: true }))}
             />
@@ -150,7 +153,12 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
               max={clinicToday()}
               value={dateOfBirth}
               aria-invalid={!!(dobError || missing)}
-              onChange={(e) => setDateOfBirth(e.target.value)}
+              onChange={(e) => {
+                setDateOfBirth(e.target.value);
+                // The date of birth fills in the age; clearing it leaves the age alone.
+                const filled = ageFieldFor(e.target.value);
+                if (filled !== null) setAge(filled);
+              }}
               onBlur={() => setTouched((t) => ({ ...t, dob: true }))}
             />
             {dobError && <span role="alert" className={fieldError}>{dobError}</span>}
@@ -158,10 +166,10 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
         </div>
         <p
           id="new-patient-age-help"
-          role={missing ? "alert" : undefined}
-          className={missing ? fieldError : "mt-1 text-xs text-muted-foreground"}
+          role={missing || mismatch ? "alert" : undefined}
+          className={missing || mismatch ? fieldError : "mt-1 text-xs text-muted-foreground"}
         >
-          {missing ?? AGE_OR_DOB_HELP}
+          {missing ?? mismatch ?? AGE_OR_DOB_HELP}
         </p>
       </fieldset>
       {error && (

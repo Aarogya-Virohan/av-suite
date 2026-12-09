@@ -20,6 +20,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.patient import Patient
+from app.schemas.age_dob import current_age
 from app.models.posture_session import PostureSession
 from app.services.clinic_code import derive_clinic_code
 from app.services.document_numbers import POS, next_clinical_number
@@ -46,11 +47,7 @@ def format_case_id(display_number: int | None, code: str | None, clinic_name: st
 
 def patient_age(patient: Patient, today: date) -> int | None:
     """Age from the date of birth when the CRM has one, else the stored age."""
-    dob = patient.date_of_birth
-    if dob is not None:
-        years = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
-        return years if years >= 0 else None
-    return patient.age
+    return current_age(patient.age, patient.date_of_birth, today)
 
 
 def gender_label(patient: Patient) -> str:

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dobError } from '../../features/patients/ageDob';
+import { AGE_DOB_MISMATCH, dobError, dobMatchesAge } from '../../features/patients/ageDob';
 import { INVALID_PHONE_MESSAGE, isValidPhone, normalizePhone } from '../phone';
 
 /** One phone rule for every form: a valid number in any format, stored as E.164. */
@@ -30,10 +30,19 @@ export const genderSchema = z.enum(['male', 'female', 'other']);
 export const MAX_PATIENT_AGE = 130;
 export const AGE_OR_DOB_MISSING = 'Enter the age or the date of birth';
 
+/** The server takes names in English letters (app/schemas/patient_fields.py). */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$/;
+export const NAME_NOT_ENGLISH = 'Use English letters for the name';
+const nameField = (missing: string) =>
+  z
+    .string()
+    .min(1, missing)
+    .refine((v) => !v.trim() || NAME_PATTERN.test(v.trim()), { message: NAME_NOT_ENGLISH });
+
 export const patientFormSchema = z
   .object({
-    first_name: z.string().min(1, 'First name is required'),
-    last_name: z.string().min(1, 'Last name is required'),
+    first_name: nameField('First name is required'),
+    last_name: nameField('Last name is required'),
     date_of_birth: z.string().nullable().optional(),
     // Typed in a text/number input, so kept as a string until the payload is built.
     age: z.string().nullable().optional(),
@@ -63,6 +72,10 @@ export const patientFormSchema = z
     }
     const badDob = dobError(values.date_of_birth ?? '');
     if (badDob) ctx.addIssue({ code: 'custom', path: ['date_of_birth'], message: badDob });
+    // Both given and more than a year apart: one message, on the age field.
+    else if (age && /^\d+$/.test(age) && Number(age) <= MAX_PATIENT_AGE && !dobMatchesAge(age, values.date_of_birth)) {
+      ctx.addIssue({ code: 'custom', path: ['age'], message: AGE_DOB_MISMATCH });
+    }
   });
 export type PatientFormValues = z.infer<typeof patientFormSchema>;
 

@@ -46,9 +46,25 @@ class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
                 conditions.append(phone_match(AppointmentRequest.phone, search))
             statement = statement.where(or_(*conditions))
 
-        statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
+        # One queue: waiting requests first, newest on top.
+        statement = self._apply_clinic_scope(statement, clinic_id).order_by(
+            (AppointmentRequest.status != AppointmentRequestStatus.PENDING),
+            AppointmentRequest.created_at.desc(),
+            AppointmentRequest.id,
+        ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
+
+    async def get_for_update(self, clinic_id: UUID, request_id: UUID) -> AppointmentRequest | None:
+        """The request, locked until the transaction ends."""
+
+        statement = (
+            select(AppointmentRequest)
+            .where(AppointmentRequest.id == request_id, AppointmentRequest.clinic_id == clinic_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(statement)).one_or_none()
 
     async def update_request_by_id(
         self,

@@ -14,6 +14,7 @@ import {
   splitPhone,
   type PhoneCountryChoice,
 } from '../../lib/phone';
+import { STAFF_PHONE_COPY, type PhoneCopy } from '../../features/patients/patientFieldsCopy';
 
 export interface PhoneInputProps {
   /** Stored value: E.164 once valid (for example +919876543210), or what has been typed so far. */
@@ -26,6 +27,8 @@ export interface PhoneInputProps {
   errorMessage?: string | null;
   autoFocus?: boolean;
   className?: string;
+  /** Words in another language; the CRM's English is the default. */
+  copy?: PhoneCopy;
 }
 
 /**
@@ -33,7 +36,7 @@ export interface PhoneInputProps {
  * that checks while typing, and a check mark once the number is valid.
  * Pasting "+91 98765 43210", "098765 43210" or "9876543210" all work.
  */
-export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage, autoFocus, className }: PhoneInputProps) {
+export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage, autoFocus, className, copy = STAFF_PHONE_COPY }: PhoneInputProps) {
   const [country, setCountry] = React.useState<PhoneCountryChoice>(() => splitPhone(value).country);
   const [text, setText] = React.useState(() => splitPhone(value).national);
   const [touched, setTouched] = React.useState(false);
@@ -55,7 +58,8 @@ export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage
   const composed = composePhone(country, text);
   const valid = composed !== '' && isValidPhone(composed);
   const showInvalid = touched && text.trim() !== '' && !valid;
-  const message = showInvalid ? INVALID_PHONE_MESSAGE : errorMessage || null;
+  const given = errorMessage === INVALID_PHONE_MESSAGE ? copy.invalid : errorMessage;
+  const message = showInvalid ? copy.invalid : given || null;
 
   const update = (nextCountry: PhoneCountryChoice, nextText: string) => {
     setCountry(nextCountry);
@@ -90,7 +94,7 @@ export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage
         )}
       >
         <select
-          aria-label="Country code"
+          aria-label={copy.countryCode}
           value={country}
           disabled={disabled}
           onChange={(e) => update(e.target.value as PhoneCountryChoice, country === OTHER_COUNTRY ? '' : text)}
@@ -101,7 +105,7 @@ export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage
               {c.code} +{c.dial}
             </option>
           ))}
-          <option value={OTHER_COUNTRY}>Other</option>
+          <option value={OTHER_COUNTRY}>{copy.otherCountry}</option>
         </select>
         <input
           id={id}
@@ -116,13 +120,13 @@ export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage
             setTouched(true);
             onBlur?.();
           }}
-          placeholder={country === OTHER_COUNTRY ? '+33 6 12 34 56 78' : country === DEFAULT_COUNTRY ? '98765 43210' : 'Phone number'}
+          placeholder={country === OTHER_COUNTRY ? '+33 6 12 34 56 78' : country === DEFAULT_COUNTRY ? '98765 43210' : copy.number}
           aria-invalid={message ? true : undefined}
           aria-describedby={message ? errorId : undefined}
           className="h-full min-w-0 flex-1 border-0 bg-transparent px-3 text-sm text-ink outline-none placeholder:text-slate-400 dark:text-white"
         />
         {valid && (
-          <span className="flex items-center pr-3 text-grove" role="img" aria-label="Valid phone number" data-testid="phone-valid">
+          <span className="flex items-center pr-3 text-grove" role="img" aria-label={copy.valid} data-testid="phone-valid">
             <Check className="h-4 w-4" aria-hidden="true" />
           </span>
         )}

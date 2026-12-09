@@ -39,6 +39,7 @@ from app.services.brand import (
     RULE_SOFT,
     font_faces,
 )
+from app.schemas.age_dob import current_age
 from app.services.report_letterhead import (
     ClinicBrand,
     PatientBox,
@@ -327,9 +328,9 @@ def document_number(doc: RxDoc) -> str:
 
 
 def _patient_box(doc: RxDoc, on: date) -> str:
-    age = doc.patient_age
-    if doc.patient_dob:
-        age = age_on(doc.patient_dob, on)
+    # The same age as every other screen: from the date of birth when there is
+    # one (on the day of the prescription), else the stored age.
+    age = current_age(doc.patient_age, doc.patient_dob, on)
     return patient_box_html(
         PatientBox(
             name=doc.patient_name,

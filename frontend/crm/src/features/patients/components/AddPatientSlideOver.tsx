@@ -47,6 +47,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
     reset,
     formState: { errors, isSubmitting },
     control,
+    setValue,
   } = useForm<PatientFormValues>({
     resolver: zodResolver(patientFormSchema),
     defaultValues: EMPTY,
@@ -137,7 +138,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
-          <PatientFormFields register={register} control={control} errors={errors} idPrefix="add-patient" />
+          <PatientFormFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="add-patient" />
           {canUpload && <DocumentPicker value={documents} onChange={setDocuments} />}
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
