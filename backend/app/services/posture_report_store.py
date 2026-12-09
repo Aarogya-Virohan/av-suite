@@ -115,6 +115,9 @@ async def search_clinic_patients(
 def report_for_storage(report: dict) -> dict:
     """The report as saved: no photographs (founders 11 Oct 2026, 6a) and no branding.
 
+    photoSha256 (a hash of the photograph, not the photograph) stays: it is how
+    POST /report/pdf recognises the photo the browser holds for this report.
+
     Branding is read again from the clinics row when a report is shown or
     printed, so a later logo or name change reaches old reports too.
     """
