@@ -110,6 +110,7 @@ export const en: Dictionary = {
     title: 'Documents (optional)',
     help: 'Photos or PDF, up to 10 MB each, at most 5 files.',
     add: 'Add reports or photos',
+    addAnother: 'Add another document',
     takeOut: 'Remove',
     takeOutLabel: (name) => `Remove ${name}`,
     categoryFor: (name) => `Type of ${name}`,

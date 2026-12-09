@@ -2,7 +2,7 @@
 
 import React, { useRef } from 'react';
 import { toast } from 'sonner';
-import { CheckCircle2, Loader2, Paperclip, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle2, Loader2, Paperclip, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button, inputClass } from '../../../components/ui/brand';
 import { useAuthStore } from '../../../store';
 import {
@@ -32,6 +32,7 @@ export interface DocumentPickerCopy extends FileProblemCopy {
   title: string;
   help: string;
   add: string;
+  addAnother: string;
   takeOut: string;
   takeOutLabel: (name: string) => string;
   categoryFor: (name: string) => string;
@@ -43,6 +44,7 @@ const STAFF_PICKER_COPY: DocumentPickerCopy = {
   title: 'Documents (optional)',
   help: 'PDF or image, up to 10 MB each. Check the preview before saving.',
   add: 'Add documents',
+  addAnother: 'Add another document',
   takeOut: 'Take out',
   takeOutLabel: (name) => `Take out ${name}`,
   categoryFor: (name) => `Category for ${name}`,
@@ -76,6 +78,7 @@ export function DocumentPicker({
   const input = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
   const opensClinical = opensClinicalDocuments(useAuthStore((s) => s.role));
+  const full = maxFiles !== undefined && value.length >= maxFiles;
 
   const add = (files: FileList | null) => {
     const picked: PendingDocument[] = [];
@@ -138,19 +141,25 @@ export function DocumentPicker({
           {forPatient ? <PhotoThumb file={doc.file} /> : <FilePreview blob={doc.file} name={doc.file.name} />}
         </div>
       ))}
-      <label className="block">
-        {forPatient && <span className="mb-1.5 block text-xs font-semibold text-ink-2">{copy.add}</span>}
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept={DOCUMENT_ACCEPT}
-          aria-label={copy.add}
-          onChange={(e) => add(e.target.files)}
-          disabled={maxFiles !== undefined && value.length >= maxFiles}
-          className="w-full cursor-pointer text-xs text-muted file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-grove-wash file:px-4 file:py-2 file:text-xs file:font-semibold file:text-grove"
-        />
-      </label>
+      {/* A real button opens the picker, so a phone can add one file at a time
+          without hunting for the small native control. */}
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={DOCUMENT_ACCEPT}
+        aria-label={copy.add}
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => add(e.target.files)}
+        disabled={full}
+        className="sr-only"
+      />
+      <Button type="button" variant="secondary" disabled={full} onClick={() => input.current?.click()} className="w-full sm:w-auto">
+        <Plus className="h-4 w-4" />
+        <span>{value.length ? copy.addAnother : copy.add}</span>
+      </Button>
+      {full && <p className="text-xs text-muted">{copy.tooMany(maxFiles as number)}</p>}
     </section>
   );
 }

@@ -75,6 +75,7 @@ export const hi: Dictionary = {
     title: 'काग़ज़ात (ज़रूरी नहीं)',
     help: 'फ़ोटो या PDF, हर फ़ाइल 10 MB तक, ज़्यादा से ज़्यादा 5 फ़ाइलें।',
     add: 'रिपोर्ट या फ़ोटो जोड़ें',
+    addAnother: 'एक और काग़ज़ जोड़ें',
     takeOut: 'हटाएँ',
     takeOutLabel: (name) => `${name} हटाएँ`,
     categoryFor: (name) => `${name} किस तरह का काग़ज़ है`,
