@@ -306,6 +306,8 @@ async def list_categories(
     Category groups for the library filter panel (EL-D-005), in panel order,
     each with its values and how many exercises the clinic can see (its own
     and global) carry each value. Counts do not change with the filters.
+    Each group also has "tagged" (visible exercises with at least one of its
+    values) and "total" (all visible exercises).
     """
     groups = await exercise_category_service.list_with_counts(db, request.state.clinic_id)
     return ResponseEnvelope(data=groups)
