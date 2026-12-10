@@ -337,6 +337,10 @@ export interface CategoryGroup {
   key: string;
   label: string;
   values: CategoryValue[];
+  /** Visible exercises with at least one value of this group. */
+  tagged?: number;
+  /** Visible exercises (the clinic's own and global). */
+  total?: number;
 }
 
 /** Replace an exercise's categories. Only the clinic's own exercises; a
