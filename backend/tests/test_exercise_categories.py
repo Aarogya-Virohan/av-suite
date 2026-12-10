@@ -36,6 +36,7 @@ from app.services.exercise_categories import category_id
 pytestmark = pytest.mark.asyncio
 API = settings.API_V1_PREFIX
 MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "d2f6a8c0e4b1_exercise_categories.py"
+DATA_FILE = Path(__file__).resolve().parents[1] / "alembic" / "data" / "el_tags_20261210.py"
 
 KNEE = category_id("joint_region", "Knee")
 HIPS = category_id("joint_region", "Hips")
@@ -99,22 +100,26 @@ async def test_list_matches_migration_seed() -> None:
     spec.loader.exec_module(module)
     assert module.NAMESPACE == cats.CATEGORY_NAMESPACE
     assert tuple(k for k, _ in module.SEED) == cats.GROUP_KEYS
-    for key, names in module.SEED:
-        assert tuple(names) == cats.VALUES[key], key
+    # Since revision eltags20261210 the values come from the tags data file.
+    data_spec = importlib.util.spec_from_file_location("el_tags_data", DATA_FILE)
+    data = importlib.util.module_from_spec(data_spec)
+    data_spec.loader.exec_module(data)
+    for key, values in data.VALUES.items():
+        assert tuple(name for name, _ in values) == cats.VALUES[key], key
 
 
 async def test_list_shape() -> None:
     sizes = {k: len(v) for k, v in cats.VALUES.items()}
     assert sizes == {
-        "joint_region": 25, "position": 11, "movement": 22, "equipment": 73,
-        "difficulty": 3, "specialty": 18, "objective": 43, "condition": 12,
-        "water_property": 8, "assistance": 2, "age_group": 5,
+        "joint_region": 24, "position": 15, "movement": 25, "equipment": 47,
+        "difficulty": 3, "specialty": 16, "objective": 26, "condition": 20,
+        "water_property": 0, "assistance": 3, "age_group": 0,
     }
     for key, names in cats.VALUES.items():
         assert len(set(names)) == len(names), key
         assert all(n == n.strip() and 0 < len(n) <= 100 for n in names), key
     ids = [r.id for r in cats.seed_rows()]
-    assert len(set(ids)) == len(ids) == 222
+    assert len(set(ids)) == len(ids) == 179
     # Fixed ids: the same group and name always give the same id.
     assert category_id("joint_region", "Knee") == uuid.uuid5(cats.CATEGORY_NAMESPACE, "joint_region:Knee")
     assert cats.VALUES["joint_region"][:4] == ("Facial", "TMJ", "Vestibular", "Cervical")
@@ -135,7 +140,8 @@ async def test_categories_endpoint_groups_and_scoped_counts(client: AsyncClient,
     res = await client.get(f"{API}/exercises/categories", headers=headers_a)
     assert res.status_code == 200, res.text
     groups = res.json()["data"]
-    assert [g["key"] for g in groups] == list(cats.GROUP_KEYS)
+    # A group with no values (Property of water since eltags20261210) is not listed.
+    assert [g["key"] for g in groups] == [k for k in cats.GROUP_KEYS if cats.VALUES[k]]
     assert groups[0]["label"] == "Joint/Region"
     region = {v["name"]: v for v in groups[0]["values"]}
     assert [v["name"] for v in groups[0]["values"]] == list(cats.VALUES["joint_region"])

@@ -126,7 +126,9 @@ async def categories_for(
 async def list_with_counts(db: AsyncSession, clinic_id: str) -> list[dict]:
     """Every group with its active values and how many exercises the clinic
     can see (its own and global) carry each value. Counts do not depend on
-    the filters picked."""
+    the filters picked. Each group also says how many of the visible
+    exercises carry at least one of its values (tagged) out of all visible
+    exercises (total)."""
     visible = select(Exercise.id).where(
         or_(Exercise.clinic_id == uuid.UUID(str(clinic_id)), Exercise.clinic_id.is_(None)),
         Exercise.rx_mode != "HIDDEN",  # EL-D-017
@@ -137,6 +139,19 @@ async def list_with_counts(db: AsyncSession, clinic_id: str) -> list[dict]:
         .group_by(exercise_category_links.c.category_id)
     )
     counts = dict((await db.execute(counts_q)).all())
+    # Coverage per group: visible exercises with at least one active value of
+    # the group ("tagged"), out of all visible exercises ("total").
+    total = (await db.execute(select(func.count()).select_from(visible.subquery()))).scalar_one()
+    tagged_q = (
+        select(ExerciseCategory.group_key, func.count(func.distinct(exercise_category_links.c.exercise_id)))
+        .join(ExerciseCategory, ExerciseCategory.id == exercise_category_links.c.category_id)
+        .where(
+            exercise_category_links.c.exercise_id.in_(visible),
+            ExerciseCategory.is_active.is_(True),
+        )
+        .group_by(ExerciseCategory.group_key)
+    )
+    tagged = dict((await db.execute(tagged_q)).all())
     rows = await db.execute(
         select(ExerciseCategory).where(ExerciseCategory.is_active.is_(True))
     )
@@ -150,6 +165,8 @@ async def list_with_counts(db: AsyncSession, clinic_id: str) -> list[dict]:
             {
                 "key": key,
                 "label": GROUP_LABELS.get(key, key),
+                "tagged": tagged.get(key, 0),
+                "total": total,
                 # Category values carry their domain (parent_id) so the panel
                 # can show only the picked domain's categories (EL-D-012).
                 "values": [
