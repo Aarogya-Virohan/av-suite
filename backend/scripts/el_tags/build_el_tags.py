@@ -33,6 +33,7 @@ import argparse
 import collections
 import csv
 import hashlib
+import importlib.util
 import json
 import re
 import sys
@@ -61,18 +62,21 @@ REGION_WORD_MIN_ROWS = 5
 MIN_EXERCISES = 3
 
 
-def current_joint_regions() -> tuple[str, ...]:
-    sys.path.insert(0, str(BACKEND))
-    from app.services.exercise_categories import VALUES as OLD  # noqa: E402
-
-    return OLD["joint_region"]
-
-
 def old_values() -> dict[str, tuple[str, ...]]:
-    sys.path.insert(0, str(BACKEND))
-    from app.services.exercise_categories import VALUES as OLD  # noqa: E402
+    """The values of every group before revision eltags20261210 (its frozen BEFORE list).
 
-    return OLD
+    Read from the migration and not from app/services/exercise_categories.py,
+    which already holds the new values: the output must not depend on it.
+    """
+    path = BACKEND / "alembic" / "versions" / f"{DATE}_el_tags.py"
+    spec = importlib.util.spec_from_file_location(f"el_tags_revision_{DATE}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.BEFORE
+
+
+def current_joint_regions() -> tuple[str, ...]:
+    return old_values()["joint_region"]
 
 
 class Tags:
