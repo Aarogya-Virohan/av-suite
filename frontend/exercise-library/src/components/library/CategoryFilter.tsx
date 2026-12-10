@@ -5,7 +5,6 @@ import { Check, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import type { CategoryGroup } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { visibleFilterGroups } from "@/lib/visible-groups";
-import { coverageLine } from "@/lib/coverage-line";
 
 interface CategoryFilterProps {
   groups: CategoryGroup[];
@@ -136,7 +135,7 @@ export function CategoryFilter({ groups, selected, onChange, total, unavailable 
             </div>
             <div className="flex-1 space-y-3 overflow-y-auto p-3">
               {shownGroups.map((g) => (
-                <GroupBox key={g.key} group={g} selected={selected} onToggle={toggle} note={coverageLine(g)} />
+                <GroupBox key={g.key} group={g} selected={selected} onToggle={toggle} />
               ))}
               {shownGroups.length === 0 && (
                 <p className="px-1.5 py-2 text-sm text-muted-foreground">No filters to show.</p>
@@ -162,13 +161,10 @@ export function GroupBox({
   group,
   selected,
   onToggle,
-  note,
 }: {
   group: CategoryGroup;
   selected: string[];
   onToggle: (id: string) => void;
-  /** One quiet line under the header (filter panel: tag coverage). */
-  note?: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState("");
@@ -190,7 +186,6 @@ export function GroupBox({
         {group.label}
         {picked > 0 && <span className="normal-case tracking-normal text-grove">{picked} selected</span>}
       </h3>
-      {note && <p className="-mt-1 mb-2 text-xs text-muted-foreground">{note}</p>}
       {searchable && (
         <div className="relative mb-1.5">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#767b93]" />
