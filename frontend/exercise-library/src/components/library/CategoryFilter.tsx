@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import type { CategoryGroup } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { visibleFilterGroups } from "@/lib/visible-groups";
 
 interface CategoryFilterProps {
   groups: CategoryGroup[];
@@ -46,22 +47,9 @@ export function CategoryFilter({ groups, selected, onChange, total, unavailable 
   const toggle = (id: string) =>
     onChange(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
 
-  // Category values follow the picked domains (EL-D-012): with no domain
-  // picked all 51 show; a ticked category always stays visible.
-  const shownGroups = useMemo(() => {
-    const domains = groups.find((g) => g.key === "domain");
-    const picked = new Set(domains ? domains.values.filter((v) => selected.includes(v.id)).map((v) => v.id) : []);
-    if (picked.size === 0) return groups;
-    return groups.map((g) =>
-      g.key === "category"
-        ? {
-            ...g,
-            label: `${g.label} (in picked domain${picked.size > 1 ? "s" : ""})`,
-            values: g.values.filter((v) => (v.parent_id && picked.has(v.parent_id)) || selected.includes(v.id)),
-          }
-        : g
-    );
-  }, [groups, selected]);
+  // Domain narrowing (EL-D-012), then values and groups without data are
+  // hidden (D5). A ticked value always stays visible.
+  const shownGroups = useMemo(() => visibleFilterGroups(groups, selected), [groups, selected]);
 
   return (
     <div>
@@ -149,6 +137,9 @@ export function CategoryFilter({ groups, selected, onChange, total, unavailable 
               {shownGroups.map((g) => (
                 <GroupBox key={g.key} group={g} selected={selected} onToggle={toggle} />
               ))}
+              {shownGroups.length === 0 && (
+                <p className="px-1.5 py-2 text-sm text-muted-foreground">No filters to show.</p>
+              )}
             </div>
             <div className="border-t border-line bg-card p-3">
               <button
