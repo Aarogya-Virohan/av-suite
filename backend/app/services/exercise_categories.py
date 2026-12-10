@@ -4,10 +4,11 @@ Exercise categories: the tag groups and values a library exercise can carry.
 Founders' feedback item 1 (23 Oct 2026) asked for 30+ categories. The
 eleven groups and the panel order stay as decided for EL-1 (27 Oct). Since
 10 Dec 2026 the values come from the founders' exercise bank: Joint/Region
-keeps its 25 values (head to toe), every other group uses the bank's own
-vocabulary (decision 10 Dec 2026). An exercise can carry several values,
-also inside one group. A group with no values (Property of water) is not
-seeded and does not show in the panel.
+keeps its values (head to toe) except Shoulder girdle, which is switched off,
+every other group uses the bank's own vocabulary (decisions 10 Dec 2026). An
+exercise can carry several values, also inside one group. A group with no
+values (Property of water, Age group) is not seeded and does not show in the
+panel.
 
 Every category id is a uuid5 of "<group>:<name>", so the same category has
 the same id on every database. VALUES is a copy of VALUES in
@@ -46,7 +47,6 @@ VALUES: dict[str, tuple[str, ...]] = {
         "TMJ",
         "Vestibular",
         "Cervical",
-        "Shoulder girdle",
         "Shoulder",
         "Scapula",
         "Arms",
@@ -240,11 +240,7 @@ VALUES: dict[str, tuple[str, ...]] = {
         "Assisted",
         "Therapist-applied",
     ),
-    "age_group": (
-        "Child",
-        "Adult",
-        "Older adult",
-    ),
+    "age_group": (),
 }
 
 GROUP_KEYS: tuple[str, ...] = tuple(key for key, _ in GROUPS)

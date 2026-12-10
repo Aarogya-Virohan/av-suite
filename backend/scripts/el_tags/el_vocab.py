@@ -6,9 +6,12 @@ than 3 exercises would carry merged into a broader value or left out. The
 crosswalk maps every distinct bank value to one of our values, to several (a
 bank value that names two movements), or to nothing, with the reason.
 
-Joint/Region is not here: it keeps its current 25 values
-(app/services/exercise_categories.py) and only exercises without a
-Joint/Region link get one (see build_el_tags.py).
+Joint/Region is not here: it keeps the 25 values it had before revision
+eltags20261210 except the ones in JOINT_REGION_OFF, and only exercises
+without a Joint/Region link get one (see build_el_tags.py).
+
+Age group has no values (decision 10 Dec 2026), like Property of water:
+children's exercises are found through Specialty = Paediatrics.
 """
 
 from __future__ import annotations
@@ -179,8 +182,12 @@ VALUES: dict[str, tuple[str, ...]] = {
     ),
     "water_property": (),
     "assistance": ("Independent", "Assisted", "Therapist-applied"),
-    "age_group": ("Child", "Adult", "Older adult"),
+    "age_group": (),
 }
+
+# Joint/Region values switched off (decision 10 Dec 2026). They go to
+# DEACTIVATE and no exercise is linked to them.
+JOINT_REGION_OFF: tuple[str, ...] = ("Shoulder girdle",)
 
 # ---------------------------------------------------------------------------
 # Crosswalk: bank value -> our value(s). A tuple is (value, ...) or () with the
@@ -481,9 +488,9 @@ ASSISTANCE: dict[str, tuple[str, ...]] = {
 }
 
 AGE_GROUP: dict[str, tuple[str, ...]] = {
-    "Adult": ("Adult",),
-    "Older adult": ("Older adult",),
-    "Paediatric": ("Child",),
+    "Adult": (),
+    "Older adult": (),
+    "Paediatric": (),
     "Pregnancy/postnatal": (),
 }
 # Population "Pregnancy/postnatal" is not an age; it adds Women's health to Specialty.
@@ -508,6 +515,9 @@ NO_VALUE_REASON: dict[tuple[str, str], str] = {
     ("equipment", "Head laser"): "1 exercise.",
     ("specialty", "Burns"): "1 exercise.",
     ("objective", "Mobility"): "Used both for joint range (yoga) and for getting about (amputee rehab); not clear which.",
+    ("age_group", "Adult"): "Age group has no values (decision 10 Dec 2026).",
+    ("age_group", "Older adult"): "Age group has no values (decision 10 Dec 2026).",
+    ("age_group", "Paediatric"): "Age group has no values (decision 10 Dec 2026); these exercises are found through Specialty = Paediatrics.",
     ("age_group", "Pregnancy/postnatal"): "Not an age group; these exercises get Specialty = Women's health instead.",
 }
 for _v in MOVEMENT_NONE:

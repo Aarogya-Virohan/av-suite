@@ -111,15 +111,15 @@ async def test_list_matches_migration_seed() -> None:
 async def test_list_shape() -> None:
     sizes = {k: len(v) for k, v in cats.VALUES.items()}
     assert sizes == {
-        "joint_region": 25, "position": 15, "movement": 25, "equipment": 47,
+        "joint_region": 24, "position": 15, "movement": 25, "equipment": 47,
         "difficulty": 3, "specialty": 16, "objective": 26, "condition": 20,
-        "water_property": 0, "assistance": 3, "age_group": 3,
+        "water_property": 0, "assistance": 3, "age_group": 0,
     }
     for key, names in cats.VALUES.items():
         assert len(set(names)) == len(names), key
         assert all(n == n.strip() and 0 < len(n) <= 100 for n in names), key
     ids = [r.id for r in cats.seed_rows()]
-    assert len(set(ids)) == len(ids) == 183
+    assert len(set(ids)) == len(ids) == 179
     # Fixed ids: the same group and name always give the same id.
     assert category_id("joint_region", "Knee") == uuid.uuid5(cats.CATEGORY_NAMESPACE, "joint_region:Knee")
     assert cats.VALUES["joint_region"][:4] == ("Facial", "TMJ", "Vestibular", "Cervical")

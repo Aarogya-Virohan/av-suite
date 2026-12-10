@@ -8,9 +8,8 @@ import pathlib
 
 import pytest
 
-from app.services.exercise_categories import VALUES as CURRENT_VALUES
-
-_DATA = pathlib.Path(__file__).resolve().parents[1] / "alembic" / "data"
+_BACKEND = pathlib.Path(__file__).resolve().parents[1]
+_DATA = _BACKEND / "alembic" / "data"
 
 
 def _load(name: str):
@@ -23,6 +22,12 @@ def _load(name: str):
 TAGS = _load("el_tags_20261210")
 STRUCTURE = _load("el_structure_20nov")
 
+_rev_spec = importlib.util.spec_from_file_location("el_tags_rev_data", _BACKEND / "alembic" / "versions" / "20261210_el_tags.py")
+REVISION = importlib.util.module_from_spec(_rev_spec)
+_rev_spec.loader.exec_module(REVISION)
+# The values every group had before revision eltags20261210 (frozen there).
+BEFORE = REVISION.BEFORE
+
 GROUPS = {
     "joint_region", "position", "movement", "equipment", "difficulty", "specialty",
     "objective", "condition", "water_property", "assistance", "age_group",
@@ -34,7 +39,7 @@ NON_BANK_IDS = {row[0] for row in STRUCTURE.PROD if not row[2]}
 ALL_IDS = PROD_IDS | NEW_IDS
 
 EXPECTED = {
-    "joint_region": (25, 0, 433),
+    "joint_region": (24, 0, 433),
     "position": (15, 1632, 1061),
     "movement": (25, 627, 611),
     "equipment": (47, 1478, 1282),
@@ -44,7 +49,7 @@ EXPECTED = {
     "condition": (20, 391, 18),
     "water_property": (0, 0, 0),
     "assistance": (3, 1656, 1003),
-    "age_group": (3, 3170, 1901),
+    "age_group": (0, 0, 0),
 }
 
 
@@ -72,10 +77,28 @@ def test_values_unique_with_ordered_sort():
         assert [order for _, order in values] == list(range(len(values))), group
 
 
-def test_joint_region_keeps_current_values():
-    assert _names("joint_region") == set(CURRENT_VALUES["joint_region"])
-    assert len(_names("joint_region")) == 25
-    assert TAGS.DEACTIVATE["joint_region"] == []
+def test_joint_region_is_the_old_25_minus_shoulder_girdle_in_order():
+    assert len(BEFORE["joint_region"]) == 25
+    expected = [name for name in BEFORE["joint_region"] if name != "Shoulder girdle"]
+    assert len(expected) == 24
+    assert TAGS.VALUES["joint_region"] == [(name, i) for i, name in enumerate(expected)]
+
+
+def test_shoulder_girdle_is_switched_off_with_no_link():
+    assert TAGS.DEACTIVATE["joint_region"] == ["Shoulder girdle"]
+    assert "Shoulder girdle" not in _names("joint_region")
+    for links in (TAGS.BANK_LINKS, TAGS.ID_LINKS):
+        assert not [row for row in links if row[2] == "Shoulder girdle"]
+
+
+def test_age_group_has_no_values_and_no_links():
+    assert TAGS.VALUES["age_group"] == []
+    assert TAGS.COUNTS["age_group"] == {"values": 0, "bank_links": 0, "id_links": 0}
+    for links in (TAGS.BANK_LINKS, TAGS.ID_LINKS):
+        assert not [row for row in links if row[1] == "age_group"]
+    # Every age group value in the database today is switched off.
+    assert TAGS.DEACTIVATE["age_group"] == sorted(BEFORE["age_group"])
+    assert TAGS.DEACTIVATE["age_group"] == ["Adult", "Child", "Infant", "Senior", "Teen"]
 
 
 def test_difficulty_has_three_values():

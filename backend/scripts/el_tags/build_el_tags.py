@@ -20,9 +20,10 @@ How a tag is decided:
    library folder), plus "category agreement": when at least 90% of the bank
    exercises in the same library category (at least 10 of them) carry a
    value, the other exercises of that category get it too.
-3. Joint/Region keeps its 25 values; only exercises with no Joint/Region link
-   today get one: bank exercises from bank Body region / Joint(s), the others
-   from the title.
+3. Joint/Region keeps the 25 values it had before, minus
+   el_vocab.JOINT_REGION_OFF (switched off); only exercises with no
+   Joint/Region link today get one: bank exercises from bank Body region /
+   Joint(s), the others from the title.
 4. A group where two rules disagree gets no tag; the exercise is listed for a
    clinician. A value carried by fewer than 3 exercises is left out.
 """
@@ -76,7 +77,7 @@ def old_values() -> dict[str, tuple[str, ...]]:
 
 
 def current_joint_regions() -> tuple[str, ...]:
-    return old_values()["joint_region"]
+    return tuple(n for n in old_values()["joint_region"] if n not in vocab.JOINT_REGION_OFF)
 
 
 class Tags:
@@ -474,7 +475,14 @@ def write_outputs(exercises, tags: Tags, gaps, out_dir: Path, report: dict, xlsx
         values[group] = [(n, i) for i, n in enumerate([v for v in vocab.VALUES[group] if v in used])]
     unused = {g: [v for v in vocab.VALUES[g] if v not in {n for n, _ in values[g]}] for g in vocab.VALUES}
     deactivate = {g: sorted(set(old.get(g, ())) - {n for n, _ in values[g]}) for g in GROUP_ORDER[1:]}
-    deactivate["joint_region"] = []
+    deactivate["joint_region"] = sorted(vocab.JOINT_REGION_OFF)
+
+    # Every tag must name a value of its group (a switched-off or empty group gets none).
+    for ex in exercises:
+        for group in GROUP_ORDER:
+            names = {n for n, _ in values[group]}
+            stray = sorted(set(tags.get(ex.id, group)) - names)
+            assert not stray, f"{ex.id} {group}: {stray} is not a value of the group"
 
     gap_set = set(gaps)
     bank_links, id_links = [], []
@@ -510,7 +518,8 @@ def write_outputs(exercises, tags: Tags, gaps, out_dir: Path, report: dict, xlsx
         "elimg20261203). Do not edit by hand: change the script and run it again.",
         "",
         "VALUES      group -> [(name, sort_order)]: the values of every tag group. Joint/Region",
-        "            keeps its current 25 values; the other groups use the bank's own vocabulary.",
+        "            keeps its 25 values minus Shoulder girdle; the other groups use the bank's own",
+        "            vocabulary. Property of water and Age group have no values.",
         "BANK_LINKS  [(bank_key, group, value)] for the 1656 bank exercises (exercises.bank_key).",
         "ID_LINKS    [(exercise_id, group, value)] for exercises without a bank_key, and the",
         "            Joint/Region link of exercises that have none today.",

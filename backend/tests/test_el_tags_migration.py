@@ -78,6 +78,7 @@ def test_service_values_equal_data_file() -> None:
         assert cats.VALUES[group] == tuple(_names(group)), group
         assert [order for _, order in DATA.VALUES[group]] == list(range(len(DATA.VALUES[group])))
     assert cats.VALUES["water_property"] == ()
+    assert cats.VALUES["age_group"] == ()
 
 
 def test_frozen_before_list_is_the_seeding_revision() -> None:
@@ -276,6 +277,7 @@ async def test_small_fixture_links(db_session: AsyncSession) -> None:
     )).all()
     assert set(active) == {(g, n) for g in GROUPS for n in _names(g)}
     assert result["water_property"] == {"values_active": 0, "links_added": 0}
+    assert result["age_group"] == {"values_active": 0, "links_added": 0}
 
     again = await _apply(db_session)
     assert all(v["links_added"] == 0 for v in again.values())

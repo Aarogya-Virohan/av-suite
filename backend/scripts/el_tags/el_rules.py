@@ -10,8 +10,8 @@ from __future__ import annotations
 import re
 
 # ---------------------------------------------------------------------------
-# Joint/Region (25 current values). Used for exercises without a Joint/Region
-# link only.
+# Joint/Region (the values in build_el_tags.current_joint_regions). Used for
+# exercises without a Joint/Region link only.
 # ---------------------------------------------------------------------------
 
 
@@ -362,7 +362,8 @@ FOLDER_SPECIALTY: dict[str, str] = {
 # Pelvis folder: pelvic floor exercises -> Pelvic health; the rest stays untagged.
 PELVIC_FLOOR = r"pelvic floor|down-training"
 
-FOLDER_AGE: dict[str, str] = {"paediatric": "Child", "older adult": "Older adult"}
+# Age group has no values (decision 10 Dec 2026), so no folder gives one.
+FOLDER_AGE: dict[str, str] = {}
 
 # ---------------------------------------------------------------------------
 # Condition: only where the title names a method used for one condition.
