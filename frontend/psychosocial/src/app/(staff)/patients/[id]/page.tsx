@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { ArrowLeft, ChevronRight, ClipboardList, Download, Link2, Loader2, Lock, Phone, Send, XCircle } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, ClipboardList, Download, Link2, Loader2, Lock, Phone, Send, XCircle } from 'lucide-react';
 import { api, ApiError, downloadFile } from '@/lib/api';
 import { documentFileName } from '@/lib/download-name';
 import { cn } from '@/lib/cn';
@@ -13,17 +13,18 @@ import { contactLabel } from '@/lib/contacts';
 import { formatDate, formatDateTime, fullName } from '@/lib/format';
 import { REFERRAL_LABELS } from '@/lib/severity';
 import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction } from '@/lib/types';
-import { Avatar, Badge, Button, Card, CardHeader } from '@/components/ui/brand';
+import { Avatar, Badge, Button, buttonVariants, Card, CardHeader } from '@/components/ui/brand';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan, useMe } from '@/components/staff/session-context';
-import { answersMessage } from '@/lib/answers-access';
+import { ANSWERS_TITLE, answersMessage } from '@/lib/answers-access';
+import { canSendNewLink } from '@/lib/link-actions';
+import { patientSections } from '@/lib/patient-sections';
 import { AssignDrawer, LinkReady } from '@/components/screening/AssignDrawer';
-import { ConsentPanel } from '@/components/screening/ConsentPanel';
+import { ActionNeeded, useOpenRequest } from '@/components/screening/ActionNeeded';
 import { SharedReports } from '@/components/screening/ShareReport';
 import { DeleteDataPanel } from '@/components/screening/DeleteDataPanel';
 import { TrendChart } from '@/components/screening/TrendChart';
 import { PatientSchedules } from '@/components/screening/Schedules';
-import { LinkRequests } from '@/components/screening/LinkRequests';
 import {
   EmptyState,
   FlagChips,
@@ -76,7 +77,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const open = a.status === 'active';
+  const open = canSendNewLink(a);
 
   return (
     <li className="rounded-2xl border border-line bg-card p-4 shadow-card sm:p-5">
@@ -144,7 +145,6 @@ export default function PatientPage() {
   const canAssign = useCan('screening.assign');
   const canViewResults = useCan('screening.view');
   const role = useMe().user.role;
-  const canDelete = useCan('screening.delete');
   const [assigning, setAssigning] = useState(false);
   const [preselect, setPreselect] = useState<InstrumentId[]>([]);
   const openAssign = (instruments: InstrumentId[] = []) => {
@@ -185,6 +185,12 @@ export default function PatientPage() {
   // After a withdrawal nothing can be sent until the patient opts back in.
   const canSend = canAssign && consent.data?.status !== 'withdrawn';
   const [downloading, setDownloading] = useState(false);
+  const openRequest = useOpenRequest(id);
+  const sections = patientSections(useMe().capabilities, {
+    openRequest,
+    consentWithdrawn: consent.data?.status === 'withdrawn',
+  });
+  const has = (section: (typeof sections)[number]) => sections.includes(section);
 
   if (!canViewPatient) return <NoAccess what="patients" />;
   if (patient.isPending) {
@@ -255,128 +261,142 @@ export default function PatientPage() {
         </div>
       </div>
 
-      {canAssign ? <LinkRequests patientId={p.id} /> : null}
+      {canAssign ? <ActionNeeded patient={p} consent={consent.data} show={has('action')} /> : null}
 
-      {canAssign && consent.data ? <ConsentPanel patient={p} consent={consent.data} /> : null}
-
-      {canAssign ? <PatientSchedules patientId={p.id} onSendDue={openAssign} /> : null}
-
-      {canViewResults ? <SharedReports patientId={p.id} /> : null}
-
-      {!canViewResults ? (
-        <Card className="flex items-start gap-2 p-5 text-sm text-ink-2">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-          <span>
-            {answersMessage(role)} You can still send screeners here and follow their status on{' '}
-            <Link href="/links" className="font-semibold text-grove hover:underline">
-              Sent links
+      {has('noResults') ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-ink-2">
+          <p className="flex items-start gap-2">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+            <span>
+              <span className="font-semibold text-ink">{ANSWERS_TITLE}.</span> {answersMessage(role)}
+              {canAssign ? ' You can still send screeners and follow their status.' : ''}
+            </span>
+          </p>
+          {canAssign ? (
+            <Link href="/links" className={buttonVariants({ variant: 'secondary' })}>
+              See links
             </Link>
-            .
-          </span>
+          ) : null}
         </Card>
-      ) : (
-        <>
-          <section aria-labelledby="latest-h">
-            <h2 id="latest-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
-              Latest results
-            </h2>
-            {summary.isPending ? (
-              <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
-            ) : summary.data && summary.data.latest.length > 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {summary.data.latest.map((s) => (
-                  <Link
-                    key={s.id}
-                    href={`/sessions/${s.id}`}
-                    className={cn(
-                      'rounded-2xl border bg-card p-4 shadow-card transition-colors hover:border-slate-300',
-                      s.risk_item_flag ? 'border-danger/50' : 'border-line',
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold text-ink">{s.short_name}</p>
-                      <p className="text-xs text-muted">{formatDate(s.completed_at)}</p>
-                    </div>
-                    <div className="mt-3 space-y-3">
-                      {s.scales.map((scale) => (
-                        <div key={scale.scale_id}>
-                          {s.scales.length > 1 ? <p className="mb-1 text-xs text-muted">{scale.label.replace('DASS-21 ', '')} · {scale.score}</p> : <p className="mb-1 font-display text-2xl font-bold tabular-nums text-ink">{scale.score}<span className="ml-1 text-sm font-semibold text-muted">/ {scale.max_score}</span></p>}
-                          <SeverityIndicator instrumentId={s.instrument_id} scale={scale} />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-3">
-                      <FlagChips referral={s.referral_flag} risk={s.risk_item_flag} />
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="rounded-2xl border border-dashed border-line bg-card/60 p-5 text-sm text-muted">No completed screenings yet.</p>
-            )}
-          </section>
+      ) : null}
 
-          {trend.data && trend.data.series.length > 0 ? (
-            <section aria-labelledby="trend-h">
-              <h2 id="trend-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
-                Score trend
-              </h2>
-              <div className="grid gap-4 xl:grid-cols-2">
-                {trend.data.series.map((s) => (
-                  <TrendChart key={`${s.instrument_id}-${s.scale_id}`} series={s} />
-                ))}
-              </div>
-            </section>
-          ) : null}
+      {has('latest') ? (
+        <section aria-labelledby="latest-h">
+          <h2 id="latest-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
+            Latest result
+          </h2>
+          {summary.isPending ? (
+            <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
+          ) : summary.data && summary.data.latest.length > 0 ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {summary.data.latest.map((s) => (
+                <Link
+                  key={s.id}
+                  href={`/sessions/${s.id}`}
+                  className={cn(
+                    'rounded-2xl border bg-card p-4 shadow-card transition-colors hover:border-slate-300',
+                    s.risk_item_flag ? 'border-danger/50' : 'border-line',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-ink">{s.short_name}</p>
+                    <p className="text-xs text-muted">{formatDate(s.completed_at)}</p>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {s.scales.map((scale) => (
+                      <div key={scale.scale_id}>
+                        {s.scales.length > 1 ? <p className="mb-1 text-xs text-muted">{scale.label.replace('DASS-21 ', '')} · {scale.score}</p> : <p className="mb-1 font-display text-2xl font-bold tabular-nums text-ink">{scale.score}<span className="ml-1 text-sm font-semibold text-muted">/ {scale.max_score}</span></p>}
+                        <SeverityIndicator instrumentId={s.instrument_id} scale={scale} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3">
+                    <FlagChips referral={s.referral_flag} risk={s.risk_item_flag} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-2xl border border-dashed border-line bg-card/60 p-5 text-sm text-muted">No completed screenings yet.</p>
+          )}
+        </section>
+      ) : null}
 
-          <section aria-labelledby="history-h">
-            <h2 id="history-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
-              Screening history
-            </h2>
-            {assignments.isPending ? (
-              <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
-            ) : assignments.isError ? (
-              <p className="text-sm text-danger">{assignments.error.message}</p>
-            ) : assignments.data.length === 0 ? (
-              <EmptyState
-                icon={ClipboardList}
-                title="No screeners sent yet"
-                action={canSend ? <Button onClick={() => openAssign()}>Send screener</Button> : undefined}
-              >
-                Send PHQ-9 and GAD-7. The patient answers on their phone.
-              </EmptyState>
-            ) : (
-              <ul className="space-y-3">
-                {assignments.data.map((a) => (
-                  <AssignmentCard key={a.id} a={a} patient={p} />
-                ))}
-              </ul>
-            )}
-          </section>
+      {has('trend') && trend.data && trend.data.series.length > 0 ? (
+        <section aria-labelledby="trend-h">
+          <h2 id="trend-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
+            Score trend
+          </h2>
+          <div className="grid gap-4 xl:grid-cols-2">
+            {trend.data.series.map((s) => (
+              <TrendChart key={`${s.instrument_id}-${s.scale_id}`} series={s} />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
-          {referrals.data && referrals.data.length > 0 ? (
-            <Card className="p-5">
-              <CardHeader title="Referral history" />
-              <ol className="space-y-2.5">
-                {referrals.data.map((r) => (
-                  <li key={r.id} className="text-sm">
-                    <span className="font-semibold text-ink">{REFERRAL_LABELS[r.action]}</span>
-                    {r.contact_name ? (
-                      <span className="text-ink-2"> · to {contactLabel(r.contact_name, r.contact_role)}</span>
-                    ) : null}
-                    {r.note ? <span className="text-ink-2"> · {r.note}</span> : null}
-                    <span className="block text-xs text-muted">
-                      {r.recorded_by_name ?? 'Former staff member'} · {formatDateTime(r.recorded_at)}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </Card>
-          ) : null}
-        </>
-      )}
+      {has('history') ? (
+        <section aria-labelledby="history-h">
+          <h2 id="history-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
+            History
+          </h2>
+          {assignments.isPending ? (
+            <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
+          ) : assignments.isError ? (
+            <p className="text-sm text-danger">{assignments.error.message}</p>
+          ) : assignments.data.length === 0 ? (
+            <EmptyState
+              icon={ClipboardList}
+              title="No screeners sent yet"
+              action={canSend ? <Button onClick={() => openAssign()}>Send screener</Button> : undefined}
+            >
+              Send PHQ-9 and GAD-7. The patient answers on their phone.
+            </EmptyState>
+          ) : (
+            <ul className="space-y-3">
+              {assignments.data.map((a) => (
+                <AssignmentCard key={a.id} a={a} patient={p} />
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
-      {canDelete ? <DeleteDataPanel patientId={p.id} patientName={name} /> : null}
+      {has('schedules') ? <PatientSchedules patientId={p.id} onSendDue={openAssign} /> : null}
+
+      {has('shared') ? <SharedReports patientId={p.id} /> : null}
+
+      {has('referrals') && referrals.data && referrals.data.length > 0 ? (
+        <Card className="p-5">
+          <CardHeader title="Referrals" />
+          <ol className="space-y-2.5">
+            {referrals.data.map((r) => (
+              <li key={r.id} className="text-sm">
+                <span className="font-semibold text-ink">{REFERRAL_LABELS[r.action]}</span>
+                {r.contact_name ? (
+                  <span className="text-ink-2"> · to {contactLabel(r.contact_name, r.contact_role)}</span>
+                ) : null}
+                {r.note ? <span className="text-ink-2"> · {r.note}</span> : null}
+                <span className="block text-xs text-muted">
+                  {r.recorded_by_name ?? 'Former staff member'} · {formatDateTime(r.recorded_at)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      ) : null}
+
+      {has('delete') ? (
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+            Remove this patient&apos;s screening data
+          </summary>
+          <div className="mt-3">
+            <DeleteDataPanel patientId={p.id} patientName={name} />
+          </div>
+        </details>
+      ) : null}
 
       {canAssign ? (
         <AssignDrawer patient={p} open={assigning} onClose={() => setAssigning(false)} initialSelected={preselect} />

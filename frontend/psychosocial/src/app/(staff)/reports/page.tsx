@@ -44,8 +44,8 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Reports"
-        subtitle="Anonymised clinic statistics for completed screeners. No patient is named or listed."
+        title="Clinic stats"
+        subtitle="Anonymised numbers for completed screeners across the clinic. No patient is named or listed."
         actions={
           <Button variant="secondary" onClick={() => exportCsv.mutate()} disabled={invalid || exportCsv.isPending}>
             {exportCsv.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}

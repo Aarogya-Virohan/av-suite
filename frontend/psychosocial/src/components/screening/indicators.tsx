@@ -1,7 +1,8 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, CircleDot, Flag, Info, ShieldAlert } from 'lucide-react';
-import { Badge, type BadgeTone } from '@/components/ui/brand';
+import { Badge } from '@/components/ui/brand';
 import { cn } from '@/lib/cn';
 import { bandCount, toneFor, type SeverityTone } from '@/lib/severity';
+import { statusInfo } from '@/lib/status-labels';
 import type { AssignmentStatus, InstrumentId, Scale, SessionStatus } from '@/lib/types';
 
 const TONE_TEXT: Record<SeverityTone, string> = {
@@ -75,13 +76,6 @@ export function SeverityIndicator({
   );
 }
 
-const SESSION_STATUS: Record<SessionStatus, { label: string; tone: BadgeTone }> = {
-  pending: { label: 'Awaiting patient', tone: 'neutral' },
-  in_progress: { label: 'In progress', tone: 'info' },
-  completed: { label: 'Completed', tone: 'ok' },
-  cancelled: { label: 'Cancelled', tone: 'neutral' },
-};
-
 export function SessionStatusBadge({
   status,
   linkStatus,
@@ -89,10 +83,12 @@ export function SessionStatusBadge({
   status: SessionStatus;
   linkStatus?: AssignmentStatus;
 }) {
+  // A closed link only matters while the questionnaire is still unfinished.
   if (linkStatus === 'expired' && status !== 'completed') {
-    return <Badge tone="warn">Link no longer active</Badge>;
+    const closed = statusInfo('assignment', 'expired');
+    return <Badge tone={closed.tone}>{closed.label}</Badge>;
   }
-  const s = SESSION_STATUS[status];
+  const s = statusInfo('session', status);
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 

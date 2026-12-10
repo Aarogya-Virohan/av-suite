@@ -95,6 +95,36 @@ export async function makeClinic(request: APIRequestContext): Promise<Clinic> {
   };
 }
 
+export interface SendOnly {
+  email: string;
+  password: string;
+  name: string;
+}
+
+/**
+ * Staff who may send links and open patients but never read results
+ * (a custom permission set; today's admin and therapist templates can read).
+ */
+export async function makeSendOnly(request: APIRequestContext, clinic: Clinic): Promise<SendOnly> {
+  const tag = Math.random().toString(36).slice(2, 8);
+  const admin = { Authorization: `Bearer ${clinic.adminToken}` };
+  const email = `desk_${tag}@e2e-avsuite.in`;
+  const user = await addUser(request, admin, {
+    name: 'Meena Joshi', first_name: 'Meena', last_name: 'Joshi', email, password: clinic.password, role: 'front_desk',
+    tools: ['psycho-social-screening'],
+  });
+  await ok(
+    await request.put(`${API}/users/${user.id}/permissions`, {
+      headers: admin,
+      data: [
+        { capability_key: 'patients.view', scope: 'all' },
+        { capability_key: 'screening.assign', scope: 'all' },
+      ],
+    }),
+  );
+  return { email, password: clinic.password, name: 'Meena Joshi' };
+}
+
 export async function assignVia(
   request: APIRequestContext,
   token: string,
@@ -116,9 +146,8 @@ export async function signIn(page: Page, email: string, password: string) {
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  // Providers land on Screenings; staff who only send links (admins) are
-  // moved on to Sent links. Wait for the final page, not the first URL.
-  await expect(page.getByRole('heading', { level: 1, name: /^(Screenings|Sent links)$/ })).toBeVisible();
+  // Everyone who can open patients lands on Patients (first item of the menu).
+  await expect(page.getByRole('heading', { level: 1, name: 'Patients' })).toBeVisible();
 }
 
 /**
