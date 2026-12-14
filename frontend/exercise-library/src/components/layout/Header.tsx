@@ -90,7 +90,7 @@ export function Header() {
           onClick={handleLogout}
           aria-label="Sign out"
           title="Sign out"
-          className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-2 transition-colors hover:border-danger/30 hover:bg-danger-wash hover:text-danger"
+          className="flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-2 transition-colors sm:min-h-0 sm:min-w-0 hover:border-danger/30 hover:bg-danger-wash hover:text-danger"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Sign out</span>

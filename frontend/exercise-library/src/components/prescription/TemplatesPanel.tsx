@@ -130,7 +130,7 @@ export function TemplatesPanel({ current, onUse }: TemplatesPanelProps) {
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="flex flex-1 cursor-pointer items-center gap-2 text-left text-sm font-semibold text-ink"
+          className="flex min-h-10 flex-1 cursor-pointer items-center gap-2 text-left text-sm font-semibold text-ink sm:min-h-0"
         >
           <LayoutTemplate className="h-4 w-4 text-logo-teal-ink" />
           <span className="flex-1">Templates{templates ? ` (${count})` : ""}</span>
@@ -143,7 +143,7 @@ export function TemplatesPanel({ current, onUse }: TemplatesPanelProps) {
               setShowSave(true);
               setOpen(true);
             }}
-            className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink-2 hover:bg-muted"
+            className="flex min-h-10 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink-2 hover:bg-muted sm:min-h-0"
           >
             <BookmarkPlus className="h-3.5 w-3.5" />
             Save as template

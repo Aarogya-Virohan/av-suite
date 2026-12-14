@@ -115,7 +115,9 @@ async def test_change_password_happy_path(client, db_session):
     assert operator.password_hash != old_hash
     assert verify_password(NEW_PASSWORD, operator.password_hash)
     assert not verify_password(OLD_PASSWORD, operator.password_hash)
-    assert operator.last_totp_step == now_step()
+    # The code was made in one 30 s step; the clock may move to the next one before this line.
+    current = now_step()
+    assert operator.last_totp_step in (current, current - 1)
 
     # The new token works, and the password change left an audit row without secrets.
     assert (await client.get("/api/v1/platform/operators", headers=bearer(data["access_token"]))).status_code == 200

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Exercise, PatientGender } from "@/types/exercise";
 import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, ShieldAlert, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
+import { ExpandableText } from "@/components/library/ExpandableText";
 import { cn } from "@/lib/utils";
 import { displayTitle } from "@/lib/displayTitle";
 import { pictureCandidates } from "@/lib/exerciseImage";
@@ -60,8 +61,8 @@ export function ExerciseCard({
   );
 
   return (
-    <article className="group flex gap-3.5 rounded-2xl border border-line bg-card p-3 shadow-card transition-colors hover:border-grove/30">
-      <div className="grid h-[92px] w-[132px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line-soft bg-white sm:h-[104px] sm:w-[148px]">
+    <article className="group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3.5 gap-y-1 rounded-2xl border border-line bg-card p-3 shadow-card transition-colors hover:border-grove/30">
+      <div className="grid h-[92px] sm:row-span-2 w-[132px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line-soft bg-white sm:h-[104px] sm:w-[148px]">
         {showImage && libraryUrl ? (
           zoomButton(libraryUrl, () => setFailed((seen) => [...seen, libraryUrl]))
         ) : exercise.videoUrl ? (
@@ -80,7 +81,7 @@ export function ExerciseCard({
         )}
       </div>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         {/* The buttons drop under the title when the column is too narrow
             for both (phones), so a long title is never hidden behind them. */}
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
@@ -128,7 +129,7 @@ export function ExerciseCard({
               onClick={() => onEditCategories(exercise)}
               aria-label={`Categories for ${exercise.name}`}
               title="Categories"
-              className="grid h-9 w-9 cursor-pointer place-items-center rounded-[10px] border border-line text-grove transition-colors hover:bg-grove-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
+              className="grid h-10 w-10 sm:h-9 sm:w-9 cursor-pointer place-items-center rounded-[10px] border border-line text-grove transition-colors hover:bg-grove-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
             >
               <Tags className="h-4 w-4" />
             </button>
@@ -139,7 +140,7 @@ export function ExerciseCard({
               onClick={() => onEditPhotos(exercise)}
               aria-label={`Clinic photos for ${exercise.name}`}
               title="Clinic photos"
-              className="grid h-9 w-9 cursor-pointer place-items-center rounded-[10px] border border-line text-grove transition-colors hover:bg-grove-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
+              className="grid h-10 w-10 sm:h-9 sm:w-9 cursor-pointer place-items-center rounded-[10px] border border-line text-grove transition-colors hover:bg-grove-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
             >
               <Camera className="h-4 w-4" />
             </button>
@@ -147,7 +148,7 @@ export function ExerciseCard({
           {exercise.rxMode === "BLOCKED" ? (
             <span
               title="Therapist-applied or supervised in clinic. Not for home programmes."
-              className="flex h-9 shrink-0 cursor-not-allowed items-center rounded-[10px] border border-line px-3 text-[12px] font-semibold text-muted-foreground"
+              className="flex h-10 sm:h-9 shrink-0 cursor-not-allowed items-center rounded-[10px] border border-line px-3 text-[12px] font-semibold text-muted-foreground"
             >
               Not for home
             </span>
@@ -158,7 +159,7 @@ export function ExerciseCard({
             onClick={() => onAdd(exercise)}
             aria-label={isAdded ? `${exercise.name} added` : `Add ${exercise.name}`}
             className={cn(
-              "flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25",
+              "flex h-10 sm:h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25",
               isAdded
                 ? "cursor-default bg-ok-wash text-ok"
                 : "bg-grove text-white shadow-primary hover:bg-grove-hover"
@@ -170,10 +171,9 @@ export function ExerciseCard({
           )}
           </div>
         </div>
-        {exercise.instructions && (
-          <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-2">{exercise.instructions}</p>
-        )}
       </div>
+      {/* Full width under the picture on phones; beside it from sm up. */}
+      <ExpandableText text={exercise.instructions} className="col-span-2 sm:col-span-1 sm:col-start-2" />
       {viewing && viewerSrc && (
         <ImageViewer src={viewerSrc} title={exercise.name} onClose={() => setViewing(false)} />
       )}

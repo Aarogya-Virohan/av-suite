@@ -53,7 +53,7 @@ export function QuickPicks({ label, options, current, onPick, singleLine, max = 
           type="button"
           onClick={() => onPick(phrase)}
           title={phrase}
-          className="inline-flex h-7 max-w-[240px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-card px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-grove/40 hover:bg-grove-wash hover:text-grove focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
+          className="inline-flex h-10 max-w-[240px] sm:h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-card px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-grove/40 hover:bg-grove-wash hover:text-grove focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grove/25"
         >
           <Plus className="h-3 w-3 shrink-0" />
           <span className="truncate">{phrase}</span>
