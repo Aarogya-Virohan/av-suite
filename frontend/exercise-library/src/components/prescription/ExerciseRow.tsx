@@ -54,7 +54,7 @@ export function ExerciseRow({ index, item, onChange, onRemove, noteSuggestions }
           type="button"
           onClick={() => onRemove(item.exercise.id)}
           aria-label={`Remove ${item.exercise.name}`}
-          className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-danger-wash hover:text-danger"
+          className="grid h-10 w-10 sm:h-8 sm:w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-danger-wash hover:text-danger"
         >
           <X className="h-4 w-4" />
         </button>
