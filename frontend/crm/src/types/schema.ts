@@ -261,6 +261,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/clinics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Clinic With Owner
+         * @description One transaction: clinic, tools, owner account with a temporary password.
+         */
+        post: operations["create_clinic_with_owner_api_v1_platform_clinics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/clinics/{clinic_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set Owner Title
+         * @description Set or clear the title (Dr., Mr., Ms., Mrs.) of the clinic owner.
+         */
+        patch: operations["set_owner_title_api_v1_platform_clinics__clinic_id__owner_patch"];
+        trace?: never;
+    };
+    "/api/v1/platform/clinics/{clinic_id}/owner/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Owner Password
+         * @description New temporary password for the clinic's owner (its admin who is also the
+         *     organization owner; else its oldest admin). Ends all of that person's sessions.
+         */
+        post: operations["reset_owner_password_api_v1_platform_clinics__clinic_id__owner_reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/clinics/{clinic_id}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Clinic Code
+         * @description D-047: the code can change only before the clinic's first document
+         *     (prescription, posture report, psychosocial export, invoice, receipt).
+         */
+        patch: operations["change_clinic_code_api_v1_platform_clinics__clinic_id__code_patch"];
+        trace?: never;
+    };
     "/api/v1/platform/auth/login": {
         parameters: {
             query?: never;
@@ -310,6 +392,33 @@ export interface paths {
         head?: never;
         /** Update Operator */
         patch: operations["update_operator_api_v1_platform_operators__operator_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/platform/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description The signed-in operator replaces their own password.
+         *
+         *     Needs the current password and, because every operator has MFA, a fresh code
+         *     from the authenticator app. The new password follows the same policy as the
+         *     CRM (at least 10 characters, not the email, not the old password). On success
+         *     must_change_password is cleared, token_version is raised (every other session
+         *     and token of this operator ends) and a new token for this session comes back.
+         *     The password and its hash are never logged or written to the audit row.
+         */
+        post: operations["change_password_api_v1_platform_auth_change_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/auth/me": {
@@ -424,6 +533,32 @@ export interface paths {
         put?: never;
         /** Switch Workspace */
         post: operations["switch_workspace_api_v1_auth_switch_workspace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description D-045: the signed-in person replaces their own password.
+         *
+         *     Needs the current password (the temporary one at first sign-in). The new
+         *     password must be at least 10 characters, not the email and not the old
+         *     password (422 PASSWORD_POLICY). On success must_change_password is cleared,
+         *     token_version is raised (every other session of this account ends) and
+         *     fresh tokens for this session come back.
+         */
+        post: operations["change_password_api_v1_auth_change_password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -613,6 +748,8 @@ export interface paths {
          * @description Category groups for the library filter panel (EL-D-005), in panel order,
          *     each with its values and how many exercises the clinic can see (its own
          *     and global) carry each value. Counts do not change with the filters.
+         *     Each group also has "tagged" (visible exercises with at least one of its
+         *     values) and "total" (all visible exercises).
          */
         get: operations["list_categories_api_v1_exercises_categories_get"];
         put?: never;
@@ -1074,13 +1211,21 @@ export interface paths {
         put?: never;
         /**
          * Export Posture Pdf
-         * @description The clinical PDF of a saved report, by id.
+         * @description The clinical PDF of a saved report, by id, with the annotated photographs
+         *     the browser holds for it.
          *
-         *     Since POS-10 (24 Nov 2026) the PDF is made only from the report saved in
-         *     the database for this clinic (#86 saves every report); nothing the client
-         *     sends is rendered. The body carries the report id and nothing else is
-         *     read from it, so an old client that still sends the whole report gets the
-         *     stored copy, not its own. Same result as GET /reports/{id}/pdf.
+         *     Since POS-10 (24 Nov 2026) the PDF is made from the report saved in the
+         *     database for this clinic and nothing the client sends is rendered. The
+         *     saved copy has no photographs (founders, 6a), so since then every PDF
+         *     came out without them. The body is {"reportId", "photos"?: {"front"?,
+         *     "side"?, "back"?}}. Scores, angles, patient, number and letterhead all
+         *     come from the saved copy; the body is read for the report id and the
+         *     photos and nothing else. A photo is used only if it is a JPEG data URL of
+         *     at most 3,000,000 characters whose sha256 equals the photoSha256 saved
+         *     with the report, so only the exact photo the server made can be printed.
+         *     The photos are placed on a copy in memory for this render; they are not
+         *     stored or logged. Same result as GET /reports/{id}/pdf when no photos are
+         *     sent.
          */
         post: operations["export_posture_pdf_api_v1_posture_report_pdf_post"];
         delete?: never;
@@ -1322,6 +1467,26 @@ export interface paths {
          * @description Create a new sales lead for the authenticated clinic.
          */
         post: operations["create_lead_api_v1_leads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/export-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log Lead Export
+         * @description Record in the clinic audit log that leads were downloaded as CSV.
+         */
+        post: operations["log_lead_export_api_v1_leads_export_log_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1867,6 +2032,9 @@ export interface paths {
         /**
          * List Invoices
          * @description List invoices for the authenticated clinic with optional filtering.
+         *
+         *     Newest issue date first by default. `sort` takes one allowlisted key, `order` asc or desc.
+         *     Dates are India days.
          */
         get: operations["list_invoices_api_v1_invoices_get"];
         put?: never;
@@ -2003,7 +2171,7 @@ export interface paths {
         };
         /**
          * List Payments
-         * @description List payment transactions for the clinic.
+         * @description List payment transactions for the clinic, newest payment first unless `sort` / `order` say otherwise.
          */
         get: operations["list_payments_api_v1_payments_get"];
         put?: never;
@@ -2089,7 +2257,8 @@ export interface paths {
         put?: never;
         /**
          * Create Public Appointment Request
-         * @description Public unauthenticated endpoint to submit an appointment request using clinic slug or clinic id.
+         * @description Public patient form. A preferred date makes it a visit request; without
+         *     one it asks the clinic to get in touch.
          */
         post: operations["create_public_appointment_request_api_v1_booking_request_post"];
         delete?: never;
@@ -2151,9 +2320,26 @@ export interface paths {
         };
         /**
          * Get Appointment Request
-         * @description Authenticated staff endpoint retrieving details of a single appointment request.
+         * @description One request with its documents and the patients who share its number.
          */
         get: operations["get_appointment_request_api_v1_appointment_requests__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/appointment-requests/{id}/documents/{document_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Request Document */
+        get: operations["download_request_document_api_v1_appointment_requests__id__documents__document_id__download_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2173,7 +2359,7 @@ export interface paths {
         put?: never;
         /**
          * Approve Appointment Request
-         * @description Authenticated staff endpoint approving an appointment request and scheduling an appointment.
+         * @description Add or link the chosen patient, then book the visit unless asked not to.
          */
         post: operations["approve_appointment_request_api_v1_appointment_requests__id__approve_post"];
         delete?: never;
@@ -2843,6 +3029,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/psychosocial/link-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Link Requests */
+        get: operations["list_link_requests_api_v1_psychosocial_link_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/psychosocial/link-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Link Request */
+        post: operations["approve_link_request_api_v1_psychosocial_link_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/psychosocial/link-requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Link Request */
+        post: operations["decline_link_request_api_v1_psychosocial_link_requests__request_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patients/{patient_id}/psychosocial/summary": {
         parameters: {
             query?: never;
@@ -3336,6 +3573,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screener/{token}/request-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request New Link
+         * @description The link stopped working before the answers were sent: ask the clinic.
+         */
+        post: operations["request_new_link_api_v1_screener__token__request_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screener/{token}/consent": {
         parameters: {
             query?: never;
@@ -3634,9 +3891,30 @@ export interface components {
         };
         /**
          * AppointmentRequestApprovePayload
-         * @description Payload for approving an appointment request and scheduling an appointment.
+         * @description Accepting a request. Staff always say who the person is: an existing
+         *     patient (`patient_id`) or a new one (`create_new`).
+         *
+         *     `book_appointment=false` adds the patient only (no therapist, no visit).
+         *     `age` and `date_of_birth` are needed only when a new patient is created from
+         *     an older request that has neither.
          */
         AppointmentRequestApprovePayload: {
+            /** Age */
+            age?: number | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            /** Patient Id */
+            patient_id?: string | null;
+            /**
+             * Create New
+             * @default false
+             */
+            create_new: boolean;
+            /**
+             * Book Appointment
+             * @default true
+             */
+            book_appointment: boolean;
             /**
              * Therapist Id
              * @description Assigned therapist staff user UUID.
@@ -3657,113 +3935,9 @@ export interface components {
              * @description Staff notes.
              */
             notes?: string | null;
-            /**
-             * Age
-             * @description Patient age, when the request has none.
-             */
-            age?: number | null;
-            /**
-             * Date Of Birth
-             * @description Patient date of birth, when the request has no age.
-             */
-            date_of_birth?: string | null;
         };
-        /**
-         * AppointmentRequestCreate
-         * @description Schema for submitting a public appointment request.
-         */
-        AppointmentRequestCreate: {
-            /**
-             * Name
-             * @description Full name of requesting patient.
-             */
-            name: string;
-            /**
-             * Phone
-             * @description Contact phone number.
-             */
-            phone: string;
-            /**
-             * Age
-             * @description Patient age.
-             */
-            age?: number | null;
-            /**
-             * Gender
-             * @description Patient gender.
-             */
-            gender?: string | null;
-            /**
-             * Chief Complaint
-             * @description Chief medical complaint.
-             */
-            chief_complaint?: string | null;
-            /**
-             * Notes
-             * @description Additional notes or preferences.
-             */
-            notes?: string | null;
-            /**
-             * Preferred Date
-             * @description Preferred appointment date.
-             */
-            preferred_date?: string | null;
-            /**
-             * Preferred Slot
-             * @description Preferred time slot e.g. morning/afternoon.
-             */
-            preferred_slot?: string | null;
-            /**
-             * Turnstile Token
-             * @description Optional Cloudflare Turnstile token.
-             */
-            turnstile_token?: string | null;
-        };
-        /**
-         * AppointmentRequestResponse
-         * @description Schema representing a complete appointment request record.
-         */
-        AppointmentRequestResponse: {
-            /**
-             * Name
-             * @description Full name of requesting patient.
-             */
-            name: string;
-            /**
-             * Phone
-             * @description Contact phone number.
-             */
-            phone: string;
-            /**
-             * Age
-             * @description Patient age.
-             */
-            age?: number | null;
-            /**
-             * Gender
-             * @description Patient gender.
-             */
-            gender?: string | null;
-            /**
-             * Chief Complaint
-             * @description Chief medical complaint.
-             */
-            chief_complaint?: string | null;
-            /**
-             * Notes
-             * @description Additional notes or preferences.
-             */
-            notes?: string | null;
-            /**
-             * Preferred Date
-             * @description Preferred appointment date.
-             */
-            preferred_date?: string | null;
-            /**
-             * Preferred Slot
-             * @description Preferred time slot e.g. morning/afternoon.
-             */
-            preferred_slot?: string | null;
+        /** AppointmentRequestDetail */
+        AppointmentRequestDetail: {
             /**
              * Id
              * Format: uuid
@@ -3774,6 +3948,34 @@ export interface components {
              * Format: uuid
              */
             clinic_id: string;
+            /** Name */
+            name: string;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Phone */
+            phone: string;
+            /** Age */
+            age?: number | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            /** Gender */
+            gender?: string | null;
+            /** Chief Complaint */
+            chief_complaint?: string | null;
+            /** Referral Source */
+            referral_source?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Preferred Date */
+            preferred_date?: string | null;
+            /** Preferred Time */
+            preferred_time?: string | null;
+            /** Preferred Language */
+            preferred_language?: string | null;
+            /** Consent At */
+            consent_at?: string | null;
             status: components["schemas"]["AppointmentRequestStatus-Output"];
             /**
              * Created At
@@ -3785,6 +3987,76 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Document Count
+             * @default 0
+             */
+            document_count: number;
+            /** Documents */
+            documents?: components["schemas"]["RequestDocumentView"][];
+            /** Matches */
+            matches?: components["schemas"]["PatientMatch"][];
+        };
+        /**
+         * AppointmentRequestResponse
+         * @description An appointment request as staff see it. Output is never re-validated: an
+         *     old row must still be listed as it was typed.
+         */
+        AppointmentRequestResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Clinic Id
+             * Format: uuid
+             */
+            clinic_id: string;
+            /** Name */
+            name: string;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Phone */
+            phone: string;
+            /** Age */
+            age?: number | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            /** Gender */
+            gender?: string | null;
+            /** Chief Complaint */
+            chief_complaint?: string | null;
+            /** Referral Source */
+            referral_source?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Preferred Date */
+            preferred_date?: string | null;
+            /** Preferred Time */
+            preferred_time?: string | null;
+            /** Preferred Language */
+            preferred_language?: string | null;
+            /** Consent At */
+            consent_at?: string | null;
+            status: components["schemas"]["AppointmentRequestStatus-Output"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Document Count
+             * @default 0
+             */
+            document_count: number;
         };
         /**
          * AppointmentRequestStatus
@@ -3794,7 +4066,7 @@ export interface components {
         "AppointmentRequestStatus-Output": "pending" | "approved" | "rejected";
         /**
          * AppointmentRequestUpdate
-         * @description Schema for updating an appointment request status or notes.
+         * @description Staff notes on a request. The status changes only through accept or decline.
          */
         AppointmentRequestUpdate: {
             status?: components["schemas"]["app__enums__booking__AppointmentRequestStatus"] | null;
@@ -3889,11 +4161,13 @@ export interface components {
             instruments: ("phq9" | "gad7" | "dass21")[];
             /**
              * Expires In Days
-             * @default 7
+             * @deprecated
              */
-            expires_in_days: number;
+            expires_in_days?: unknown;
             /** Repeat Every Weeks */
             repeat_every_weeks?: number | null;
+            /** Repeat On */
+            repeat_on?: string | null;
             /**
              * Allow Recent
              * @default false
@@ -3950,6 +4224,40 @@ export interface components {
             assigned_by_name: string | null;
             /** Sessions */
             sessions: components["schemas"]["SessionSummaryOut"][];
+        };
+        /**
+         * AuditContext
+         * @description Names and numbers behind an audit row, so the clinic screen never has to
+         *     show a raw id. Filled by GET /audit only.
+         */
+        AuditContext: {
+            /** Actor */
+            actor: string;
+            /** Record */
+            record?: string | null;
+            /** Patient */
+            patient?: string | null;
+            /** Target */
+            target?: string | null;
+            /** Scheduled At */
+            scheduled_at?: string | null;
+            discount?: components["schemas"]["AuditDiscount"] | null;
+            /** Names */
+            names?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * AuditDiscount
+         * @description The discount an invoice was created with.
+         */
+        AuditDiscount: {
+            /** Amount */
+            amount: string;
+            /** Percent */
+            percent?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * AuditExportRequest
@@ -4032,6 +4340,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            context?: components["schemas"]["AuditContext"] | null;
         };
         /** BandCountOut */
         BandCountOut: {
@@ -4179,6 +4488,13 @@ export interface components {
          * @enum {string}
          */
         CapabilityScope: "none" | "own" | "all";
+        /** ClinicCodeBody */
+        ClinicCodeBody: {
+            /** Reason */
+            reason?: string | null;
+            /** Code */
+            code: string;
+        };
         /** ClinicCountsOut */
         ClinicCountsOut: {
             /** Total */
@@ -4201,6 +4517,25 @@ export interface components {
              * @enum {string}
              */
             type: "clinic" | "solo" | "personal";
+        };
+        /** ClinicCreateWithOwnerBody */
+        ClinicCreateWithOwnerBody: {
+            /** Reason */
+            reason?: string | null;
+            /** Name */
+            name: string;
+            /** Code */
+            code: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "clinic" | "hospital" | "home_care";
+            /** Tools */
+            tools?: string[];
+            owner: components["schemas"]["OwnerBody"];
+            /** Organization Id */
+            organization_id?: string | null;
         };
         /** ClinicDetailOut */
         ClinicDetailOut: {
@@ -4231,6 +4566,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Owner Name */
+            owner_name?: string | null;
+            /** Owner Name Prefix */
+            owner_name_prefix?: string | null;
             /** Organization Name */
             organization_name: string;
             /** Organization Status */
@@ -4331,6 +4670,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Owner Name */
+            owner_name?: string | null;
+            /** Owner Name Prefix */
+            owner_name_prefix?: string | null;
         };
         /**
          * ClinicPlanTier
@@ -4696,6 +5039,16 @@ export interface components {
             category_ids?: string[] | null;
         };
         /**
+         * ExerciseImages
+         * @description Library pictures by gender (EL-7); null where there is none.
+         */
+        ExerciseImages: {
+            /** Male */
+            male?: string | null;
+            /** Female */
+            female?: string | null;
+        };
+        /**
          * ExercisePhotoInfo
          * @description One of the caller's clinic photos for an exercise. The image itself is
          *     served by GET /exercises/{id}/photos/{angle}; updated_at changes on every
@@ -4756,6 +5109,8 @@ export interface components {
              * @default []
              */
             categories: components["schemas"]["ExerciseCategoryRef"][];
+            /** @default {} */
+            images: components["schemas"]["ExerciseImages"];
             /**
              * Rx Mode
              * @default PATIENT
@@ -5174,7 +5529,7 @@ export interface components {
             name: string;
             /**
              * Phone
-             * @description Contact phone number.
+             * @description Contact phone number. Stored with the country code.
              */
             phone: string;
             /**
@@ -5202,6 +5557,39 @@ export interface components {
              * @description Assigned staff member user UUID.
              */
             assigned_to?: string | null;
+        };
+        /**
+         * LeadExportLog
+         * @description What a finished leads CSV download contained. The file is built in the
+         *     browser, so the screen reports it.
+         */
+        LeadExportLog: {
+            /** Row Count */
+            row_count: number;
+            /**
+             * Search
+             * @description Search text the rows were filtered by.
+             */
+            search?: string | null;
+            /** @description Stage filter, if one was on. */
+            stage?: components["schemas"]["LeadStage"] | null;
+            /** @description Source filter, if one was on. */
+            source?: components["schemas"]["LeadSource"] | null;
+            /**
+             * Assigned To
+             * @description Assigned-to filter, if one was on.
+             */
+            assigned_to?: string | null;
+            /**
+             * Start Date
+             * @description Created on or after (India day).
+             */
+            start_date?: string | null;
+            /**
+             * End Date
+             * @description Created on or before (India day).
+             */
+            end_date?: string | null;
         };
         /**
          * LeadListResponse
@@ -5232,10 +5620,7 @@ export interface components {
              * @description Full name of prospective patient lead.
              */
             name: string;
-            /**
-             * Phone
-             * @description Contact phone number.
-             */
+            /** Phone */
             phone: string;
             /**
              * Email
@@ -5314,6 +5699,62 @@ export interface components {
             lost_reason?: components["schemas"]["LeadLostReason"] | null;
             /** Lost Remark */
             lost_remark?: string | null;
+        };
+        /** LinkRequestDecisionOut */
+        LinkRequestDecisionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "approved" | "declined";
+            /** Patient Name */
+            patient_name: string;
+            /** Patient First Name */
+            patient_first_name: string;
+            /** Patient Phone */
+            patient_phone?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+        };
+        /**
+         * LinkRequestOut
+         * @description A pending "new link" request. No scores, answers or flags.
+         */
+        LinkRequestOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Assignment Id
+             * Format: uuid
+             */
+            assignment_id: string;
+            /**
+             * Patient Id
+             * Format: uuid
+             */
+            patient_id: string;
+            /** Patient Name */
+            patient_name: string;
+            /** Screeners */
+            screeners: string[];
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
         };
         /**
          * LogoPreviewRequest
@@ -5400,6 +5841,11 @@ export interface components {
             page: number;
             /** Page Size */
             page_size: number;
+        };
+        /** NewLinkRequestedOut */
+        NewLinkRequestedOut: {
+            /** Requested */
+            requested: boolean;
         };
         /** OperatorOut */
         OperatorOut: {
@@ -5598,6 +6044,29 @@ export interface components {
             /** Recent Audit */
             recent_audit: components["schemas"]["AuditLogOut"][];
         };
+        /** OwnerBody */
+        OwnerBody: {
+            /** Name Prefix */
+            name_prefix?: ("Dr." | "Mr." | "Ms." | "Mrs.") | null;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Phone */
+            phone?: string | null;
+        };
+        /** OwnerTitleBody */
+        OwnerTitleBody: {
+            /** Reason */
+            reason?: string | null;
+            /** Name Prefix */
+            name_prefix?: ("Dr." | "Mr." | "Ms." | "Mrs.") | null;
+        };
         /**
          * PackageCreate
          * @description Payload to create a package in catalogue.
@@ -5727,13 +6196,13 @@ export interface components {
             chief_complaint?: string | null;
             /** Referral Source */
             referral_source?: string | null;
+            /** Age */
+            age?: number | null;
             /**
              * Status
              * @default active
              */
             status: string | null;
-            /** Age */
-            age?: number | null;
             /** User Id */
             user_id?: string | null;
         };
@@ -5881,6 +6350,23 @@ export interface components {
             notes?: string | null;
         };
         /**
+         * PatientMatch
+         * @description A patient of this clinic with the same phone number.
+         */
+        PatientMatch: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Age */
+            age?: number | null;
+            /** Patient Number */
+            patient_number: string;
+        };
+        /**
          * PatientPackageCreate
          * @description Payload to purchase a patient treatment package.
          */
@@ -5992,13 +6478,13 @@ export interface components {
             chief_complaint?: string | null;
             /** Referral Source */
             referral_source?: string | null;
+            /** Age */
+            age?: number | null;
             /**
              * Status
              * @default active
              */
             status: string | null;
-            /** Age */
-            age?: number | null;
             /**
              * Id
              * Format: uuid
@@ -6023,6 +6509,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Preferred Language */
+            preferred_language?: string | null;
         };
         /**
          * PatientRevenueAnalytics
@@ -6252,6 +6740,11 @@ export interface components {
             /** Name */
             name: string;
             role: components["schemas"]["UserRole"];
+            /**
+             * Must Change Password
+             * @default false
+             */
+            must_change_password: boolean;
         };
         /** PrescriptionCreate */
         PrescriptionCreate: {
@@ -6479,6 +6972,29 @@ export interface components {
             logo_url?: string | null;
             /** Brand Color */
             brand_color?: string | null;
+            /**
+             * Documents Enabled
+             * @default true
+             */
+            documents_enabled: boolean;
+        };
+        /**
+         * PublicSubmissionResponse
+         * @description What the person who sent the form gets back: none of what they typed.
+         */
+        PublicSubmissionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Clinic Id
+             * Format: uuid
+             */
+            clinic_id: string;
+            /** Has Preferred Date */
+            has_preferred_date: boolean;
         };
         /** ReasonBody */
         ReasonBody: {
@@ -6664,9 +7180,9 @@ export interface components {
         ReissueLinkRequest: {
             /**
              * Expires In Days
-             * @default 7
+             * @deprecated
              */
-            expires_in_days: number;
+            expires_in_days?: unknown;
         };
         /**
          * ReportGateOut
@@ -6730,6 +7246,42 @@ export interface components {
             /** Resources */
             resources: components["schemas"]["ReportLinkOut"][];
         };
+        /**
+         * RequestDocumentView
+         * @description One form document as this viewer may see it (services/document_access.py).
+         */
+        RequestDocumentView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Restricted
+             * @default false
+             */
+            restricted: boolean;
+            /**
+             * Can Open
+             * @default true
+             */
+            can_open: boolean;
+            /** Label */
+            label: string;
+            category?: components["schemas"]["DocumentCategory"] | null;
+            /**
+             * File Type
+             * @default
+             */
+            file_type: string;
+            /** File Size */
+            file_size?: number | null;
+        };
         /** ResourceOut */
         ResourceOut: {
             /** Key */
@@ -6766,6 +7318,14 @@ export interface components {
         /** ResponseEnvelope[AnswerOut] */
         ResponseEnvelope_AnswerOut_: {
             data?: components["schemas"]["AnswerOut"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ResponseEnvelope[AppointmentRequestDetail] */
+        ResponseEnvelope_AppointmentRequestDetail_: {
+            data?: components["schemas"]["AppointmentRequestDetail"] | null;
             /** Meta */
             meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
                 [key: string]: unknown;
@@ -6867,6 +7427,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ResponseEnvelope[LinkRequestDecisionOut] */
+        ResponseEnvelope_LinkRequestDecisionOut_: {
+            data?: components["schemas"]["LinkRequestDecisionOut"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ResponseEnvelope[List[ExerciseRead]] */
         ResponseEnvelope_List_ExerciseRead__: {
             /** Data */
@@ -6924,6 +7492,14 @@ export interface components {
         /** ResponseEnvelope[MarketplaceEntitlementResponse] */
         ResponseEnvelope_MarketplaceEntitlementResponse_: {
             data?: components["schemas"]["MarketplaceEntitlementResponse"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ResponseEnvelope[NewLinkRequestedOut] */
+        ResponseEnvelope_NewLinkRequestedOut_: {
+            data?: components["schemas"]["NewLinkRequestedOut"] | null;
             /** Meta */
             meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
                 [key: string]: unknown;
@@ -7013,6 +7589,14 @@ export interface components {
         /** ResponseEnvelope[PublicClinicBrandingResponse] */
         ResponseEnvelope_PublicClinicBrandingResponse_: {
             data?: components["schemas"]["PublicClinicBrandingResponse"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ResponseEnvelope[PublicSubmissionResponse] */
+        ResponseEnvelope_PublicSubmissionResponse_: {
+            data?: components["schemas"]["PublicSubmissionResponse"] | null;
             /** Meta */
             meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
                 [key: string]: unknown;
@@ -7173,6 +7757,17 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ResponseEnvelope[dict[str, Any]] */
+        ResponseEnvelope_dict_str__Any__: {
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ResponseEnvelope[dict[str, bool]] */
         ResponseEnvelope_dict_str__bool__: {
             /** Data */
@@ -7264,6 +7859,15 @@ export interface components {
         ResponseEnvelope_list_InstrumentSummaryOut__: {
             /** Data */
             data?: components["schemas"]["InstrumentSummaryOut"][] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ResponseEnvelope[list[LinkRequestOut]] */
+        ResponseEnvelope_list_LinkRequestOut__: {
+            /** Data */
+            data?: components["schemas"]["LinkRequestOut"][] | null;
             /** Meta */
             meta?: components["schemas"]["MetaPagination"] | components["schemas"]["MetaError"] | {
                 [key: string]: unknown;
@@ -8051,6 +8655,11 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+            /**
+             * Must Change Password
+             * @default false
+             */
+            must_change_password: boolean;
         };
         /**
          * TreatmentSessionCreate
@@ -8411,6 +9020,11 @@ export interface components {
                 [key: string]: boolean;
             } | null;
             /**
+             * Must Change Password
+             * @default false
+             */
+            must_change_password: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -8500,6 +9114,15 @@ export interface components {
              */
             clinic_id: string;
         };
+        /** ChangePasswordRequest */
+        app__api__v1__platform_auth__ChangePasswordRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+            /** Mfa Code */
+            mfa_code?: string | null;
+        };
         /** LoginRequest */
         app__api__v1__platform_auth__LoginRequest: {
             /**
@@ -8522,6 +9145,13 @@ export interface components {
          * @enum {string}
          */
         app__enums__booking__AppointmentRequestStatus: "pending" | "approved" | "rejected";
+        /** ChangePasswordRequest */
+        app__schemas__auth__ChangePasswordRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+        };
         /** LoginRequest */
         app__schemas__auth__LoginRequest: {
             /**
@@ -8543,37 +9173,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    reset_user_password_api_v1_users__user_id__reset_password_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResponseEnvelope_dict_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     products_api_v1_platform_products_get: {
         parameters: {
             query?: never;
@@ -9119,6 +9718,144 @@ export interface operations {
             };
         };
     };
+    create_clinic_with_owner_api_v1_platform_clinics_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClinicCreateWithOwnerBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_owner_title_api_v1_platform_clinics__clinic_id__owner_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerTitleBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_owner_password_api_v1_platform_clinics__clinic_id__owner_reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReasonBody"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_clinic_code_api_v1_platform_clinics__clinic_id__code_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClinicCodeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     login_api_v1_platform_auth_login_post: {
         parameters: {
             query?: never;
@@ -9220,6 +9957,39 @@ export interface operations {
             };
         };
     };
+    change_password_api_v1_platform_auth_change_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__v1__platform_auth__ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_me_api_v1_auth_me_get: {
         parameters: {
             query?: never;
@@ -9283,6 +10053,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WorkspaceSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_TokenResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_api_v1_auth_change_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__schemas__auth__ChangePasswordRequest"];
             };
         };
         responses: {
@@ -9805,6 +10608,15 @@ export interface operations {
             query?: {
                 search?: string | null;
                 status?: components["schemas"]["PatientStatus"] | null;
+                /** @description display_number, name, created, modified, status, age */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
+                /** @description Patients seen by this therapist (appointment or treatment) */
+                therapist?: string | null;
+                /** @description Registered on or after (India day) */
+                start_date?: string | null;
+                /** @description Registered on or before (India day) */
+                end_date?: string | null;
                 /** @description Page number */
                 page?: number;
                 /** @description Items per page */
@@ -10039,13 +10851,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -10054,15 +10860,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10479,6 +11276,13 @@ export interface operations {
                 assigned_to?: string | null;
                 source?: string | null;
                 search?: string | null;
+                /** @description Created on or after (India day) */
+                start_date?: string | null;
+                /** @description Created on or before (India day) */
+                end_date?: string | null;
+                /** @description created, modified, name, stage, source, assignee */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
                 offset?: number;
                 limit?: number;
             };
@@ -10528,6 +11332,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    log_lead_export_api_v1_leads_export_log_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadExportLog"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -10682,7 +11521,9 @@ export interface operations {
                 therapist?: string | null;
                 patient?: string | null;
                 status?: components["schemas"]["AppointmentStatus"] | null;
-                order?: "asc" | "desc";
+                /** @description scheduled_at, created, modified, status, patient, therapist */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
             };
             header?: never;
             path?: never;
@@ -11536,6 +12377,37 @@ export interface operations {
             };
         };
     };
+    reset_user_password_api_v1_users__user_id__reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_dict_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_packages_api_v1_packages_get: {
         parameters: {
             query?: {
@@ -11870,6 +12742,10 @@ export interface operations {
                 status?: components["schemas"]["InvoiceStatus"] | null;
                 start_date?: string | null;
                 end_date?: string | null;
+                search?: string | null;
+                /** @description issue_date, created, modified, invoice_number, patient, amount, paid, status */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
                 offset?: number;
                 limit?: number;
             };
@@ -12169,6 +13045,12 @@ export interface operations {
                 patient_id?: string | null;
                 start_date?: string | null;
                 end_date?: string | null;
+                search?: string | null;
+                method?: components["schemas"]["PaymentMethod"] | null;
+                status?: components["schemas"]["PaymentStatus"] | null;
+                /** @description payment_date, created, modified, receipt_number, patient, amount, method, status */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
                 offset?: number;
                 limit?: number;
             };
@@ -12338,11 +13220,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppointmentRequestCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             201: {
@@ -12350,7 +13228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResponseEnvelope_AppointmentRequestResponse_"];
+                    "application/json": components["schemas"]["ResponseEnvelope_PublicSubmissionResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -12481,7 +13359,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResponseEnvelope_AppointmentRequestResponse_"];
+                    "application/json": components["schemas"]["ResponseEnvelope_AppointmentRequestDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_request_document_api_v1_appointment_requests__id__documents__document_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -12874,6 +13784,11 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 search?: string | null;
+                /** @description created, action, entity */
+                sort?: string | null;
+                order?: ("asc" | "desc") | null;
+                /** @description key = only passwords, discounts, deletes, voids, downloads, exports, shared reports and access changes */
+                view?: "all" | "key";
                 offset?: number;
                 limit?: number;
             };
@@ -13824,6 +14739,88 @@ export interface operations {
             };
         };
     };
+    list_link_requests_api_v1_psychosocial_link_requests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_list_LinkRequestOut__"];
+                };
+            };
+        };
+    };
+    approve_link_request_api_v1_psychosocial_link_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_LinkRequestDecisionOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_link_request_api_v1_psychosocial_link_requests__request_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_LinkRequestDecisionOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patient_screening_summary_api_v1_patients__patient_id__psychosocial_summary_get: {
         parameters: {
             query?: never;
@@ -14660,6 +15657,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResponseEnvelope_ScreenerOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_new_link_api_v1_screener__token__request_link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_NewLinkRequestedOut_"];
                 };
             };
             /** @description Validation Error */

@@ -96,3 +96,19 @@ describe('temporary password (D-045)', () => {
     window.localStorage.removeItem('token');
   });
 });
+
+describe('UI copy rule: no status codes in messages', () => {
+  it('a failure with no message from the server gets a calm sentence, not "status code 500"', async () => {
+    failWith(500, 'Internal Server Error');
+    const err = await apiClient.get('/patients').catch((e) => e);
+    expect(err.message).toBe('Something went wrong. Please try again.');
+  });
+
+  it('no answer from the server (network) gets a calm sentence too', async () => {
+    apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      throw new AxiosError('Network Error', 'ERR_NETWORK', config);
+    };
+    const err = await apiClient.get('/patients').catch((e) => e);
+    expect(err.message).toBe('Could not reach AV Suite. Please check your internet connection and try again.');
+  });
+});
