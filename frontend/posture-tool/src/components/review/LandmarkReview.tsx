@@ -29,6 +29,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
+import { blockImageMenu } from "@/lib/image-menu-guard"
 
 import type {
   DetectionResult,
@@ -706,7 +707,7 @@ export default function LandmarkReview({ detection, loading, onBack, onConfirm }
             <div ref={wrapRef} className="relative mx-auto" style={{ width: frameWidth(detection.views[view].widthPx, detection.views[view].heightPx, 66) }}>
               <div
                 ref={frameRef}
-                className="relative w-full select-none overflow-hidden rounded-xl"
+                className="no-image-menu relative w-full select-none overflow-hidden rounded-xl"
                 style={{
                   aspectRatio: `${detection.views[view].widthPx} / ${detection.views[view].heightPx}`,
                   touchAction: zoom.on ? "none" : "pan-y",
@@ -716,6 +717,7 @@ export default function LandmarkReview({ detection, loading, onBack, onConfirm }
                 onPointerMove={onFrameMove}
                 onPointerUp={() => endDrag(true)}
                 onPointerCancel={() => endDrag(false)}
+                onContextMenu={blockImageMenu}
               >
                 <div
                   ref={innerRef}
@@ -943,7 +945,8 @@ export default function LandmarkReview({ detection, loading, onBack, onConfirm }
                 >
                   <div className="bg-[#0B1238] p-1.5">
                     <div
-                      className="relative mx-auto overflow-hidden rounded-lg"
+                      className="no-image-menu relative mx-auto overflow-hidden rounded-lg"
+                      onContextMenu={blockImageMenu}
                       style={{ width: frameWidth(d.widthPx, d.heightPx, 34), aspectRatio: `${d.widthPx} / ${d.heightPx}` }}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}

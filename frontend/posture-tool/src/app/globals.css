@@ -123,3 +123,15 @@ body {
     border: none !important;
   }
 }
+
+/* Photo areas on the review screen: no browser image menu on long press or
+   double tap, no text selection, no ghost drag. Pointer events and touch-action
+   are left alone so pinch zoom and moving points keep working. */
+.no-image-menu,
+.no-image-menu img,
+.no-image-menu canvas {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}

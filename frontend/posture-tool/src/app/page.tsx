@@ -555,7 +555,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
             <p role="alert" className="mt-2 text-[12px] font-medium text-[#B4231B]">{patientFieldError}</p>
           )}
 
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="mt-4">
             <Field label="Height (cm)" required hint={<HeightHint />} error={heightError}>
               <input type="number" inputMode="decimal" value={patientHeightCm} onChange={(e) => setPatientHeightCm(e.target.value)} className={INPUT_CLASS} />
             </Field>
