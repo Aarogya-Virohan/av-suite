@@ -47,7 +47,7 @@ export function WhatsAppButton({ phone, name, message, patientId, className = ''
         e.stopPropagation();
         openWhatsApp(phone, name, message, clinicName, patientId);
       }}
-      className={`px-2 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shadow-xs ${className}`}
+      className={`px-2 py-1 bg-[#10b981] hover:bg-[#059669] text-white rounded text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shadow-xs ${className}`}
       title={`Send WhatsApp message to ${name}`}
     >
       <MessageSquare className="w-3.5 h-3.5" />

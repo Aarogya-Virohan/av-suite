@@ -9,6 +9,7 @@ import { documentFileStem } from '../../../lib/download-name';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
 import { formatMoney } from '../../../lib/money';
+import { displayPhone } from '../../../lib/phone';
 import { Download, Loader2, MessageSquare, Printer, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { openWhatsApp } from '../../../components/ui/WhatsAppButton';
@@ -109,7 +110,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
   const place = [filled(clinic?.city), filled(clinic?.state)].filter(Boolean).join(', ');
   const placeWithPin = [place, filled(clinic?.pincode)].filter(Boolean).join(' ');
   const clinicAddress = [filled(clinic?.address_line), placeWithPin].filter(Boolean).join(', ');
-  const clinicContacts = [clinic?.phone, clinic?.email].filter((v) => v && String(v).trim()).join(' · ');
+  const clinicContacts = [displayPhone(clinic?.phone), clinic?.email].filter((v) => v && String(v).trim()).join(' · ');
   const discountPct = percentText(invoice.discount_percent);
   const taxPct = percentText(invoice.tax_percent);
 
@@ -275,7 +276,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
                   Patient ID <span className="whitespace-nowrap font-mono font-semibold text-[#0b1238]">{patientIdText}</span>
                 </p>
               )}
-              {patient?.phone && <p className="text-[#5d6380]">{patient.phone}</p>}
+              {patient?.phone && <p className="text-[#5d6380]">{displayPhone(patient.phone)}</p>}
             </div>
             <div className="space-y-1 text-right">
               <p>

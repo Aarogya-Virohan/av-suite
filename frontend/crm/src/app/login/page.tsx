@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -15,6 +15,7 @@ import { SUSPENDED_CODE } from '../../lib/suspended';
 import { Check, Lock, Mail, Loader2, Eye, EyeOff, Building2, ChevronRight, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/brand';
 import { cn } from '../../lib/cn';
+import { isOutdatedBrowser, OUTDATED_BROWSER_NOTE } from '../../lib/browser-support';
 import { ROLE_LABEL, workspacesFromError, type WorkspaceOption } from '../../lib/workspaces';
 
 const loginSchema = z.object({
@@ -23,6 +24,18 @@ const loginSchema = z.object({
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
+
+const noSubscribe = () => () => {};
+
+function OutdatedBrowserNote() {
+  const outdated = useSyncExternalStore(noSubscribe, () => isOutdatedBrowser(), () => false);
+  if (!outdated) return null;
+  return (
+    <p role="note" className="mt-4 rounded-[10px] border border-line bg-card px-3 py-2 text-xs font-medium text-ink-2">
+      {OUTDATED_BROWSER_NOTE}
+    </p>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -197,6 +210,7 @@ export default function LoginPage() {
             </span>
             <h1 className="font-display text-[28px] font-bold tracking-tight text-ink">Welcome back</h1>
             <p className="mt-1 text-sm text-muted">Sign in to AV Suite</p>
+            <OutdatedBrowserNote />
             {sessionEnded && (
               <p role="status" className="mt-4 rounded-[10px] border border-line bg-card px-3 py-2 text-xs font-medium text-ink-2">
                 Your session has ended. Please sign in again.

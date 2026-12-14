@@ -84,7 +84,7 @@ export function LinkReady({
           href={wa}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-grove-hover bg-gradient-to-b from-[#22895f] to-grove px-4 text-sm font-semibold text-white shadow-primary hover:from-grove hover:to-grove-hover"
+          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-grove-hover bg-grove bg-gradient-to-b from-[#22895f] to-grove px-4 text-sm font-semibold text-white shadow-primary hover:from-grove hover:to-grove-hover"
         >
           <MessageCircle className="h-4 w-4" aria-hidden="true" />
           Send on WhatsApp

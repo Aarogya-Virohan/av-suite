@@ -177,7 +177,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'border border-grove-hover bg-gradient-to-b from-[#22895f] to-grove text-white shadow-primary hover:from-grove hover:to-grove-hover',
+          'border border-grove-hover bg-grove bg-linear-to-b from-[#22895f] to-grove text-white shadow-primary hover:from-grove hover:to-grove-hover',
         secondary: 'border border-line bg-card text-ink hover:border-slate-300 hover:bg-white',
         ghost: 'text-ink-2 hover:bg-slate-100',
       },

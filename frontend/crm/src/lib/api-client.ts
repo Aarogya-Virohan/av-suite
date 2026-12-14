@@ -14,6 +14,9 @@ const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 export const FORBIDDEN_MESSAGE = "You don't have access to this. Ask your admin.";
 
+export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.';
+export const NETWORK_MESSAGE = 'Could not reach AV Suite. Please check your internet connection and try again.';
+
 export const API_BASE_URL = `${BASE_URL}/api/v1`;
 
 export const apiClient = axios.create({
@@ -86,6 +89,12 @@ apiClient.interceptors.response.use(
 
     if (detailMessage) {
       error.message = detailMessage;
+    } else if (!error.response) {
+      // UI copy rule: never "Network Error" on screen.
+      error.message = NETWORK_MESSAGE;
+    } else if (/^Request failed with status code \d+$/.test(error.message)) {
+      // UI copy rule: never a status code on screen.
+      error.message = GENERIC_ERROR_MESSAGE;
     }
 
     // #9: a 403 without a known code carries the raw capability key
