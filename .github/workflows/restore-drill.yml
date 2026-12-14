@@ -1,0 +1,59 @@
+name: Monthly restore drill
+
+# Restores the newest backup from R2 into a throwaway Postgres and checks it.
+# Prints counts only, no data. See docs/backup.md.
+on:
+  schedule:
+    - cron: "30 21 3 * *" # 3rd of each month, 21:30 UTC = 03:00 IST
+  workflow_dispatch:
+    inputs:
+      postgres_image:
+        description: "Postgres image for the throwaway database (must be at least as new as production)"
+        required: false
+        default: "postgres:16"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+env:
+  PG_CLIENT_MAJOR: "17"
+
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: ${{ inputs.postgres_image || 'postgres:16' }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install database client and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq "postgresql-client-${PG_CLIENT_MAJOR}" age jq
+
+      - name: Restore the newest backup and check it
+        env:
+          DRILL_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_AGE_PRIVATE_KEY: ${{ secrets.BACKUP_AGE_PRIVATE_KEY }}
+        run: bash scripts/backup/restore_drill.sh
