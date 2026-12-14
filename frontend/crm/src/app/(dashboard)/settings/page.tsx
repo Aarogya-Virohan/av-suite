@@ -318,7 +318,7 @@ function SettingsPageContent() {
 
         {/* Clinic Branding Settings Tab */}
         {activeTab === 'clinic' && (
-          <form onSubmit={handleSaveClinic} className="grid max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <form onSubmit={handleSaveClinic} className="grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <Card className="space-y-5 p-6">
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -428,7 +428,7 @@ function SettingsPageContent() {
                         Printed on invoices, receipts and clinical reports. Leave a field empty to keep it off.
                       </p>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       {PROFILE_FIELDS.map((field) => (
                         <div key={field.key} className={field.wide ? 'sm:col-span-2' : undefined}>
                           <FieldLabel htmlFor={`clinic-${field.key}`}>{field.label}</FieldLabel>
