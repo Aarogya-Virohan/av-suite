@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+/*
+ * AV Home theme. Brand colours are the AV Suite ones (logo cream, midnight,
+ * grove, lime) as used across the tools; the look is AV Home's own.
+ *
+ * Old-browser rule (11 Dec finding): every gradient sits on a solid
+ * background-color, written as plain CSS in hex, so a browser that drops
+ * the gradient still shows the colour.
+ */
+@theme {
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Inter Variable", sans-serif;
+
+  --color-midnight: #0b1238;
+  --color-midnight-800: #16205a;
+  --color-deep-teal: #1b4a54;
+  --color-grove: #1c7a54;
+  --color-grove-hover: #15623f;
+  --color-grove-wash: #e3f3ea;
+  --color-fresh: #16a25c;
+  --color-lime: #c1ff72;
+  --color-logo-teal: #4e888f;
+  --color-logo-teal-wash: #e4efee;
+  --color-ink: #141a33;
+  --color-ink-2: #454b66;
+  --color-muted: #5d6380;
+  --color-canvas: #f6f2ea;
+  --color-card: #fffdf9;
+  --color-line: #ebe5d8;
+  --color-line-soft: #f1ece2;
+  --color-danger: #b03a2e;
+  --color-danger-wash: #fbe7e4;
+}
+
+html,
+body {
+  background-color: #f6f2ea;
+  color: #141a33;
+  font-family: var(--font-sans);
+}
+
+/* Top band of every signed-in page. */
+.home-band {
+  background-color: #0b1238;
+  background-image:
+    radial-gradient(70% 120% at 100% 0%, rgba(78, 136, 143, 0.45) 0%, rgba(78, 136, 143, 0) 60%),
+    linear-gradient(160deg, #0b1238 0%, #16205a 60%, #0b1238 100%);
+}
+
+/* Login side panel. */
+.home-hero {
+  background-color: #0b1238;
+  background-image:
+    radial-gradient(90% 70% at 0% 100%, rgba(27, 74, 84, 0.95) 0%, rgba(27, 74, 84, 0) 60%),
+    linear-gradient(160deg, #0b1238 0%, #111c4a 55%, #0b1238 100%);
+}
+
+/*
+ * Raised card: layered shadow for depth, a light top edge, and a small tilt
+ * on hover. Motion is off for people who ask for less motion.
+ */
+.raised {
+  position: relative;
+  background-color: #fffdf9;
+  background-image: linear-gradient(180deg, #ffffff 0%, #fffdf9 55%, #fbf7ef 100%);
+  border: 1px solid #ebe5d8;
+  border-radius: 20px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 1px 2px rgba(11, 18, 56, 0.06),
+    0 8px 18px -6px rgba(11, 18, 56, 0.12),
+    0 22px 40px -18px rgba(11, 18, 56, 0.18);
+  transform: perspective(900px) translateZ(0);
+  transition: transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 220ms ease;
+}
+a.raised:hover,
+button.raised:hover,
+.raised.lift:hover {
+  transform: perspective(900px) translateY(-4px) rotateX(3deg);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 2px 4px rgba(11, 18, 56, 0.06),
+    0 16px 28px -8px rgba(11, 18, 56, 0.18),
+    0 34px 60px -24px rgba(11, 18, 56, 0.28);
+}
+a.raised:focus-visible,
+button.raised:focus-visible {
+  outline: 3px solid #1c7a54;
+  outline-offset: 3px;
+}
+
+/* Icon tile: a small raised block with its own light. */
+.tile {
+  background-color: #1c7a54;
+  background-image: linear-gradient(145deg, #2a9a6c 0%, #1c7a54 55%, #15623f 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.35) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.15) inset,
+    0 6px 14px -4px rgba(21, 98, 63, 0.55);
+  color: #ffffff;
+}
+.tile-midnight {
+  background-color: #16205a;
+  background-image: linear-gradient(145deg, #2b3a86 0%, #16205a 60%, #0b1238 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.25) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.2) inset,
+    0 6px 14px -4px rgba(11, 18, 56, 0.55);
+  color: #c1ff72;
+}
+.tile-teal {
+  background-color: #2f6f75;
+  background-image: linear-gradient(145deg, #5a9aa1 0%, #2f6f75 60%, #1b4a54 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.3) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.15) inset,
+    0 6px 14px -4px rgba(27, 74, 84, 0.5);
+  color: #ffffff;
+}
+
+/* Primary button: solid colour first, gradient on top. */
+.btn-primary {
+  background-color: #1c7a54;
+  background-image: linear-gradient(180deg, #22895f 0%, #1c7a54 100%);
+  color: #ffffff;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 4px 10px -4px rgba(21, 98, 63, 0.6);
+}
+.btn-primary:hover {
+  background-color: #15623f;
+  background-image: none;
+}
+.btn-primary:disabled {
+  opacity: 0.7;
+}
+
+/* Ready-made set block. */
+.block-card {
+  background-color: #16205a;
+  background-image:
+    radial-gradient(80% 90% at 100% 0%, rgba(193, 255, 114, 0.18) 0%, rgba(193, 255, 114, 0) 55%),
+    linear-gradient(155deg, #1b2a6e 0%, #16205a 50%, #0b1238 100%);
+  border-radius: 22px;
+  color: #ffffff;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 14px 30px -12px rgba(11, 18, 56, 0.55),
+    0 30px 60px -30px rgba(11, 18, 56, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raised,
+  a.raised:hover,
+  button.raised:hover,
+  .raised.lift:hover {
+    transition: none;
+    transform: none;
+  }
+}
