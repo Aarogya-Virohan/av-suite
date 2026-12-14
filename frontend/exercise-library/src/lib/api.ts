@@ -156,7 +156,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   // Expired or revoked token: back to login instead of a broken page.
   if (response.status === 401 && token && typeof window !== "undefined") {
     clearSession();
-    if (!redirectToHubLogin({ expired: true })) window.location.assign(`${BASE_PATH}/login?expired=1`);
+    if (!redirectToHubLogin({ expired: true })) window.location.replace(`${BASE_PATH}/login?expired=1`);
   }
   throw error;
 }

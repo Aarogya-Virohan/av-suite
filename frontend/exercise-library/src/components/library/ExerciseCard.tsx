@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Exercise, PatientGender } from "@/types/exercise";
 import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, ShieldAlert, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
+import { ExpandableText } from "@/components/library/ExpandableText";
 import { cn } from "@/lib/utils";
 import { displayTitle } from "@/lib/displayTitle";
 import { pictureCandidates } from "@/lib/exerciseImage";
@@ -170,9 +171,7 @@ export function ExerciseCard({
           )}
           </div>
         </div>
-        {exercise.instructions && (
-          <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-2">{exercise.instructions}</p>
-        )}
+        <ExpandableText text={exercise.instructions} />
       </div>
       {viewing && viewerSrc && (
         <ImageViewer src={viewerSrc} title={exercise.name} onClose={() => setViewing(false)} />
