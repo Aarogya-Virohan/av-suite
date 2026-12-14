@@ -68,7 +68,7 @@ async def test_round_trip_changes_exactly_ten_rows(test_database_url_safety_chec
 
         _alembic(url, "downgrade", PARENT)
         assert await _rows(dsn) == before
-        _alembic(url, "upgrade", "head")
+        _alembic(url, "upgrade", REVISION)
         assert await _rows(dsn) == after
     finally:
         await _drop_db(admin_dsn, name)
