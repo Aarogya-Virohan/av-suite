@@ -17,6 +17,13 @@ class ProductCatalogItem(BaseModel):
     enabled: bool
 
 
+class PublicProductItem(BaseModel):
+    product_key: str
+    name: str
+    description: str | None
+    allowed_workspace_types: list[str]
+
+
 class InstalledProductItem(BaseModel):
     product_key: str
     name: str

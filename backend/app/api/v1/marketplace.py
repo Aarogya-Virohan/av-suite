@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import math
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.api.v1.audit import AuditLogServiceDep
 from app.core.dependencies import (
@@ -16,7 +18,10 @@ from app.schemas.marketplace import (
     InstalledProductItem,
     MarketplaceEntitlementResponse,
     ProductCatalogItem,
+    PublicProductItem,
 )
+from app.screening.rate_limit import screener_client_ip
+from app.services.platform_rate_limit import consume_limits
 from app.services import marketplace as marketplace_service
 
 router = APIRouter()
@@ -36,6 +41,40 @@ def _marketplace_writes_open() -> None:
                 "message": "Tools are managed by AV Suite. Contact support to change your plan.",
             },
         )
+
+
+@router.get(
+    "/public/products", response_model=ResponseEnvelope[list[PublicProductItem]]
+)
+async def get_public_products(
+    request: Request,
+    response: Response,
+    db: SessionDep,
+) -> ResponseEnvelope[list[PublicProductItem]]:
+    """Public list of tools for the Store. No login, nothing about any clinic."""
+    # Read at call time so the values can be changed in tests.
+    result = await consume_limits(
+        [
+            (
+                "catalog-ip",
+                screener_client_ip(request),
+                marketplace_service.CATALOG_IP_LIMIT,
+                marketplace_service.CATALOG_WINDOW,
+            )
+        ]
+    )
+    if not result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many requests. Please wait a few minutes and try again.",
+            },
+            headers={"Retry-After": str(max(1, math.ceil(result.retry_after)))},
+        )
+    products = await marketplace_service.list_public_catalog(db)
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return ResponseEnvelope(data=products)
 
 
 @router.get("/products", response_model=ResponseEnvelope[list[ProductCatalogItem]])

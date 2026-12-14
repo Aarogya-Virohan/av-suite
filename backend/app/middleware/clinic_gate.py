@@ -33,6 +33,8 @@ PUBLIC_PATH_PREFIXES = (
     f"{settings.API_V1_PREFIX}/booking/request",
     # Tool 03 patient screener: authorised by the link token, rate-limited.
     f"{settings.API_V1_PREFIX}/screener/",
+    # Public tool catalog for the Store: read-only, rate-limited, no clinic data.
+    f"{settings.API_V1_PREFIX}/marketplace/public/",
 )
 
 

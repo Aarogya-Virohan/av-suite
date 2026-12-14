@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -17,6 +17,15 @@ from app.models.product import (
     WorkspaceProduct,
 )
 from app.services.product_entitlements import active_entitlement_clause
+
+
+# Not shown on the public list: prescriptions.* and the EL tool depend on
+# exercise-prescription, and the console hides clinical-decision-support too.
+PUBLIC_HIDDEN_PRODUCT_KEYS = frozenset({"exercise-prescription", "clinical-decision-support"})
+
+CATALOG_IP_LIMIT = 120
+# Must stay <= 15 min: the limiter table prunes rows after PRUNE_AFTER.
+CATALOG_WINDOW = timedelta(minutes=5)
 
 
 def entitlement_response(
@@ -63,6 +72,23 @@ async def list_catalog(
             "enabled": entitlement is not None and effective,
         }
         for product, entitlement, effective in rows
+    ]
+
+
+async def list_public_catalog(db: AsyncSession) -> list[dict[str, object]]:
+    statement = (
+        select(Product).where(Product.is_active.is_(True)).order_by(Product.name)
+    )
+    products = (await db.scalars(statement)).all()
+    return [
+        {
+            "product_key": product.slug,
+            "name": product.name,
+            "description": product.description,
+            "allowed_workspace_types": product.allowed_clinic_types,
+        }
+        for product in products
+        if product.slug not in PUBLIC_HIDDEN_PRODUCT_KEYS
     ]
 
 
