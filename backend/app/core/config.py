@@ -19,6 +19,7 @@ from pydantic import Field, ValidationInfo, field_validator
 from typing import List
 import logging
 import base64
+import re
 
 logger = logging.getLogger(__name__)
 _TEST_JWT_SECRET = "c1f230d789abcec1f230d789abcec1f230d789abcec1f230d789abcec1f230d7"
@@ -102,6 +103,14 @@ class Settings(BaseSettings):
     # Multiple origins comma-separated format mein define ho sakte hain (e.g. via .env)
     # Security important: only trusted origins ko allow karo
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001"
+
+    # Extra allowed origins as a regular expression (Vercel branch preview URLs).
+    # Staging only; empty by default. Must match the whole origin.
+    CORS_ORIGIN_REGEX: str = ""
+
+    # Error reporting (Sentry). Empty DSN = off. No patient data is ever sent.
+    SENTRY_DSN: str = ""
+    SENTRY_ENVIRONMENT: str = ""
 
     # Cloudflare Turnstile Configuration (Optional)
     TURNSTILE_SECRET_KEY: str | None = None
@@ -221,6 +230,28 @@ class Settings(BaseSettings):
         if not origins or "*" in origins:
             raise ValueError("CORS_ORIGINS must contain explicit origins; wildcard origins are not allowed")
         return value
+
+    @field_validator("CORS_ORIGIN_REGEX")
+    @classmethod
+    def validate_cors_origin_regex(cls, value: str, info: ValidationInfo) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        if info.data.get("ENVIRONMENT", "development").strip().lower() != "staging":
+            raise ValueError("CORS_ORIGIN_REGEX is allowed only when ENVIRONMENT is staging")
+        try:
+            pattern = re.compile(value)
+        except re.error as exc:
+            raise ValueError("CORS_ORIGIN_REGEX is not a valid regular expression") from exc
+        # A pattern that accepts an arbitrary site is a wildcard in disguise.
+        if pattern.fullmatch("https://not-a-real-site.invalid"):
+            raise ValueError("CORS_ORIGIN_REGEX must not match arbitrary origins")
+        return value
+
+    @property
+    def cors_origin_regex(self) -> str | None:
+        """Regex for allow_origin_regex, or None when not configured."""
+        return self.CORS_ORIGIN_REGEX or None
 
     @property
     def cors_origins_list(self) -> List[str]:

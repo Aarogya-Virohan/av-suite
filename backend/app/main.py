@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.observability import init_sentry
 from app.core.rbac import validate_role_templates
 from app.middleware.clinic_gate import ClinicGateMiddleware
 from app.middleware.commit_before_response import CommitBeforeResponseMiddleware
@@ -50,6 +51,9 @@ def api_docs_urls(environment: str | None) -> dict[str, str | None]:
         return {"docs_url": None, "redoc_url": None, "openapi_url": None}
     return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
 
+
+# Error reporting to Sentry (no-op when SENTRY_DSN is empty; no patient data is sent)
+init_sentry(settings)
 
 app = FastAPI(
     title="AV Suite Backend Foundation",
@@ -121,6 +125,10 @@ logger.info("ClinicGateMiddleware registered")
 #
 # Middleware order: Last added = first executed
 # CORSMiddleware preflight requests (OPTIONS) handle karta hai
+_cors_kwargs = {}
+if settings.cors_origin_regex:
+    # Staging only (validated in config): lets Vercel branch preview URLs call the API.
+    _cors_kwargs["allow_origin_regex"] = settings.cors_origin_regex
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,  # Settings se load hota hai
@@ -129,6 +137,7 @@ app.add_middleware(
     allow_headers=["*"],                        # All headers allowed
     # N2: the browser may read the PDF file name the server chose.
     expose_headers=["Content-Disposition"],
+    **_cors_kwargs,
 )
 logger.info(f"CORSMiddleware configured with origins: {settings.cors_origins_list}")
 
