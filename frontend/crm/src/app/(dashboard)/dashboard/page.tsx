@@ -28,6 +28,8 @@ import { crmKnownMissing } from '../../../features/hub/home';
 import { canAccessModule, hasCapability } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { formatMoney } from '../../../lib/money';
+import { cn } from '../../../lib/cn';
+import { cardTable } from '../../../components/ui/card-table';
 import {
   Avatar,
   Badge,
@@ -86,38 +88,46 @@ function AppointmentsCard({ items }: { items: Appointment[] }) {
       {rows.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted">No appointments yet.</p>
       ) : (
-        <table className="w-full border-collapse text-[13.5px]">
-          <thead>
-            <tr className="border-b border-line text-left text-[11.5px] font-semibold uppercase tracking-wide text-muted">
-              <th className="w-[92px] py-2 font-semibold">Time</th>
-              <th className="py-2 font-semibold">Patient</th>
-              <th className="py-2 font-semibold">Therapist</th>
-              <th className="w-[130px] py-2 font-semibold">Status</th>
+        <table role="table" className={cn('w-full border-collapse text-[13.5px]', cardTable.table)}>
+          <thead role="rowgroup" className={cardTable.thead}>
+            <tr role="row" className="border-b border-line text-left text-[11.5px] font-semibold uppercase tracking-wide text-muted">
+              <th role="columnheader" className="w-[92px] py-2 font-semibold">Time</th>
+              <th role="columnheader" className="py-2 font-semibold">Patient</th>
+              <th role="columnheader" className="py-2 font-semibold">Therapist</th>
+              <th role="columnheader" className="w-[130px] py-2 font-semibold">Status</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className={cardTable.tbody}>
             {rows.map((appt) => (
-              <tr key={appt.id} className="border-b border-line-soft last:border-b-0">
-                <td className="py-2.5 align-middle">
-                  <p className="font-semibold tabular-nums text-ink">{formatTime(appt.scheduled_at)}</p>
-                  <p className="text-[11.5px] text-slate-400">
-                    {appointmentDayLabel(appt.scheduled_at)} · {appt.duration_minutes} min
-                  </p>
-                </td>
-                <td className="py-2.5 align-middle">
-                  <div className="flex items-center gap-2.5">
-                    <Avatar name={appt.patient_name} size={32} />
-                    <span className="font-semibold text-ink">{appt.patient_name || 'Patient'}</span>
+              <tr key={appt.id} role="row" className={cn('border-b border-line-soft last:border-b-0', cardTable.row)}>
+                <td role="cell" data-label="Time" className={cn('py-2.5 align-middle', cardTable.cell, cardTable.cellLabel)}>
+                  <div className={cardTable.value}>
+                    <p className="font-semibold tabular-nums text-ink">{formatTime(appt.scheduled_at)}</p>
+                    <p className="text-[11.5px] text-slate-400">
+                      {appointmentDayLabel(appt.scheduled_at)} · {appt.duration_minutes} min
+                    </p>
                   </div>
                 </td>
-                <td className="py-2.5 align-middle">
-                  <div className="flex items-center gap-2 text-ink-2">
-                    <Avatar name={appt.therapist_name} size={24} />
-                    {appt.therapist_name || 'Unassigned'}
+                <td role="cell" data-label="Patient" className={cn('py-2.5 align-middle', cardTable.cell, cardTable.cellLabel)}>
+                  <div className={cardTable.value}>
+                    <div className="flex items-center gap-2.5">
+                      <Avatar name={appt.patient_name} size={32} />
+                      <span className="font-semibold text-ink">{appt.patient_name || 'Patient'}</span>
+                    </div>
                   </div>
                 </td>
-                <td className="py-2.5 align-middle">
-                  <Badge tone={APPOINTMENT_TONE[appt.status] ?? 'neutral'}>{humanise(appt.status)}</Badge>
+                <td role="cell" data-label="Therapist" className={cn('py-2.5 align-middle', cardTable.cell, cardTable.cellLabel)}>
+                  <div className={cardTable.value}>
+                    <div className="flex items-center gap-2 text-ink-2">
+                      <Avatar name={appt.therapist_name} size={24} />
+                      {appt.therapist_name || 'Unassigned'}
+                    </div>
+                  </div>
+                </td>
+                <td role="cell" data-label="Status" className={cn('py-2.5 align-middle', cardTable.cell, cardTable.cellLabel)}>
+                  <div className={cardTable.value}>
+                    <Badge tone={APPOINTMENT_TONE[appt.status] ?? 'neutral'}>{humanise(appt.status)}</Badge>
+                  </div>
                 </td>
               </tr>
             ))}
