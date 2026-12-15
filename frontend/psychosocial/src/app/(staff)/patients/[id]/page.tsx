@@ -12,7 +12,8 @@ import { cn } from '@/lib/cn';
 import { contactLabel } from '@/lib/contacts';
 import { formatDate, formatDateTime, fullName } from '@/lib/format';
 import { REFERRAL_LABELS } from '@/lib/severity';
-import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction } from '@/lib/types';
+import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction, SentLink } from '@/lib/types';
+import { statusInfo } from '@/lib/status-labels';
 import { Avatar, Badge, Button, buttonVariants, Card, CardHeader } from '@/components/ui/brand';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan, useMe } from '@/components/staff/session-context';
@@ -45,6 +46,52 @@ function LinkStatus({ a }: { a: Assignment }) {
     default:
       return <Badge tone="neutral">Cancelled</Badge>;
   }
+}
+
+const SENT_LINKS_SHOWN = 25;
+
+/**
+ * The links sent for this patient, with their status only. For staff who send
+ * screeners but cannot see results: the API sends no scores, answers or flags.
+ */
+function SentLinksHistory({ patientId }: { patientId: string }) {
+  const links = useQuery({
+    queryKey: ['sent-links', 'patient', patientId],
+    queryFn: () =>
+      api.getPage<SentLink[]>(`/psychosocial/assignments?patient_id=${patientId}&page=1&page_size=${SENT_LINKS_SHOWN}`),
+  });
+  return (
+    <section aria-labelledby="sent-links-h">
+      <h2 id="sent-links-h" className="mb-3 font-display text-[15.5px] font-bold text-ink">
+        Links sent
+      </h2>
+      {links.isPending ? (
+        <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
+      ) : links.isError ? (
+        <p className="text-sm text-danger">{links.error.message}</p>
+      ) : links.data.data.length === 0 ? (
+        <p className="text-sm text-muted">No links sent yet.</p>
+      ) : (
+        <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-card shadow-card">
+          {links.data.data.map((l) => {
+            const s = statusInfo('sentLink', l.status);
+            return (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{l.screeners.join(', ')}</p>
+                  <p className="text-xs text-muted">
+                    Sent {formatDate(l.sent_at)}
+                    {l.sent_by_name ? ` by ${l.sent_by_name}` : ''}
+                  </p>
+                </div>
+                <Badge tone={s.tone}>{s.label}</Badge>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
@@ -280,6 +327,8 @@ export default function PatientPage() {
           ) : null}
         </Card>
       ) : null}
+
+      {has('links') ? <SentLinksHistory patientId={p.id} /> : null}
 
       {has('latest') ? (
         <section aria-labelledby="latest-h">

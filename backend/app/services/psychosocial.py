@@ -1039,13 +1039,19 @@ async def list_sent_links(
     status_filter: str | None,
     limit: int,
     offset: int,
+    patient_id: uuid.UUID | None = None,
 ) -> tuple[list[tuple[PsychosocialAssignment, Patient]], int]:
-    """Every link the clinic sent, newest first. Never scores, answers or flags."""
+    """Every link the clinic sent, newest first. Never scores, answers or flags.
+
+    ``patient_id`` narrows rows and total to one patient; the clinic filter always stays on.
+    """
     now = utcnow()
     conditions = [
         PsychosocialAssignment.clinic_id == clinic_id,
         Patient.deleted_at.is_(None),
     ]
+    if patient_id is not None:
+        conditions.append(PsychosocialAssignment.patient_id == patient_id)
     if status_filter == "pending":
         conditions += [PsychosocialAssignment.status == "active", PsychosocialAssignment.expires_at > now]
     elif status_filter == "expired":

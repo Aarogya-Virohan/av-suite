@@ -600,6 +600,7 @@ async def sent_links(
     status_filter: Literal["pending", "expired", "completed", "cancelled"] | None = Query(
         default=None, alias="status"
     ),
+    patient_id: uuid.UUID | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
 ):
@@ -608,6 +609,7 @@ async def sent_links(
         db,
         clinic_id=ctx.clinic.id,
         status_filter=status_filter,
+        patient_id=patient_id,
         limit=page_size,
         offset=(page - 1) * page_size,
     )

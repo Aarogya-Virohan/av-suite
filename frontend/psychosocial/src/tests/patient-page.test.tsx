@@ -6,7 +6,7 @@ import { CAPS, renderAs } from './harness';
 import { called, calls, setRoutes } from './fake-api';
 import { nav } from './next-mock';
 import {
-  assignment, consent, linkRequest, patient, PATIENT_ID, referralAction, session, summary, trend,
+  assignment, consent, linkRequest, patient, PATIENT_ID, referralAction, sentLink, session, summary, trend,
 } from './fixtures';
 import PatientPage from '@/app/(staff)/patients/[id]/page';
 import type { Assignment, PatientConsent, LinkRequest } from '@/lib/types';
@@ -24,6 +24,7 @@ interface Setup {
   schedules?: unknown[];
   shares?: unknown[];
   referrals?: unknown[];
+  sentLinks?: unknown[];
   data?: unknown;
 }
 
@@ -38,6 +39,7 @@ function routes(o: Setup = {}) {
     [`GET ${P}/psychosocial/schedules`]: o.schedules ?? [],
     [`GET ${P}/psychosocial/shares`]: o.shares ?? [],
     [`GET ${P}/psychosocial/data`]: o.data ?? { patient_id: PATIENT_ID, links: 1, screeners: 1, referral_actions: 0, schedules: 0, consent_records: 1, withdrawal_on_file: false },
+    'GET /psychosocial/assignments': o.sentLinks ?? [],
     'GET /psychosocial/link-requests': o.requests ?? [],
     'GET /psychosocial/instruments': [
       { id: 'phq9', version: '1', short_name: 'PHQ-9', name: 'PHQ-9', item_count: 9, citation: 'c', default_repeat_weeks: null },
@@ -372,5 +374,59 @@ describe('Patient page: repeat schedules, delete, calm line', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ritu Sharma' });
     expect(screen.getByText(/Screening answers are shown to treating providers/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'See links' })).toBeNull();
+  });
+});
+
+describe('Patient page: links for staff who cannot see results', () => {
+  const LINKS = '/psychosocial/assignments?patient_id=p1';
+
+  it('lists this patient\'s links with status only, newest 25, and keeps See links', async () => {
+    routes({ sentLinks: [sentLink(), sentLink({ id: 'a2', screeners: ['GAD-7'], status: 'completed', can_cancel: false, sent_by_name: null })] });
+    renderAs(<PatientPage />, CAPS.frontDesk);
+    const region = await screen.findByRole('region', { name: 'Links sent' });
+    expect(called('GET', `${LINKS}&page=1&page_size=25`)).toBe(true);
+    expect(within(region).getByText('PHQ-9')).toBeInTheDocument();
+    expect(within(region).getByText('GAD-7')).toBeInTheDocument();
+    expect(within(region).getByText('Waiting for patient')).toBeInTheDocument();
+    expect(within(region).getByText('Done')).toBeInTheDocument();
+    expect(within(region).getByText(/Arjun Mehta/)).toBeInTheDocument();
+    expect(within(region).queryByText(/Open results/)).toBeNull();
+    expect(within(region).queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: 'See links' })).toBeInTheDocument();
+    expect(screen.queryByText('Mild')).toBeNull();
+  });
+
+  it('says so when no link has been sent yet', async () => {
+    routes({ sentLinks: [] });
+    renderAs(<PatientPage />, CAPS.frontDesk);
+    expect(await screen.findByText('No links sent yet.')).toBeInTheDocument();
+  });
+
+  it('is not asked for by staff who can see results, and never by staff who cannot send', async () => {
+    routes();
+    const { unmount } = renderAs(<PatientPage />, CAPS.therapist);
+    await screen.findByRole('heading', { level: 1, name: 'Ritu Sharma' });
+    expect(screen.queryByRole('region', { name: 'Links sent' })).toBeNull();
+    expect(called('GET', '/psychosocial/assignments')).toBe(false);
+    unmount();
+    routes();
+    renderAs(<PatientPage />, CAPS.viewOnlyPatients, 'front_desk');
+    await screen.findByRole('heading', { level: 1, name: 'Ritu Sharma' });
+    expect(called('GET', '/psychosocial/assignments')).toBe(false);
+  });
+
+  it('refreshes after a screener is sent from this page', async () => {
+    routes({ sentLinks: [] });
+    renderAs(<PatientPage />, CAPS.frontDesk);
+    await screen.findByText('No links sent yet.');
+    const before = calls.filter((c) => c.method === 'GET' && c.path.startsWith('/psychosocial/assignments')).length;
+    await userEvent.click((await screen.findAllByRole('button', { name: /Send screener/ }))[0]);
+    const drawer = await screen.findByRole('dialog', { name: 'Send a screener' });
+    await userEvent.click(await within(drawer).findByText(/PHQ-9/));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Create link' }));
+    await screen.findByText(/Message preview/);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'GET' && c.path.startsWith('/psychosocial/assignments')).length).toBeGreaterThan(before),
+    );
   });
 });

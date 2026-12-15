@@ -188,6 +188,7 @@ function AssignForm({
     onSuccess: (data) => {
       onCreated(data);
       qc.invalidateQueries({ queryKey: ['assignments', patient.id] });
+      qc.invalidateQueries({ queryKey: ['sent-links'] });
       qc.invalidateQueries({ queryKey: ['schedules', patient.id] });
       qc.invalidateQueries({ queryKey: ['worklist'] });
       qc.invalidateQueries({ queryKey: ['due'] });
