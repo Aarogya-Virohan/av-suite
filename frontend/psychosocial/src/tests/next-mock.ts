@@ -1,18 +1,40 @@
 import { vi } from 'vitest';
 import React from 'react';
 
+// The query string of the page. router.replace writes it, so a list that keeps its state in the URL
+// re-renders the way it does in the browser.
+let search = '';
+const listeners = new Set<() => void>();
+const setSearch = (value: string) => {
+  search = value;
+  listeners.forEach((l) => l());
+};
+
 export const nav = {
   path: '/',
   params: {} as Record<string, string>,
-  replace: vi.fn(),
+  replace: vi.fn((url?: string) => {
+    if (typeof url === 'string') setSearch(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '');
+  }),
   push: vi.fn(),
+  setSearch,
 };
 
 export const nextNavigationMock = {
   useRouter: () => ({ replace: nav.replace, push: nav.push, back: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => nav.path,
   useParams: () => nav.params,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => {
+    const current = React.useSyncExternalStore(
+      (cb) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      () => search,
+      () => search,
+    );
+    return React.useMemo(() => new URLSearchParams(current), [current]);
+  },
   redirect: vi.fn(),
 };
 

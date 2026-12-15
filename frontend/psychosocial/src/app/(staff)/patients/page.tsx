@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronRight, Loader2, Plus, Search, Users } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Plus, Search, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AGE_OR_DOB_HELP, MAX_PATIENT_AGE, ageDobBody, ageDobErrors, ageFieldFor, clinicToday, hasAgeDobError } from '@/lib/age-dob';
 import { fullName } from '@/lib/format';
@@ -15,6 +15,25 @@ import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan } from '@/components/staff/session-context';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
 import { displayPhone } from '@/lib/phone';
+import { apiParams, orderForSort, useListState, type ListStateConfig } from '@/lib/list-state';
+import { ListToolbar, SortControl } from '@/components/ui/ListControls';
+
+const PAGE_SIZE = 25;
+// Patient number is the order the list has always had. Sort, search and page live in the URL.
+const PATIENT_LIST: ListStateConfig = {
+  sorts: ['display_number', 'name', 'created', 'modified'],
+  defaultSort: 'display_number',
+  defaultOrder: 'asc',
+  orderFor: { display_number: 'asc', name: 'asc', created: 'desc', modified: 'desc' },
+  pageSizes: [PAGE_SIZE],
+  defaultSize: PAGE_SIZE,
+};
+const SORT_OPTIONS = [
+  { value: 'display_number', label: 'Patient number' },
+  { value: 'name', label: 'Name' },
+  { value: 'created', label: 'Date added' },
+  { value: 'modified', label: 'Last updated' },
+] as const;
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -140,24 +159,59 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 export default function PatientsPage() {
+  // useSearchParams (sort, search and page live in the URL) needs a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <PatientsList />
+    </Suspense>
+  );
+}
+
+function PatientsList() {
   const canView = useCan('patients.view');
   const canCreate = useCan('patients.create');
-  const [search, setSearch] = useState('');
+  const list = useListState(PATIENT_LIST);
+  const { state } = list;
+  const q = state.q.trim();
+  const [search, setSearch] = useState(state.q);
   const [adding, setAdding] = useState(false);
-  const q = useDebounced(search.trim(), 250);
+
+  // The box follows what is typed; the URL (and the list) follow it after a short pause.
+  // A change that comes from elsewhere (Clear) is copied back into the box.
+  const typed = useDebounced(search.trim(), 250);
+  const pushed = useRef(state.q);
+  useEffect(() => {
+    if (typed === pushed.current) return;
+    pushed.current = typed;
+    list.update({ q: typed });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed]);
+  useEffect(() => {
+    if (state.q === pushed.current) return;
+    pushed.current = state.q;
+    setSearch(state.q);
+  }, [state.q]);
 
   const query = useQuery({
-    queryKey: ['patients', q],
+    queryKey: ['patients', q, state.sort, state.order, state.page],
     enabled: canView,
     queryFn: () => {
-      const params = new URLSearchParams({ page: '1', page_size: '50' });
-      if (q) params.set('search', q);
+      const params = new URLSearchParams({ page: String(state.page), page_size: String(PAGE_SIZE) });
+      for (const [k, v] of Object.entries(apiParams(state, PATIENT_LIST))) if (v) params.set(k, String(v));
       return api.getPage<Patient[]>(`/patients?${params}`);
     },
   });
 
-  if (!canView) return <NoAccess what="patients" />;
   const rows = query.data?.data ?? [];
+  const total = query.data?.meta?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // A page past the end (patients removed meanwhile) goes back to the last one.
+  useEffect(() => {
+    if (query.data && total > 0 && state.page > pages) list.update({ page: pages });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.data, total, state.page, pages]);
+
+  if (!canView) return <NoAccess what="patients" />;
 
   return (
     <div className="space-y-6">
@@ -189,6 +243,17 @@ export default function PatientsPage() {
         />
       </div>
 
+      <ListToolbar active={list.active} onClear={list.clear}>
+        <SortControl
+          options={SORT_OPTIONS}
+          sort={state.sort}
+          order={state.order}
+          onChange={(sort, order) =>
+            list.update({ sort, order: sort === state.sort ? order : orderForSort(PATIENT_LIST, sort) })
+          }
+        />
+      </ListToolbar>
+
       {query.isPending ? (
         <div className="flex justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-grove" aria-label="Loading" />
@@ -202,6 +267,7 @@ export default function PatientsPage() {
           {q ? 'Try another name or number.' : canCreate ? 'Add your first patient to send a screener.' : 'Patients added in the clinic will appear here.'}
         </EmptyState>
       ) : (
+        <div className="space-y-3">
         <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-card shadow-card">
           {rows.map((p) => (
             <li key={p.id}>
@@ -218,6 +284,23 @@ export default function PatientsPage() {
             </li>
           ))}
         </ul>
+        <nav aria-label="Patient pages" className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
+          <span className="tabular-nums">
+            Showing {(state.page - 1) * PAGE_SIZE + 1}-{Math.min(total, state.page * PAGE_SIZE)} of {total}
+          </span>
+          <div className="flex items-center gap-3">
+            <span className="tabular-nums">
+              Page {state.page} of {pages}
+            </span>
+            <Button variant="secondary" className="h-9 px-3" disabled={state.page <= 1} onClick={() => list.update({ page: state.page - 1 })} aria-label="Previous page">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button variant="secondary" className="h-9 px-3" disabled={state.page >= pages} onClick={() => list.update({ page: state.page + 1 })} aria-label="Next page">
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </nav>
+        </div>
       )}
 
       <AddPatient open={adding} onClose={() => setAdding(false)} />
