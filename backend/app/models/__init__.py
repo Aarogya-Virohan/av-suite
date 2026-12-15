@@ -42,6 +42,16 @@ from app.models.psychosocial import (
 )
 from app.models.clinic_fee_item import ClinicFeeItem
 from app.models.document_numbering import DocumentCounter, PsychosocialReport
+from app.models.subscription import (
+    CheckoutSession,
+    Subscription,
+    SubscriptionDocumentCounter,
+    SubscriptionInvoice,
+    SubscriptionPayment,
+    SubscriptionPlan,
+    SubscriptionRefund,
+    WebhookEvent,
+)
 
 __all__ = [
     "DocumentCounter",
@@ -99,6 +109,14 @@ __all__ = [
     "PsychosocialLinkRequest",
     "PsychosocialSharedReport",
     "ClinicFeeItem",
+    "SubscriptionPlan",
+    "CheckoutSession",
+    "Subscription",
+    "SubscriptionPayment",
+    "WebhookEvent",
+    "SubscriptionInvoice",
+    "SubscriptionRefund",
+    "SubscriptionDocumentCounter",
     "PlatformOperator",
     "PlatformAuditLog",
     "PlatformAuthRateLimit",

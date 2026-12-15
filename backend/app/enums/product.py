@@ -9,3 +9,4 @@ class EntitlementStatus(StrEnum):
 class EntitlementSource(StrEnum):
     DIRECT = "direct"
     BUNDLE = "bundle"
+    PURCHASE = "purchase"
