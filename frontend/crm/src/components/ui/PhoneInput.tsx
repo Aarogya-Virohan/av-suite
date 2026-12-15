@@ -87,7 +87,7 @@ export function PhoneInput({ value, onChange, onBlur, id, disabled, errorMessage
     <div className={className}>
       <div
         className={cn(
-          'flex h-10 w-full items-stretch overflow-hidden rounded-[10px] border bg-card transition-colors dark:bg-slate-900',
+          'flex h-10 w-full items-stretch overflow-hidden rounded-[10px] border bg-card transition-colors max-md:h-[42px] dark:bg-slate-900',
           'focus-within:border-grove focus-within:ring-2 focus-within:ring-grove/15',
           message ? 'border-danger' : valid ? 'border-grove' : 'border-line dark:border-slate-700',
           disabled && 'cursor-not-allowed opacity-60',

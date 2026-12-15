@@ -45,7 +45,7 @@ export function SlideOver({ isOpen, onClose, title, subtitle, children }: SlideO
           <button
             onClick={onClose}
             aria-label="Close"
-            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink dark:hover:bg-slate-800 dark:hover:text-white"
+            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors max-md:p-2.5 hover:bg-slate-100 hover:text-ink dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="w-5 h-5" />
           </button>

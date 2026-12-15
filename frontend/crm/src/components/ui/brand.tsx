@@ -285,7 +285,7 @@ export function SegmentTab({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors',
+        'flex cursor-pointer items-center gap-2 rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors max-md:min-h-10',
         active ? 'bg-card text-ink shadow-[0_1px_2px_rgba(20,26,51,0.08)]' : 'text-muted hover:text-ink',
       )}
     >

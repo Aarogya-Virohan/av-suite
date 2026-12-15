@@ -19,7 +19,7 @@ export function PaginationBar({ page, pageSize, total, onPageChange, onPageSizeC
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   const btn =
-    'grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800';
+    'grid h-9 w-9 cursor-pointer place-items-center rounded-lg border max-sm:h-10 max-sm:w-10 border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800';
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-muted">
       <span className="tabular-nums">
@@ -32,7 +32,7 @@ export function PaginationBar({ page, pageSize, total, onPageChange, onPageSizeC
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="h-9 rounded-lg border border-line bg-card px-2 text-xs text-ink dark:border-slate-700 dark:bg-slate-800"
+              className="h-9 rounded-lg border border-line bg-card px-2 text-xs text-ink max-sm:h-10 dark:border-slate-700 dark:bg-slate-800"
             >
               {PAGE_SIZE_OPTIONS.map((n) => (
                 <option key={n} value={n}>
