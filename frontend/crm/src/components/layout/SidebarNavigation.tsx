@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
-  LayoutGrid,
+  House,
   Users,
   Calendar,
   BarChart3,
@@ -58,7 +58,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Clinic',
     items: [
-      { label: 'Home', href: '/home', moduleKey: 'home', icon: LayoutGrid },
+      { label: 'Home', href: '/home', moduleKey: 'home', icon: House },
       { label: 'Dashboard', href: '/dashboard', moduleKey: 'dashboard', icon: LayoutDashboard },
       { label: 'Patients', href: '/patients', moduleKey: 'patients', icon: Users },
       { label: 'Appointments', href: '/appointments', moduleKey: 'appointments', icon: Calendar },
