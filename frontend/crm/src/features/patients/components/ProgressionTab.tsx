@@ -85,12 +85,12 @@ export function ProgressionTab({ patientId, patientName }: { patientId: string; 
       <p className="hidden text-sm text-ink print:block">
         <strong>{patientName || 'Patient'}</strong> · Progression report printed {fmt(new Date().toISOString())}
       </p>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 max-sm:flex-wrap">
         <div>
           <h3 className="font-display text-base font-bold text-ink">Clinical Progression</h3>
           <p className="text-xs text-muted">Pain trend from recorded sessions and SOAP assessments</p>
         </div>
-        <Button variant="secondary" className="no-print" onClick={() => window.print()}>
+        <Button variant="secondary" className="no-print shrink-0 whitespace-nowrap" onClick={() => window.print()}>
           <Printer className="h-4 w-4" />
           <span>Print / Save PDF</span>
         </Button>

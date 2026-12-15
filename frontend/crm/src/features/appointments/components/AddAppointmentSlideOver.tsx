@@ -176,8 +176,8 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
           {therapistsFailed && <p className={errorText}>Could not load therapists. Close and open the form again.</p>}
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="min-w-0">
             <FieldLabel htmlFor="apt-time">Date & Time *</FieldLabel>
             <input
               id="apt-time"
@@ -188,7 +188,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
             {errors.scheduled_at && <p className={errorText}>{errors.scheduled_at.message}</p>}
           </div>
 
-          <div>
+          <div className="min-w-0">
             <FieldLabel htmlFor="apt-duration">Duration (mins)</FieldLabel>
             <input
               id="apt-duration"

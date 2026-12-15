@@ -154,13 +154,13 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3">
         <div>
           <h3 className="font-display text-base font-bold text-ink">Patient Documents</h3>
           <p className="text-xs text-muted">Medical reports, scans, prescriptions and consent forms</p>
         </div>
         {canUpload && (
-          <Button onClick={openUpload}>
+          <Button onClick={openUpload} className="shrink-0 whitespace-nowrap">
             <Plus className="h-4 w-4" />
             <span>Upload Document</span>
           </Button>
