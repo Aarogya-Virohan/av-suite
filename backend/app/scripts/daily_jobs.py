@@ -1,0 +1,77 @@
+"""Daily clean-up jobs.
+
+    python -m app.scripts.daily_jobs           dry run: only counts, changes nothing
+    python -m app.scripts.daily_jobs --apply   does the work
+
+Each job is one entry in JOBS. A job that fails never stops the others.
+Exit code 1 if any job, or any part of a job, failed. Logs hold counts only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from app.core.database import AsyncSessionLocal, engine
+from app.services.request_document_cleanup import run_cleanup
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class JobOutcome:
+    counts: dict[str, int]
+    failed: int = 0
+
+
+@dataclass(frozen=True)
+class Job:
+    name: str
+    run: Callable[[bool], Awaitable[JobOutcome]]
+
+
+async def _request_document_cleanup(apply: bool) -> JobOutcome:
+    result = await run_cleanup(AsyncSessionLocal, apply=apply)
+    return JobOutcome(result.as_counts(), failed=result.requests_failed)
+
+
+JOBS: list[Job] = [
+    Job("request_document_cleanup", _request_document_cleanup),
+]
+
+
+async def run_jobs(jobs: list[Job], *, apply: bool) -> int:
+    failed = 0
+    for job in jobs:
+        try:
+            outcome = await job.run(apply)
+        except Exception as exc:
+            logger.error("Job %s failed (%s)", job.name, type(exc).__name__)
+            failed += 1
+            continue
+        logger.info("Job %s done: failed=%d", job.name, outcome.failed)
+        failed += outcome.failed
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Daily clean-up jobs (dry run unless --apply)")
+    parser.add_argument("--apply", action="store_true", help="delete for real; without it only counts are shown")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    async def _go() -> int:
+        try:
+            return await run_jobs(JOBS, apply=args.apply)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_go())
+
+
+if __name__ == "__main__":
+    sys.exit(main())
