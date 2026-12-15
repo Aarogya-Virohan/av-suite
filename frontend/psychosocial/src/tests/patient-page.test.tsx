@@ -72,6 +72,13 @@ describe('Patient page: order and gates', () => {
 });
 
 describe('Patient page: header', () => {
+  it('shows the phone number in the readable form', async () => {
+    routes();
+    renderAs(<PatientPage />, CAPS.therapist);
+    await screen.findByRole('heading', { level: 1, name: 'Ritu Sharma' });
+    expect(screen.getByText(/\+91 98765 43210/)).toBeInTheDocument();
+  });
+
   it('F03 Send screener opens the drawer for staff who can send; not without screening.assign', async () => {
     routes();
     const { unmount } = renderAs(<PatientPage />, CAPS.therapist);

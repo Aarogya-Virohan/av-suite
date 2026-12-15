@@ -28,6 +28,12 @@ describe('Patients page', () => {
     expect(screen.queryByRole('button', { name: /Add patient/ })).toBeNull();
   });
 
+  it('shows the phone number in the readable form', async () => {
+    routes();
+    renderAs(<PatientsPage />, CAPS.therapist);
+    expect(await screen.findByText(/\+91 98765 43210/)).toBeInTheDocument();
+  });
+
   it('F02 Patient search runs for patients.view; without it there is no search and no patient call', async () => {
     routes();
     const { unmount } = renderAs(<PatientsPage />, CAPS.frontDesk);

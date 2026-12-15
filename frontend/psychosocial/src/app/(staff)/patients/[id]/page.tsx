@@ -21,6 +21,7 @@ import { canSendNewLink } from '@/lib/link-actions';
 import { patientSections } from '@/lib/patient-sections';
 import { AssignDrawer, LinkReady } from '@/components/screening/AssignDrawer';
 import { ActionNeeded, useOpenRequest } from '@/components/screening/ActionNeeded';
+import { displayPhone } from '@/lib/phone';
 import { SharedReports } from '@/components/screening/ShareReport';
 import { DeleteDataPanel } from '@/components/screening/DeleteDataPanel';
 import { TrendChart } from '@/components/screening/TrendChart';
@@ -236,7 +237,7 @@ export default function PatientPage() {
               {p.phone ? (
                 <>
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  {p.phone}
+                  {displayPhone(p.phone)}
                 </>
               ) : (
                 'No phone on file'

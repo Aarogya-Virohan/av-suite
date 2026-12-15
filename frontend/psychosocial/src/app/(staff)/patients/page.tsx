@@ -14,6 +14,7 @@ import { Avatar, Button, FieldLabel, inputClass, PageHeader } from '@/components
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan } from '@/components/staff/session-context';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
+import { displayPhone } from '@/lib/phone';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -209,7 +210,7 @@ export default function PatientsPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-ink">{fullName(p)}</span>
                   <span className="block truncate text-xs text-muted">
-                    {[p.phone, p.age ? `${p.age} yrs` : null].filter(Boolean).join(' · ') || 'No phone on file'}
+                    {[displayPhone(p.phone), p.age ? `${p.age} yrs` : null].filter(Boolean).join(' · ') || 'No phone on file'}
                   </span>
                 </span>
                 <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
