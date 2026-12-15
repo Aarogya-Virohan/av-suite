@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store';
 vi.mock('../../components/layout/AppShell', () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn() } }));
 
 const mockedGet = vi.mocked(apiClient.get);
@@ -27,8 +28,8 @@ function renderDashboard() {
 describe('Dashboard analytics capability hydration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuthStore.setState({ capabilities: {} });
-    mockedGet.mockResolvedValue({
+    useAuthStore.setState({ capabilities: {}, isAuthenticated: true });
+    const overview = {
       data: {
         meta: {
           period: 'month',
@@ -67,7 +68,13 @@ describe('Dashboard analytics capability hydration', () => {
           booking: { pending_requests: 0, approved_requests: 0, rejected_requests: 0 },
         },
       },
-    } as never);
+    };
+    // The dashboard waits for the clinic's plan (CRM in plan) before it asks for CRM data.
+    mockedGet.mockImplementation(async (url: string) =>
+      (url === '/marketplace/installed'
+        ? { data: { data: [{ product_key: 'crm', status: 'enabled', is_effective: true }] } }
+        : overview) as never,
+    );
   });
 
   afterEach(() => {
@@ -77,7 +84,8 @@ describe('Dashboard analytics capability hydration', () => {
   it('waits for clinic-financial capability hydration, then requests the overview', async () => {
     renderDashboard();
 
-    expect(mockedGet).not.toHaveBeenCalled();
+    // The plan lookup may run; the analytics overview must not run before the capability is known.
+    expect(mockedGet).not.toHaveBeenCalledWith('/analytics/overview', expect.anything());
 
     useAuthStore.setState({ capabilities: { 'analytics.clinic_financials': 'all' } });
 

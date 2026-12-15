@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
+  House,
   Users,
   Calendar,
   BarChart3,
@@ -30,6 +31,7 @@ import { WorkspaceCard } from './WorkspaceSwitcher';
 import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
 import { TOOLS, TOOL_STATE_TEXT, useEnabledProducts, visibleToolState, type ToolDef } from '../../features/hub/tools';
+import { crmOnlyNavHidden } from '../../features/hub/home';
 
 const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
   exercises: Dumbbell,
@@ -40,7 +42,7 @@ const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
 interface NavItem {
   label: string;
   href: string;
-  moduleKey: keyof ModuleVisibility;
+  moduleKey: keyof ModuleVisibility | 'home';
   icon: React.ElementType;
   /** Path prefix that marks the item active, when href carries a query. */
   activePath?: string;
@@ -56,6 +58,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Clinic',
     items: [
+      { label: 'Home', href: '/home', moduleKey: 'home', icon: House },
       { label: 'Dashboard', href: '/dashboard', moduleKey: 'dashboard', icon: LayoutDashboard },
       { label: 'Patients', href: '/patients', moduleKey: 'patients', icon: Users },
       { label: 'Appointments', href: '/appointments', moduleKey: 'appointments', icon: Calendar },
@@ -99,7 +102,11 @@ export function SidebarNavigation() {
   const clinicName = effectiveClinic?.name || 'Your clinic';
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => canAccessModule(item.moduleKey)),
+    items: section.items.filter(
+      (item) =>
+        // Home is open to every signed-in user; CRM-only pages go when CRM is not in the plan.
+        item.moduleKey === 'home' || (canAccessModule(item.moduleKey) && !crmOnlyNavHidden(item.moduleKey, enabledProducts)),
+    ),
   })).filter((section) => section.items.length > 0);
   // D-045: staff without Settings access still reach My account (change password).
   if (!canAccessModule('settings')) {

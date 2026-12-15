@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AppShell } from '../../../components/layout/AppShell';
 import {
   Users,
@@ -22,6 +23,8 @@ import { localToday } from '../../../lib/datetime';
 import { useLeads } from '../../../features/leads/api';
 import { usePatients } from '../../../features/patients/api';
 import { useAuthStore } from '../../../store';
+import { useEnabledProducts } from '../../../features/hub/tools';
+import { crmKnownMissing } from '../../../features/hub/home';
 import { canAccessModule, hasCapability } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { formatMoney } from '../../../lib/money';
@@ -158,7 +161,16 @@ function LeadsCard({ items }: { items: Lead[] }) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const capabilities = useAuthStore((state) => state.capabilities);
+  // A clinic without CRM goes to Home. No CRM query runs until the plan is known.
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const { data: enabledProducts, isPending: isPlanPending, isError: isPlanError } = useEnabledProducts(isAuthenticated);
+  const crmMissing = crmKnownMissing(enabledProducts);
+  const crmReady = (!isPlanPending || isPlanError) && !crmMissing;
+  React.useEffect(() => {
+    if (crmMissing) router.replace('/home');
+  }, [crmMissing, router]);
   const canViewFinancials =
     Object.prototype.hasOwnProperty.call(capabilities, 'analytics.clinic_financials') &&
     hasCapability('analytics.clinic_financials');
@@ -179,12 +191,12 @@ export default function DashboardPage() {
 
   // Admin / financial overview query
   const { data: overview, isLoading: isOverviewLoading, isError: isOverviewError, error: overviewError } =
-    useAnalyticsOverview({ enabled: canViewFinancials });
+    useAnalyticsOverview({ enabled: crmReady && canViewFinancials });
   const overviewData = overview?.data;
 
   // Therapist personal clinical performance query
   const { data: myPerf, isLoading: isPerfLoading, isError: isPerfError } =
-    useMyPerformance('month', canViewMyPerf && !canViewFinancials);
+    useMyPerformance('month', crmReady && canViewMyPerf && !canViewFinancials);
 
   // Operational queries
   // Server lists by India day (D-028): all of today (one day is small), the
@@ -195,25 +207,25 @@ export default function DashboardPage() {
   const today = localToday();
   const { data: todayRes, isLoading: isTodayLoading } = useAppointmentList(
     { date: today, order: 'asc', offset: 0, limit: APPOINTMENTS_DAY_LIMIT },
-    canViewAppts,
+    crmReady && canViewAppts,
   );
   const { data: upcomingRes, isLoading: isUpcomingLoading } = useAppointmentList(
     { start_date: addDays(today, 1), order: 'asc', offset: 0, limit: 7 },
-    canViewAppts,
+    crmReady && canViewAppts,
   );
   const { data: recentRes, isLoading: isRecentLoading } = useAppointmentList(
     { end_date: addDays(today, -1), order: 'desc', offset: 0, limit: 7 },
-    canViewAppts,
+    crmReady && canViewAppts,
   );
   // "Scheduled Appointments" KPI: scheduled visits from today on. It showed
   // the total of every appointment ever made, completed and cancelled too.
   const { data: scheduledRes, isLoading: isScheduledLoading } = useAppointmentList(
     { start_date: today, status: 'scheduled', offset: 0, limit: 1 },
-    canViewAppts,
+    crmReady && canViewAppts,
   );
   const isApptsLoading = isTodayLoading || isUpcomingLoading || isRecentLoading || isScheduledLoading;
-  const { data: leads, isLoading: isLeadsLoading } = useLeads(undefined, canViewLeads);
-  const { data: patientsRes, isLoading: isPatientsLoading } = usePatients(undefined, 1, 1, canViewPatients);
+  const { data: leads, isLoading: isLeadsLoading } = useLeads(undefined, crmReady && canViewLeads);
+  const { data: patientsRes, isLoading: isPatientsLoading } = usePatients(undefined, 1, 1, crmReady && canViewPatients);
 
   // Greeting is computed after mount so the static render and the client agree.
   const [greeting, setGreeting] = React.useState('Welcome back');
@@ -223,6 +235,17 @@ export default function DashboardPage() {
 
   if (!canAccessModule('dashboard')) {
     return <AccessRestricted />;
+  }
+
+  // Plan not known yet, or on the way to Home: show only a loader, never CRM screens.
+  if (!crmReady) {
+    return (
+      <AppShell>
+        <div className="flex h-64 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-grove" />
+        </div>
+      </AppShell>
+    );
   }
 
   const isLoading = canViewFinancials
