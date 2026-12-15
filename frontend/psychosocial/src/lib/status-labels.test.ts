@@ -22,6 +22,11 @@ describe('status words', () => {
     expect(SENT_LINK.map((v) => statusInfo('sentLink', v).label)).toEqual(['Waiting for patient', 'Link closed', 'Done', 'Cancelled']);
   });
 
+  it('read an unknown status as Link closed', () => {
+    expect(statusInfo('sentLink', 'something_new').label).toBe('Link closed');
+    expect(statusInfo('session', '').label).toBe('Link closed');
+  });
+
   it('only ever use the five words, and never a banned or raw word', () => {
     const all = [
       ...SESSION.map((v) => statusInfo('session', v)),
