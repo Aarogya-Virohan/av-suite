@@ -14,6 +14,8 @@ import { apiClient, apiErrorCode } from '../../lib/api-client';
 import { SUSPENDED_CODE } from '../../lib/suspended';
 import { Check, Lock, Mail, Loader2, Eye, EyeOff, Building2, ChevronRight, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/brand';
+import { effectiveProductKeys, type InstalledProduct } from '../../features/hub/tools';
+import { landingPath } from '../../features/hub/home';
 import { cn } from '../../lib/cn';
 import { isOutdatedBrowser, OUTDATED_BROWSER_NOTE } from '../../lib/browser-support';
 import { ROLE_LABEL, workspacesFromError, type WorkspaceOption } from '../../lib/workspaces';
@@ -65,7 +67,18 @@ export default function LoginPage() {
       window.location.replace(goTo);
       return;
     }
-    router.replace('/dashboard');
+    // Fallback: a clinic without CRM lands on Home; if the plan cannot be read, the dashboard as before.
+    void (async () => {
+      let target: string = '/dashboard';
+      try {
+        const res = await apiClient.get('/marketplace/installed');
+        const rows = (res.data?.data ?? res.data ?? []) as InstalledProduct[];
+        target = landingPath(effectiveProductKeys(rows));
+      } catch {
+        // unknown plan: do not redirect away from the dashboard
+      }
+      router.replace(target);
+    })();
   }, [router]);
 
   useEffect(() => {
