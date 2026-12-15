@@ -11,6 +11,7 @@ afterEach(() => {
   cleanup();
   nav.replace.mockClear();
   nav.push.mockClear();
+  nav.setSearch('');
 });
 
 /** Capability sets of the three roles the clinic uses. */

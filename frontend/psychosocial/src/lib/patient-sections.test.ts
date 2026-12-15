@@ -22,8 +22,14 @@ describe('patient page sections', () => {
     expect(patientSections(['patients.view', 'screening.view'], { openRequest: true, consentWithdrawn: true })).not.toContain('action');
   });
 
-  it('gives send-only staff no results, one calm line and the schedules', () => {
-    expect(patientSections(['patients.view', 'screening.assign'], none)).toEqual(['header', 'noResults', 'schedules']);
+  it('gives send-only staff no results, one calm line, their sent links and the schedules', () => {
+    expect(patientSections(['patients.view', 'screening.assign'], none)).toEqual(['header', 'noResults', 'links', 'schedules']);
+  });
+
+  it('shows the sent links only to staff who can send but cannot see results', () => {
+    expect(patientSections(THERAPIST, none)).not.toContain('links');
+    expect(patientSections(['patients.view', 'screening.view'], none)).not.toContain('links');
+    expect(patientSections(['patients.view', 'patients.create'], none)).not.toContain('links');
   });
 
   it('shows front desk without view or assign only the header and the calm line', () => {

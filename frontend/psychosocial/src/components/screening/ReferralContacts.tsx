@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn';
 import { contactProblem, contactReach, toContactInput } from '@/lib/contacts';
 import type { ReferralContact } from '@/lib/types';
 import { Badge, Button, Card, CardHeader, FieldLabel, inputClass } from '@/components/ui/brand';
+import { PhoneInput } from '@/components/ui/PhoneInput';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { InfoNote } from './indicators';
 
@@ -138,7 +139,7 @@ function ContactForm({ contact, onSaved }: { contact: ReferralContact | null; on
   const fields: { key: keyof FormState; label: string; type?: string; hint?: string; max: number }[] = [
     { key: 'name', label: 'Name', max: 120 },
     { key: 'role', label: 'Role', hint: 'For example Clinical psychologist, Psychiatrist, GP', max: 80 },
-    { key: 'phone', label: 'Phone', type: 'tel', max: 32 },
+    { key: 'phone', label: 'Phone', max: 32 },
     { key: 'email', label: 'Email', type: 'email', max: 254 },
   ];
 
@@ -161,15 +162,26 @@ function ContactForm({ contact, onSaved }: { contact: ReferralContact | null; on
       {fields.map((f) => (
         <div key={f.key}>
           <FieldLabel htmlFor={`contact-${f.key}`}>{f.label}</FieldLabel>
-          <input
-            id={`contact-${f.key}`}
-            type={f.type ?? 'text'}
-            className={inputClass}
-            value={form[f.key]}
-            maxLength={f.max}
-            onChange={set(f.key)}
-            autoComplete="off"
-          />
+          {f.key === 'phone' ? (
+            <PhoneInput
+              id="contact-phone"
+              value={form.phone}
+              onChange={(v) => {
+                setForm((cur) => ({ ...cur, phone: v }));
+                setProblem(null);
+              }}
+            />
+          ) : (
+            <input
+              id={`contact-${f.key}`}
+              type={f.type ?? 'text'}
+              className={inputClass}
+              value={form[f.key]}
+              maxLength={f.max}
+              onChange={set(f.key)}
+              autoComplete="off"
+            />
+          )}
           {f.hint ? <p className="mt-1 text-xs text-muted">{f.hint}</p> : null}
         </div>
       ))}
