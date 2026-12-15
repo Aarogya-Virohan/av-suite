@@ -114,7 +114,7 @@ function PatientsPageContent() {
       header: 'Phone Number',
       render: (patient) => (
         <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 text-xs text-ink-2 tabular-nums">
+          <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-2 tabular-nums">
             <Phone className="h-3.5 w-3.5 text-slate-400" />
             {displayPhone(patient.phone)}
           </span>
@@ -125,7 +125,7 @@ function PatientsPageContent() {
     {
       key: 'chief_complaint',
       header: 'Chief Complaint',
-      render: (patient) => <span className="line-clamp-1 text-xs text-ink-2">{patient.chief_complaint}</span>,
+      render: (patient) => <span className="line-clamp-1 text-xs text-ink-2 max-md:line-clamp-none">{patient.chief_complaint}</span>,
     },
     {
       key: 'status',

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import type { Order } from '../../lib/list-state';
 
@@ -22,7 +22,12 @@ function Field({ label, className, children }: { label: string; className?: stri
   );
 }
 
-/** The row of sort and filter controls above a list. Two columns on a phone, one row from `sm` up. */
+/**
+ * The row of sort and filter controls above a list. From `sm` up it is one row, as ever.
+ * On a phone the controls are folded behind a "Filters" button (closed at start) so the
+ * list is the first thing on the screen. Same controls, same state, same URL; they exist
+ * once in the page. The count and Clear stay visible while it is closed.
+ */
 export function ListToolbar({
   children,
   active,
@@ -33,18 +38,36 @@ export function ListToolbar({
   active: number;
   onClear: () => void;
 }) {
+  const [open, setOpen] = React.useState(false);
+  const panelId = React.useId();
   return (
     <div
       role="group"
       aria-label="Sort and filter"
       className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap"
     >
-      {children}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          'inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas max-sm:-order-2 sm:hidden',
+          active > 0 ? 'col-span-1' : 'col-span-2',
+        )}
+      >
+        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+        {active > 0 ? `Filters (${active})` : 'Filters'}
+        <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      <div id={panelId} className={cn('contents', !open && 'max-sm:hidden')}>
+        {children}
+      </div>
       {active > 0 && (
         <button
           type="button"
           onClick={onClear}
-          className="col-span-2 inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas sm:col-span-1"
+          className="col-span-1 inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas max-sm:-order-1"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
           Clear ({active})

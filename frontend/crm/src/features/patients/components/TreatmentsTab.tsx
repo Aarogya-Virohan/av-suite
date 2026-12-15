@@ -166,13 +166,13 @@ export function TreatmentsTab({ patientId }: { patientId: string }) {
         subtitle="Log physical therapy details & exercises"
       >
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
               <FieldLabel htmlFor="tx-date">Session Date & Time *</FieldLabel>
               <input id="tx-date" {...register('treatment_date')} type="datetime-local" className={cn(inputClass, errors.treatment_date && 'border-danger')} />
               {errors.treatment_date && <p className={errorText}>{errors.treatment_date.message}</p>}
             </div>
-            <div>
+            <div className="min-w-0">
               <FieldLabel htmlFor="tx-pain">Pain Score (0 to 10)</FieldLabel>
               <input
                 id="tx-pain"

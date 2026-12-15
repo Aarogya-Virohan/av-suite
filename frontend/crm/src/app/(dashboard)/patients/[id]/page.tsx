@@ -163,17 +163,17 @@ export default function PatientWorkspacePage() {
                   <span>
                     Patient ID: <strong className="font-mono font-semibold text-ink-2">{caseId(patient.display_number)}</strong>
                   </span>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="max-sm:hidden">·</span>
                   <span>
-                    Phone: <strong className="font-semibold text-ink-2">{displayPhone(patient.phone)}</strong>
+                    Phone: <strong className="whitespace-nowrap font-semibold text-ink-2">{displayPhone(patient.phone)}</strong>
                   </span>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="max-sm:hidden">·</span>
                   <span>
                     Gender: <strong className="font-semibold capitalize text-ink-2">{patient.gender || 'Not set'}</strong>
                   </span>
                   {patient.date_of_birth && (
                     <>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="max-sm:hidden">·</span>
                       <span>
                         DOB: <strong className="font-semibold text-ink-2">{patient.date_of_birth}</strong>
                       </span>

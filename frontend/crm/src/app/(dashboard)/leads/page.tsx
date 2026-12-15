@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { PaginationBar } from '../../../components/ui/PaginationBar';
+import { cardTable } from '../../../components/ui/card-table';
 import {
   Avatar,
   Badge,
@@ -303,7 +304,7 @@ function LeadsPageContent() {
                 <>
                   <Button variant="secondary" onClick={() => setShowMonthly((v) => !v)} aria-pressed={showMonthly}>
                     <BarChart3 className="h-4 w-4" />
-                    <span className="hidden sm:inline">Monthly</span>
+                    <span className="sr-only sm:not-sr-only">Monthly</span>
                   </Button>
                   {canExportLeads && (
                     <Button
@@ -321,10 +322,10 @@ function LeadsPageContent() {
               )}
               <SegmentGroup>
                 <SegmentTab active={viewMode === 'list'} onClick={() => setViewMode('list')} icon={List}>
-                  <span className="hidden sm:inline">List</span>
+                  <span className="sr-only sm:not-sr-only">List</span>
                 </SegmentTab>
                 <SegmentTab active={viewMode === 'kanban'} onClick={() => setViewMode('kanban')} icon={LayoutGrid}>
-                  <span className="hidden sm:inline">Kanban</span>
+                  <span className="sr-only sm:not-sr-only">Kanban</span>
                 </SegmentTab>
               </SegmentGroup>
               {canCreateLead && (
@@ -449,31 +450,31 @@ function LeadsPageContent() {
               </ListToolbar>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
+              <table role="table" className={cn('w-full border-collapse text-left', cardTable.table)}>
+                <thead role="rowgroup" className={cardTable.thead}>
+                  <tr role="row" className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
                     {['Lead', 'Contact', 'Source', 'Stage'].map((h) => (
-                      <th key={h} className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      <th key={h} role="columnheader" className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                         {h}
                       </th>
                     ))}
-                    <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    <th role="columnheader" className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line-soft dark:divide-slate-800">
+                <tbody role="rowgroup" className={cn('divide-y divide-line-soft dark:divide-slate-800', cardTable.tbody)}>
                   {pageLeads.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-5 py-12 text-center text-sm text-muted">
+                    <tr role="row" className={cardTable.messageRow}>
+                      <td role="cell" colSpan={5} className={cn('px-5 py-12 text-center text-sm text-muted', cardTable.messageCell)}>
                         No leads found matching your search or filters.
                       </td>
                     </tr>
                   ) : (
                     pageLeads.map((lead) => (
-                      <tr key={lead.id}>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
+                      <tr key={lead.id} role="row" className={cardTable.row}>
+                        <td role="cell" className={cn('px-5 py-3.5', cardTable.cell)}>
+                          <div className={cn('flex items-center gap-3', cardTable.value)}>
                             <Avatar name={lead.name} size={36} />
                             <div>
                               <p className="text-sm font-semibold text-ink">{lead.name}</p>
@@ -484,30 +485,35 @@ function LeadsPageContent() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-5 py-3.5">
-                          <div className="space-y-1 text-sm text-ink-2">
+                        <td role="cell" data-label="Contact" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
+                          <div className={cn('space-y-1 text-sm text-ink-2', cardTable.value)}>
                             <div className="flex items-center gap-2">
-                              <Phone className="h-3.5 w-3.5 text-slate-400" />
-                              <span className="tabular-nums">{displayPhone(lead.phone)}</span>
+                              <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                              <span className="whitespace-nowrap tabular-nums">{displayPhone(lead.phone)}</span>
                             </div>
                             {lead.email && (
                               <div className="flex items-center gap-2">
-                                <Mail className="h-3.5 w-3.5 text-slate-400" />
+                                <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                                 <span>{lead.email}</span>
                               </div>
                             )}
                           </div>
                         </td>
-                        <td className="px-5 py-3.5">
-                          <Badge tone="neutral" className="capitalize">
-                            {sourceLabel(lead.source) || 'Unknown'}
-                          </Badge>
+                        <td role="cell" data-label="Source" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
+                          <div className={cardTable.value}>
+                            <Badge tone="neutral" className="capitalize">
+                              {sourceLabel(lead.source) || 'Unknown'}
+                            </Badge>
+                          </div>
                         </td>
-                        <td className="px-5 py-3.5">
-                          {stageSelect(lead)}
-                          {lostReasonNote(lead)}
+                        <td role="cell" data-label="Stage" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
+                          <div className={cardTable.value}>
+                            {stageSelect(lead)}
+                            {lostReasonNote(lead)}
+                          </div>
                         </td>
-                        <td className="px-5 py-3.5 text-right">
+                        <td role="cell" className={cn('px-5 py-3.5 text-right', cardTable.cell)}>
+                          <div className={cn(cardTable.value, 'max-md:text-left')}>
                           {isLost(lead) ? (
                             <span className="text-xs text-muted">Lost</span>
                           ) : !isConverted(lead) ? (
@@ -519,6 +525,7 @@ function LeadsPageContent() {
                           ) : (
                             <Badge tone="ok">Converted</Badge>
                           )}
+                          </div>
                         </td>
                       </tr>
                     ))

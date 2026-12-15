@@ -6,6 +6,8 @@ import { useInvoices } from '../../billing/api';
 import type { Invoice, InvoiceStatus } from '../../../types/api';
 import { Badge, type BadgeTone, Card } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
+import { cardTable } from '../../../components/ui/card-table';
+import { cn } from '../../../lib/cn';
 import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 
 const TONE: Record<InvoiceStatus, BadgeTone> = {
@@ -60,27 +62,37 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
         <p className="p-8 text-center text-sm text-muted">No invoices for this patient yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-line bg-canvas/60">
+          <table role="table" className={cn('w-full border-collapse text-left text-sm', cardTable.table)}>
+            <thead role="rowgroup" className={cardTable.thead}>
+              <tr role="row" className="border-b border-line bg-canvas/60">
                 {['Invoice', 'Date', 'Total', 'Paid', 'Status'].map((h) => (
-                  <th key={h} className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  <th key={h} role="columnheader" className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-line-soft">
+            <tbody role="rowgroup" className={cn('divide-y divide-line-soft', cardTable.tbody)}>
               {mine.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="px-5 py-3 font-semibold text-ink">{inv.invoice_number}</td>
-                  <td className="px-5 py-3 text-ink-2">{inv.issue_date ? dateFmt.format(new Date(inv.issue_date)) : '-'}</td>
-                  <td className="px-5 py-3 tabular-nums text-ink-2">{money(inv.total_amount)}</td>
-                  <td className="px-5 py-3 font-semibold tabular-nums text-ink">{money(inv.paid_amount)}</td>
-                  <td className="px-5 py-3">
-                    <Badge tone={TONE[inv.status] ?? 'neutral'} className="capitalize">
-                      {inv.status}
-                    </Badge>
+                <tr key={inv.id} role="row" className={cardTable.row}>
+                  <td role="cell" className={cn('px-5 py-3 font-semibold text-ink', cardTable.cell)}>
+                    <div className={cardTable.value}>{inv.invoice_number}</div>
+                  </td>
+                  <td role="cell" data-label="Date" className={cn('px-5 py-3 text-ink-2', cardTable.cell, cardTable.cellLabel)}>
+                    <div className={cardTable.value}>{inv.issue_date ? dateFmt.format(new Date(inv.issue_date)) : '-'}</div>
+                  </td>
+                  <td role="cell" data-label="Total" className={cn('px-5 py-3 tabular-nums text-ink-2', cardTable.cell, cardTable.cellLabel)}>
+                    <div className={cardTable.value}>{money(inv.total_amount)}</div>
+                  </td>
+                  <td role="cell" data-label="Paid" className={cn('px-5 py-3 font-semibold tabular-nums text-ink', cardTable.cell, cardTable.cellLabel)}>
+                    <div className={cardTable.value}>{money(inv.paid_amount)}</div>
+                  </td>
+                  <td role="cell" data-label="Status" className={cn('px-5 py-3', cardTable.cell, cardTable.cellLabel)}>
+                    <div className={cardTable.value}>
+                      <Badge tone={TONE[inv.status] ?? 'neutral'} className="capitalize">
+                        {inv.status}
+                      </Badge>
+                    </div>
                   </td>
                 </tr>
               ))}

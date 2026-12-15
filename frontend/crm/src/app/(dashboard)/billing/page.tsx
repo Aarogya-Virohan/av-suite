@@ -315,7 +315,7 @@ function BillingPageContent() {
       key: 'actions',
       header: 'Actions',
       render: (inv) => (
-        <div className="flex items-center gap-2 whitespace-nowrap">
+        <div className="flex items-center gap-2 whitespace-nowrap max-md:flex-wrap max-md:whitespace-normal">
           <button
             onClick={() => openPreview(inv, 'invoice')}
             className={cn(SMALL_ACTION, 'border border-line bg-card text-ink-2 hover:bg-canvas')}

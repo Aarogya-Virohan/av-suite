@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { cn } from '../../lib/cn';
+import { cardTable } from './card-table';
 import { Search, ChevronLeft, ChevronRight, Loader2, ArrowUp, ArrowDown, ChevronsUpDown } from 'lucide-react';
 
 export interface Column<T> {
@@ -143,15 +145,23 @@ export function DataTable<T extends { id: string }>({
       {/* Table Container */}
       <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-card dark:border-slate-800 dark:bg-slate-900">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
+          {/*
+            Below md the same table is drawn as cards (phone, 390 px): table, body, row and
+            cell become blocks, the header row is kept for screen readers but hidden, and each
+            cell shows its column header as a label (data-label). Rows are rendered once. Block
+            display drops the table semantics, so the roles are written out. From md up nothing
+            changes.
+          */}
+          <table role="table" className={cn('w-full text-left border-collapse', cardTable.table)}>
+            <thead role="rowgroup" className={cardTable.thead}>
+              <tr role="row" className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
                 {columns.map((col) => {
                   const sortable = isServerSide && !!col.sortKey && !!onSortChange;
                   const active = sortable && sort?.key === col.sortKey;
                   return (
                     <th
                       key={col.key}
+                      role="columnheader"
                       aria-sort={active ? (sort?.order === 'asc' ? 'ascending' : 'descending') : undefined}
                       className="whitespace-nowrap px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted dark:text-slate-400"
                     >
@@ -180,10 +190,13 @@ export function DataTable<T extends { id: string }>({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-line-soft text-sm dark:divide-slate-800">
+            <tbody
+              role="rowgroup"
+              className={cn('divide-y divide-line-soft text-sm dark:divide-slate-800', cardTable.tbody)}
+            >
               {isLoading ? (
-                <tr>
-                  <td colSpan={columns.length} className="px-5 py-10 text-center text-muted">
+                <tr role="row" className={cardTable.messageRow}>
+                  <td role="cell" colSpan={columns.length} className={cn('px-5 py-10 text-center text-muted', cardTable.messageCell)}>
                     <div className="flex items-center justify-center gap-2">
                       <Loader2 className="h-5 w-5 animate-spin text-grove" />
                       <span>Loading records...</span>
@@ -191,8 +204,8 @@ export function DataTable<T extends { id: string }>({
                   </td>
                 </tr>
               ) : paginatedData.length === 0 ? (
-                <tr>
-                  <td colSpan={columns.length} className="px-5 py-10 text-center text-muted">
+                <tr role="row" className={cardTable.messageRow}>
+                  <td role="cell" colSpan={columns.length} className={cn('px-5 py-10 text-center text-muted', cardTable.messageCell)}>
                     {emptyMessage}
                   </td>
                 </tr>
@@ -200,20 +213,34 @@ export function DataTable<T extends { id: string }>({
                 paginatedData.map((item) => (
                   <tr
                     key={item.id}
+                    role="row"
                     onClick={() => onRowClick && onRowClick(item)}
                     // Only rows that open something get a hover state, so read-only
                     // tables do not look clickable (C-03).
-                    className={
-                      onRowClick ? 'cursor-pointer transition-colors hover:bg-canvas/70 dark:hover:bg-slate-800/50' : undefined
-                    }
+                    className={cn(
+                      cardTable.row,
+                      onRowClick && 'cursor-pointer transition-colors hover:bg-canvas/70 dark:hover:bg-slate-800/50',
+                    )}
                   >
                     {columns.map((col) => (
-                      <td key={col.key} className="px-5 py-3.5 text-ink-2 dark:text-slate-200">
-                        {col.render
-                          ? col.render(item)
-                          : (item as Record<string, unknown>)[col.key] != null
-                          ? String((item as Record<string, unknown>)[col.key])
-                          : '-'}
+                      <td
+                        key={col.key}
+                        role="cell"
+                        data-label={col.header || undefined}
+                        className={cn(
+                          'px-5 py-3.5 text-ink-2 dark:text-slate-200',
+                          // Card cell: "LABEL  value". No header, no label: the value gets the whole line.
+                          cardTable.cell,
+                          col.header && cardTable.cellLabel,
+                        )}
+                      >
+                        <div className={cardTable.value}>
+                          {col.render
+                            ? col.render(item)
+                            : (item as Record<string, unknown>)[col.key] != null
+                            ? String((item as Record<string, unknown>)[col.key])
+                            : '-'}
+                        </div>
                       </td>
                     ))}
                   </tr>
@@ -224,7 +251,7 @@ export function DataTable<T extends { id: string }>({
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between border-t border-line px-5 py-3 text-xs dark:border-slate-800 dark:bg-slate-950/50">
+        <div className="flex items-center justify-between border-t border-line px-5 py-3 text-xs max-sm:flex-wrap max-sm:gap-y-3 dark:border-slate-800 dark:bg-slate-950/50">
           <div className="flex items-center gap-4">
             <span className="text-muted">
               Page {currentPage} of {totalPages}
@@ -235,7 +262,7 @@ export function DataTable<T extends { id: string }>({
                 <select
                   value={pageSize}
                   onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                  className="h-8 cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors hover:border-slate-300 focus:border-grove focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                  className="h-10 cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors sm:h-8 hover:border-slate-300 focus:border-grove focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                 >
                   {PAGE_SIZES.map((n) => (
                     <option key={n} value={n}>
@@ -251,7 +278,7 @@ export function DataTable<T extends { id: string }>({
               onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
               aria-label="Previous page"
-              className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+              className="grid h-10 w-10 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors sm:h-8 sm:w-8 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -259,7 +286,7 @@ export function DataTable<T extends { id: string }>({
               onClick={() => handlePageChange(Math.min(totalPages, currentPage + 1))}
               disabled={currentPage === totalPages}
               aria-label="Next page"
-              className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+              className="grid h-10 w-10 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors sm:h-8 sm:w-8 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

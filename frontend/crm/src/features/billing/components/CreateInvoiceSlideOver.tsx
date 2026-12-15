@@ -53,7 +53,7 @@ function ModeSwitch({ mode, onChange, label }: { mode: AdjustMode; onChange: (m:
           type="button"
           aria-pressed={mode === m}
           onClick={() => onChange(m)}
-          className={cn('cursor-pointer px-1.5 py-0.5 transition-colors', mode === m ? 'bg-grove text-white' : 'bg-card text-muted hover:text-ink')}
+          className={cn('cursor-pointer px-1.5 py-0.5 transition-colors max-md:min-h-10 max-md:min-w-10 max-md:text-xs', mode === m ? 'bg-grove text-white' : 'bg-card text-muted hover:text-ink')}
         >
           {m === 'amount' ? '₹' : '%'}
         </button>
@@ -330,7 +330,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                       type="button"
                       onClick={() => remove(idx)}
                       aria-label={`Remove item ${idx + 1}`}
-                      className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-danger hover:bg-danger-wash"
+                      className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg text-danger max-md:h-10 max-md:w-10 hover:bg-danger-wash"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
