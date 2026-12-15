@@ -242,7 +242,7 @@ function SettingsPageContent() {
       key: 'actions',
       header: 'Actions',
       render: (u) => (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-md:flex-wrap">
           {canEditPermissions && (
             <button
               onClick={() => setAccessUser(u)}
