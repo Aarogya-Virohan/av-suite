@@ -104,16 +104,41 @@ test('repeat: pick a month, up to 12 months ahead', async ({ page, request }) =>
   await expect(drawer.getByLabel('Link expires after')).toHaveCount(0);
   await expect(drawer.getByText('The link works for 24 hours from the moment you create it.')).toBeVisible();
   await drawer.getByText('PHQ-9', { exact: false }).first().click();
-  for (const name of ['Just once', 'Every 2 weeks', 'Every 4 weeks', 'Every 6 months']) {
+  await expect(drawer.getByRole('radio', { name: 'Just once' })).toBeChecked();
+  await expect(drawer.getByRole('radio', { name: 'Every 4 weeks' })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Repeat', exact: true }).click();
+  for (const name of ['Just once', 'Every 2 weeks', 'Every 4 weeks', 'Every 6 months', 'Choose a date']) {
     await expect(drawer.getByRole('radio', { name })).toHaveCount(1);
   }
-  await drawer.getByText('Pick a month or date').click();
+  // Selecting a gap changes colours only: no chip moves or changes size.
+  const chips = ['Every 2 weeks', 'Every 4 weeks', 'Every 6 months'].map((name) =>
+    drawer.locator('label').filter({ has: page.getByRole('radio', { name }) }),
+  );
+  const sizes = async () => Promise.all(chips.map((c) => c.boundingBox()));
+  const before = await sizes();
+  await chips[0].click();
+  await expect(drawer.getByRole('radio', { name: 'Every 2 weeks' })).toBeChecked();
+  expect(await sizes()).toEqual(before);
+  expect(before[0]!.height).toBe(before[2]!.height);
+  await drawer.getByText('Choose a date', { exact: true }).click();
+  await expect(drawer.getByText('Choose a date to see when it is due again.')).toBeVisible();
+  // Closed without a date: back to the last gap, never stuck on an empty date.
+  await drawer.getByRole('button', { name: 'Hide calendar' }).click();
+  await expect(drawer.getByRole('radio', { name: 'Every 2 weeks' })).toBeChecked();
+  await expect(drawer.getByRole('group', { name: 'Month' })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Show calendar' }).click();
   await drawer.getByRole('button', { name: 'Create link' }).click();
   await expect(drawer.getByRole('alert')).toHaveText('Please choose a date.');
   const months = drawer.getByRole('group', { name: 'Month' }).getByRole('button');
   await expect(months).toHaveCount(12);
   await months.nth(6).click();
   await expect(drawer.getByText(/Due again on .* then every 7 months until you stop it\./)).toBeVisible();
+  // Closed with a date: the date stays chosen and shows on the row.
+  await drawer.getByText('Choose a date', { exact: true }).click();
+  await expect(drawer.getByRole('group', { name: 'Month' })).toHaveCount(0);
+  await expect(drawer.getByRole('radio', { name: 'Choose a date' })).toBeChecked();
+  await expect(drawer.getByText(/Due again on .* then every 7 months until you stop it\./)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Show calendar' }).click();
   await drawer.getByText(/Due again on/).scrollIntoViewIfNeeded();
   await shot(page, 'link-8-repeat-picker');
   await drawer.getByLabel('Date', { exact: true }).fill('2020-01-01');

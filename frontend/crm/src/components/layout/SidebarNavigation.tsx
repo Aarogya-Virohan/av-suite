@@ -147,6 +147,8 @@ export function SidebarNavigation() {
           onClick={toggleSidebar}
           className={cn(
             'cursor-pointer rounded-md p-1 text-[#aab2d6] hover:bg-white/10 hover:text-white',
+            // Phones: a 40 px tap target (the icon stays the same size).
+            'max-md:grid max-md:min-h-10 max-md:min-w-10 max-md:place-items-center',
             // z-10: when collapsed the button sits over the nav list, which
             // otherwise paints on top of it and swallows the click.
             !isSidebarOpen && 'absolute -right-0 top-[76px] z-10',
@@ -178,7 +180,7 @@ export function SidebarNavigation() {
                     aria-current={isActive ? 'page' : undefined}
                     onClick={closeOnPhone}
                     className={cn(
-                      'relative flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-sm font-medium transition-colors',
+                      'relative flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-sm font-medium transition-colors max-md:min-h-10',
                       isActive
                         ? 'bg-gradient-to-r from-lime/15 to-lime/[0.02] font-semibold text-white'
                         : 'text-[#c3c9e6] hover:bg-white/[0.07] hover:text-white',
@@ -224,7 +226,7 @@ export function SidebarNavigation() {
                     href={state.href}
                     data-tool={tool.key}
                     className={cn(
-                      'relative flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-sm font-medium text-[#c3c9e6] transition-colors hover:bg-white/[0.07] hover:text-white',
+                      'relative flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-sm font-medium text-[#c3c9e6] transition-colors hover:bg-white/[0.07] hover:text-white max-md:min-h-10',
                       !isSidebarOpen && 'justify-center px-0',
                     )}
                     title={!isSidebarOpen ? tool.label : undefined}
@@ -242,7 +244,7 @@ export function SidebarNavigation() {
                   aria-disabled="true"
                   title={`${tool.label}: ${reason}`}
                   className={cn(
-                    'flex cursor-not-allowed items-center gap-3 rounded-[9px] px-3 py-2 text-sm font-medium text-[#c3c9e6] opacity-50',
+                    'flex cursor-not-allowed items-center gap-3 rounded-[9px] px-3 py-2 text-sm font-medium text-[#c3c9e6] opacity-50 max-md:min-h-10',
                     !isSidebarOpen && 'justify-center px-0',
                   )}
                 >
