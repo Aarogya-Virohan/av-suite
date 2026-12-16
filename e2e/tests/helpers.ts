@@ -1,5 +1,5 @@
 import { expect, Locator, Page, TestInfo } from "@playwright/test";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Targets. Defaults = the container stack from scripts/local-stack.sh.
@@ -61,7 +61,7 @@ export async function shot(page: Page, info: TestInfo, flow: string, caption: st
   );
 }
 
-/** Every AV app uses the same email + password form. */
+/** Sign in through the form. Every AV app uses the same email + password form. Tests start signed in (see global-setup.ts); only the login test needs this. */
 export async function login(page: Page, baseUrl: string) {
   await page.goto(`${baseUrl}/login`);
   await page.locator('input[type="email"]').fill(T.email);
@@ -71,8 +71,12 @@ export async function login(page: Page, baseUrl: string) {
   await page.waitForLoadState("networkidle");
 }
 
-/** API helper with a fresh token (for lookups the UI step does not show). */
-export async function apiToken(): Promise<string> {
+/** Where global-setup.ts keeps the one sign-in of this run. */
+export const STATE_FILE = join(__dirname, "..", "out", "auth", "state.json");
+export const SESSION_FILE = join(__dirname, "..", "out", "auth", "session.json");
+
+/** One sign-in over the API (counts as one try on the sign-in limiter). */
+export async function signInOverApi(): Promise<string> {
   const res = await fetch(`${T.api}/api/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -82,6 +86,35 @@ export async function apiToken(): Promise<string> {
   const token = body.access_token ?? body.data?.access_token;
   if (!token) throw new Error(`login failed: ${res.status}`);
   return token;
+}
+
+function stillValid(token: string): boolean {
+  try {
+    const exp = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).exp as number | undefined;
+    return !exp || exp * 1000 > Date.now() + 60_000;
+  } catch {
+    return false;
+  }
+}
+
+let cachedToken: string | null = null;
+
+/** API token of the demo user: the one from this run's sign-in, signed in again only if it is gone or about to end. */
+export async function apiToken(): Promise<string> {
+  if (cachedToken && stillValid(cachedToken)) return cachedToken;
+  if (existsSync(SESSION_FILE)) {
+    try {
+      const saved = JSON.parse(readFileSync(SESSION_FILE, "utf8")) as { api: string; email: string; token: string };
+      if (saved.api === T.api && saved.email === T.email && stillValid(saved.token)) {
+        cachedToken = saved.token;
+        return cachedToken;
+      }
+    } catch {
+      // unreadable: sign in again below
+    }
+  }
+  cachedToken = await signInOverApi();
+  return cachedToken;
 }
 
 /** Shared patient for the invoice / Rx / screening flows (created once via the API). */
