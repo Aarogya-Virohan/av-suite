@@ -22,6 +22,8 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 GET_ATTEMPTS = 3
 RETRY_DELAY = 0.3
 PAGE = 100
+# Subscription states after which Razorpay never debits again.
+FINAL_STATUSES = frozenset({"cancelled", "completed", "expired"})
 
 # Tests put an httpx.MockTransport here. None means the real network.
 transport: httpx.AsyncBaseTransport | None = None

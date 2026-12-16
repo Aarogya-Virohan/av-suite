@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 
 from app.core.database import AsyncSessionLocal
 from app.models.subscription import CheckoutSession, SubscriptionPayment
-from app.services.subscriptions import checkout, razorpay, webhooks
+from app.services.subscriptions import checkout, razorpay, replacements, webhooks
 from app.services.subscriptions.settings import payment_config
 from app.services.subscriptions.settle import EMAIL_TAKEN, _lock, settle
 
@@ -42,6 +42,7 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
         "unprocessed_events": 0,
         "not_provisioned": 0,
         "old_checkouts": 0,
+        "old_to_cancel": 0,
         "errors": 0,
     }
     if payment_config() is None:
@@ -105,8 +106,23 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
             if apply:
                 await step(lambda i=session_id, s=subscription_id: _close(i, s))
 
-    for part in (recent, events, unfinished, old):
+    async def replaced() -> None:
+        due, unbought = await replacements.pending()
+        for event_pk in due:
+            counts["old_to_cancel"] += 1
+            if apply and not await replacements.process(event_pk):
+                counts["errors"] += 1
+        if apply:
+            for event_pk in unbought:
+                await step(lambda e=event_pk: replacements.close_unbought(e))
+
+    for part in (recent, events, unfinished, old, replaced):
         await step(part)
+    logger.info(
+        "Subscription reconciliation (%s): %s",
+        "apply" if apply else "dry run",
+        " ".join(f"{name}={number}" for name, number in counts.items()),
+    )
     return counts
 
 

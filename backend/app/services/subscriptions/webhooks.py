@@ -149,7 +149,11 @@ async def _handle(kind: str, entity_id: str | None) -> _Outcome:
 def _claim(event_pk: UUID):
     return (
         select(WebhookEvent)
-        .where(WebhookEvent.id == event_pk, WebhookEvent.processed_at.is_(None))
+        .where(
+            WebhookEvent.id == event_pk,
+            WebhookEvent.provider == PROVIDER,
+            WebhookEvent.processed_at.is_(None),
+        )
         .with_for_update(skip_locked=True)
     )
 
@@ -211,6 +215,7 @@ async def stale_events(limit: int | None, exclude: UUID | None = None) -> list[U
     statement = (
         select(WebhookEvent.id)
         .where(
+            WebhookEvent.provider == PROVIDER,
             WebhookEvent.processed_at.is_(None),
             WebhookEvent.received_at < datetime.now(timezone.utc) - STALE_AFTER,
         )

@@ -25,7 +25,7 @@ from app.models.subscription import CheckoutSession, Subscription, SubscriptionP
 from app.models.user import User
 from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
 from app.services.credentials import add_audit, check_password_policy
-from app.services.subscriptions import entitlements, errors, plans, razorpay
+from app.services.subscriptions import entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
 from app.services.subscriptions.settle import FINAL_STATUSES, _lock, cut, moment, settle
 from app.services.subscriptions.states import gstin_matches, normalize_state
@@ -74,6 +74,12 @@ def _payment_received() -> BaseAppException:
         "Your earlier payment was received. Please refresh to see your tools.",
         "PAYMENT_RECEIVED",
         409,
+    )
+
+
+def _already_active() -> BaseAppException:
+    return BaseAppException(
+        "These tools are already active for your clinic.", "ALREADY_ACTIVE", 409
     )
 
 
@@ -177,9 +183,62 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
     return _view(session, plan)
 
 
+async def _running(clinic_id: UUID, plan_id: UUID) -> list[tuple[str, str, set[str]]]:
+    """(Razorpay id, status, products) of this clinic's subscriptions that may
+    still debit and share a product with the plan."""
+    async with AsyncSessionLocal() as db:
+        plan = await db.get(SubscriptionPlan, plan_id)
+        if plan is None:
+            return []
+        rows = (
+            await db.execute(
+                select(
+                    Subscription.razorpay_subscription_id,
+                    Subscription.status,
+                    SubscriptionPlan.product_ids,
+                )
+                .join(SubscriptionPlan, SubscriptionPlan.id == Subscription.plan_id)
+                .where(
+                    Subscription.clinic_id == clinic_id,
+                    Subscription.status.not_in(FINAL_STATUSES),
+                    Subscription.cancel_at_period_end.is_(False),
+                )
+            )
+        ).all()
+    wanted = set(plan.product_ids)
+    return [(sid, state, set(ids)) for sid, state, ids in rows if wanted & set(ids)]
+
+
+async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
+    """Guard against paying twice. Asks Razorpay about every subscription that
+    overlaps the plan, then returns those to replace once the new one is paid."""
+    running = await _running(clinic_id, plan_id)
+    if not running:
+        return []
+    try:
+        results = [await settle(sid) for sid, _, _ in running]
+    except razorpay.RazorpayError as exc:
+        raise errors.provider_unavailable() from exc
+    if any(result.applied for result in results):
+        raise _payment_received()
+
+    running = await _running(clinic_id, plan_id)  # settle refreshed the states
+    collecting: set[str] = set()
+    for _, state, products in running:
+        if state not in replacements.REPLACEABLE:
+            collecting |= products
+    async with AsyncSessionLocal() as db:
+        plan = await db.get(SubscriptionPlan, plan_id)
+    # Even with under 7 days left: a renewal may be on its way.
+    if set(plan.product_ids) <= collecting:
+        raise _already_active()
+    return [sid for sid, state, _ in running if state in replacements.REPLACEABLE]
+
+
 async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutBody) -> dict:
     """One open checkout per clinic: the same plan is handed back, another one
     replaces it only after Razorpay says the old one was not paid."""
+    to_replace = await _check_running(clinic_id, body.plan_id)
     for _ in range(WAIT_STEPS):
         old: CheckoutSession | None = None
         new: CheckoutSession | None = None
@@ -205,9 +264,7 @@ async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutB
                     db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
                 )
                 if len(lasting) == len(set(products)):
-                    raise BaseAppException(
-                        "These tools are already active for your clinic.", "ALREADY_ACTIVE", 409
-                    )
+                    raise _already_active()
                 already = await entitlements.active_products(db, clinic_id, products)
 
                 current = await db.scalar(
@@ -230,12 +287,16 @@ async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutB
                     )
                     db.add(new)
                     await db.flush()
+                    for old_id in to_replace:
+                        await replacements.remember(db, new.id, old_id)
                 elif current.razorpay_subscription_id is None:
                     if current.created_at > _now() - IN_FLIGHT:
                         waiting = True
                     else:  # an abandoned attempt: nobody ever received it
                         current.status = "expired"
                 elif current.plan_id == plan.id and current.expires_at > _now():
+                    for old_id in to_replace:
+                        await replacements.remember(db, current.id, old_id)
                     return _view(current, plan, already)
                 else:
                     old = current

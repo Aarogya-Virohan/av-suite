@@ -19,6 +19,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -36,7 +37,7 @@ from app.models.user import User
 from app.services.clinic_provisioning import create_clinic_with_admin
 from app.services.credentials import add_audit
 from app.services.platform_audit import record_platform_audit
-from app.services.subscriptions import entitlements, invoices, razorpay
+from app.services.subscriptions import entitlements, invoices, razorpay, replacements
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ DETAILS_REMOVED = "DETAILS_REMOVED"
 AMOUNT_MISMATCH = "AMOUNT_MISMATCH"
 NO_PERIOD = "NO_PAID_PERIOD"
 CODE_RETRIES = 3
-FINAL_STATUSES = frozenset({"cancelled", "completed", "expired"})
+FINAL_STATUSES = razorpay.FINAL_STATUSES
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,8 @@ class SettleResult:
     known: bool
     paid: bool = False  # a captured payment of the right amount exists
     status: str | None = None  # checkout session status after this run
+    applied: int = 0  # payments that gave access in this run
+    replaced: tuple[UUID, ...] = ()  # old subscriptions to cancel now
 
 
 def cut(value: object, size: int = 20) -> str:
@@ -119,7 +122,11 @@ async def settle(subscription_id: str) -> SettleResult:
     remote, found = await _gather(subscription_id)
     async with AsyncSessionLocal() as db:
         async with db.begin():
-            return await _apply(db, subscription_id, remote, found)
+            result = await _apply(db, subscription_id, remote, found)
+    # After the commit: these call Razorpay, and a failure must not undo the purchase.
+    for event_pk in result.replaced:
+        await replacements.process(event_pk)
+    return result
 
 
 async def _lock(db: AsyncSession, model: type, *where: Any):
@@ -192,6 +199,7 @@ async def _apply(
             good.append((invoice, row))
 
     paid_any = bool(good) or any_applied
+    applied, replaced = 0, []
     # Money that matches nothing gives no access, but the checkout must not stay
     # open: it would block the clinic's next one and never be cleaned up.
     if found and not paid_any and checkout.status in ("created", "expired", "failed"):
@@ -225,6 +233,7 @@ async def _apply(
             db.add(subscription)
             await db.flush()
         _refresh_subscription(subscription, remote)
+        replaced_earlier = await replacements.is_armed(db, subscription_id)
 
         for row, start, end in periods:
             first = not any_applied
@@ -274,11 +283,24 @@ async def _apply(
                 checkout.provisioned_at = datetime.now(timezone.utc)
                 checkout.razorpay_payment_id = row.razorpay_payment_id
                 checkout.last_error = None
+            if first:
+                replaced += await replacements.arm(
+                    db, checkout=checkout, plan=plan, new=subscription
+                )
+            elif replaced_earlier:
+                await replacements.note_charge(db, row)
+            applied += 1
             any_applied = True
             await db.flush()
 
     await db.flush()
-    return SettleResult(known=True, paid=paid_any, status=checkout.status)
+    return SettleResult(
+        known=True,
+        paid=paid_any,
+        status=checkout.status,
+        applied=applied,
+        replaced=tuple(replaced),
+    )
 
 
 def _refresh_subscription(subscription: Subscription, remote: dict) -> None:
