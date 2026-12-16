@@ -4,6 +4,9 @@
 #
 #   AV_SEED_PASSWORD='...' e2e/scripts/local-stack.sh [--build]
 #
+# The frontends are built with the tool addresses (NEXT_PUBLIC_*_APP_URL, see
+# frontend/crm/src/lib/hub.ts), so the CRM shows the tool links as it does live.
+#
 # Needs: a Postgres you can reach as DATABASE_URL's server (default
 # postgres@localhost:5433), the backend venv active (python with
 # requirements.txt), Node 22. --build runs npm ci + next build per app first.
@@ -43,7 +46,11 @@ if [[ "${1:-}" == "--build" ]]; then
   for app in "${!PORT[@]}"; do
     echo "== build $app"
     (cd "$ROOT/frontend/$app" && npx -y npm@11 ci >/dev/null \
-      && echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local \
+      && printf '%s\n' "NEXT_PUBLIC_API_URL=http://localhost:8000" \
+           "NEXT_PUBLIC_CRM_APP_URL=http://localhost:${PORT[crm]}" \
+           "NEXT_PUBLIC_POSTURE_APP_URL=http://localhost:${PORT[posture-tool]}" \
+           "NEXT_PUBLIC_EXERCISE_APP_URL=http://localhost:${PORT[exercise-library]}" \
+           "NEXT_PUBLIC_SCREENING_APP_URL=http://localhost:${PORT[psychosocial]}" > .env.local \
       && npx next build >/tmp/av-build-$app.log 2>&1) || { tail -30 /tmp/av-build-$app.log; exit 1; }
   done
 fi
@@ -51,7 +58,9 @@ fi
 ORIGINS=""
 for app in "${!PORT[@]}"; do ORIGINS+="http://localhost:${PORT[$app]},"; done
 echo "== API :8000"
-(cd "$ROOT/backend" && CORS_ORIGINS="${ORIGINS%,}" setsid nohup uvicorn app.main:app --port 8000 </dev/null >/tmp/av-api.log 2>&1 &)
+# Local API only: the psychosocial e2e creates its own clinics (self sign-up) and
+# needs the marketplace writes. Both stay off everywhere else.
+(cd "$ROOT/backend" && CORS_ORIGINS="${ORIGINS%,}" SELF_SIGNUP_ENABLED=true MARKETPLACE_WRITES_ENABLED=true setsid nohup uvicorn app.main:app --port 8000 </dev/null >/tmp/av-api.log 2>&1 &)
 for app in "${!PORT[@]}"; do
   echo "== $app :${PORT[$app]}"
   (cd "$ROOT/frontend/$app" && setsid nohup npx next start -p "${PORT[$app]}" </dev/null >"/tmp/av-web-$app.log" 2>&1 &)
