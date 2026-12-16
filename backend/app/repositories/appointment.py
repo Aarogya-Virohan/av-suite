@@ -60,11 +60,15 @@ class AppointmentRepository(BaseRepository[Appointment]):
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
 
-    async def get_by_id(self, id: UUID, **kwargs) -> Appointment | None:
+    async def get_by_id(
+        self, id: UUID, *, include_deleted: bool = False, **kwargs
+    ) -> Appointment | None:
         statement = select(Appointment).options(
             joinedload(Appointment.patient),
             joinedload(Appointment.therapist)
-        ).where(Appointment.id == id, Appointment.deleted_at.is_(None))
+        ).where(Appointment.id == id)
+        if not include_deleted:
+            statement = statement.where(Appointment.deleted_at.is_(None))
         
         for key, value in kwargs.items():
             statement = statement.where(getattr(Appointment, key) == value)
