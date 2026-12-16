@@ -35,7 +35,7 @@ from app.models.psychosocial import (
 )
 from app.models.user import User
 from app.repositories.audit import AuditLogRepository
-from app.screening.consent import CONSENT_TEXT_VERSION
+from app.screening.consent import CONSENT_TEXT_VERSION, allowed_versions
 from app.screening import registry
 from app.screening.registry import get_instrument
 from app.screening.scoring import ScoringError, score
@@ -170,7 +170,8 @@ def consent_satisfied(consent: PsychosocialConsent | None) -> bool:
     return (
         consent is not None
         and consent.status == "granted"
-        and consent.text_version == CONSENT_TEXT_VERSION
+        # One approved wording per language; a yes on either counts for both.
+        and consent.text_version in allowed_versions()
     )
 
 
@@ -889,7 +890,7 @@ async def answer_consent_request(
         if request.status == choice:
             return request
         raise error(status.HTTP_409_CONFLICT, "ALREADY_ANSWERED", "You have already answered this request.")
-    if accept and text_version != CONSENT_TEXT_VERSION:
+    if accept and text_version not in allowed_versions():
         raise error(
             status.HTTP_409_CONFLICT,
             "CONSENT_TEXT_CHANGED",
@@ -906,7 +907,7 @@ async def answer_consent_request(
                 patient_id=request.patient_id,
                 assignment_id=None,
                 status="granted",
-                text_version=CONSENT_TEXT_VERSION,
+                text_version=text_version,
                 recorded_at=now,
             )
         )
@@ -919,7 +920,7 @@ async def answer_consent_request(
         entity_type="psychosocial_consent_request",
         entity_id=request.id,
         details={"patient_id": str(request.patient_id)}
-        | ({"text_version": CONSENT_TEXT_VERSION} if accept else {}),
+        | ({"text_version": text_version} if accept else {}),
     )
     return request
 
@@ -1191,9 +1192,21 @@ async def require_consent(db: AsyncSession, assignment: PsychosocialAssignment) 
         raise error(status.HTTP_403_FORBIDDEN, "CONSENT_REQUIRED", "Please confirm consent before starting.")
 
 
+async def patient_language(db: AsyncSession, clinic_id: uuid.UUID, patient_id: uuid.UUID) -> str | None:
+    """The language code the patient chose on the patient form, or None.
+
+    Returned to the public pages only to pick a start language. It is never
+    written from here.
+    """
+    from app.i18n import normalize_language
+
+    code = await db.scalar(select(Patient.preferred_language).where(Patient.id == patient_id, Patient.clinic_id == clinic_id))
+    return normalize_language(code)
+
+
 async def record_consent(db: AsyncSession, token: str, text_version: str) -> PsychosocialAssignment:
     assignment = await resolve_token(db, token)
-    if text_version != CONSENT_TEXT_VERSION:
+    if text_version not in allowed_versions():
         raise error(
             status.HTTP_409_CONFLICT,
             "CONSENT_TEXT_CHANGED",
@@ -1209,7 +1222,7 @@ async def record_consent(db: AsyncSession, token: str, text_version: str) -> Psy
             patient_id=assignment.patient_id,
             assignment_id=assignment.id,
             status="granted",
-            text_version=CONSENT_TEXT_VERSION,
+            text_version=text_version,
             recorded_at=utcnow(),
         )
     )
@@ -1221,7 +1234,7 @@ async def record_consent(db: AsyncSession, token: str, text_version: str) -> Psy
         action="psychosocial.consent_granted",
         entity_type="psychosocial_assignment",
         entity_id=assignment.id,
-        details={"patient_id": str(assignment.patient_id), "text_version": CONSENT_TEXT_VERSION},
+        details={"patient_id": str(assignment.patient_id), "text_version": text_version},
     )
     return assignment
 

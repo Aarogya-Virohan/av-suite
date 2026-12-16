@@ -35,3 +35,65 @@ CONSENT_PARAGRAPHS: tuple[str, ...] = (
     "also ask your healthcare provider to delete your past answers from their "
     "system at any time.",
 )
+
+
+# ---------------------------------------------------------------------------
+# Languages
+#
+# English is the text the founders approved. Another language is filled in
+# only with a text they have approved word for word; until then its entry is
+# empty and the patient reads the English text (the page says so in the
+# patient's language). A language is never half filled: all paragraphs and
+# the title must be there, or the whole entry counts as empty.
+#
+# The stored text_version tells which wording the patient saw:
+#   English -> CONSENT_TEXT_VERSION, exactly as before (nobody is asked again)
+#   other   -> "<CONSENT_TEXT_VERSION>-<code>", for example "2026-12-09.pilot2-hi"
+# A consent given on either wording counts for both.
+# ---------------------------------------------------------------------------
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ConsentText:
+    title: str
+    paragraphs: tuple[str, ...]
+
+    def is_complete(self) -> bool:
+        return (
+            bool(self.title.strip())
+            and len(self.paragraphs) == len(CONSENT_PARAGRAPHS)
+            and all(p.strip() for p in self.paragraphs)
+        )
+
+
+CONSENT_TEXTS: dict[str, ConsentText] = {
+    "en": ConsentText(CONSENT_TITLE, CONSENT_PARAGRAPHS),
+    # Hindi: waiting for the founders' approval. Leave empty until then.
+    "hi": ConsentText("", ()),
+}
+
+
+def version_for(lang: str) -> str:
+    return CONSENT_TEXT_VERSION if lang == "en" else f"{CONSENT_TEXT_VERSION}-{lang}"
+
+
+def available_languages() -> tuple[str, ...]:
+    """Languages whose consent text is complete. English is always first."""
+    return tuple(code for code, text in CONSENT_TEXTS.items() if text.is_complete())
+
+
+def allowed_versions() -> frozenset[str]:
+    """Every text_version that may be recorded or counts as given consent."""
+    return frozenset(version_for(code) for code in available_languages())
+
+
+def consent_for(lang: str | None) -> tuple[str, str, ConsentText]:
+    """(language served, text_version, text) for the language asked for.
+
+    A language without an approved text is served in English.
+    """
+    code = (lang or "en").lower()
+    if code in available_languages():
+        return code, version_for(code), CONSENT_TEXTS[code]
+    return "en", CONSENT_TEXT_VERSION, CONSENT_TEXTS["en"]
