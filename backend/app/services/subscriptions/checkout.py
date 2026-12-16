@@ -27,7 +27,14 @@ from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
 from app.services.credentials import add_audit, check_password_policy
 from app.services.subscriptions import entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
-from app.services.subscriptions.settle import FINAL_STATUSES, _lock, cut, moment, settle
+from app.services.subscriptions.settle import (
+    FINAL_STATUSES,
+    NO_PERIOD,
+    _lock,
+    cut,
+    moment,
+    settle,
+)
 from app.services.subscriptions.states import gstin_matches, normalize_state
 
 logger = logging.getLogger(__name__)
@@ -235,9 +242,33 @@ async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
     return [sid for sid, state, _ in running if state in replacements.REPLACEABLE]
 
 
+async def _check_unapplied(clinic_id: UUID) -> None:
+    """Money taken whose paid period was not known yet gave no access and made no
+    subscription row. Try it again, and do not take a second payment meanwhile."""
+    async with AsyncSessionLocal() as db:
+        waiting = (
+            await db.scalars(
+                select(CheckoutSession.razorpay_subscription_id).where(
+                    CheckoutSession.clinic_id == clinic_id,
+                    CheckoutSession.status == "paid",
+                    CheckoutSession.last_error == NO_PERIOD,
+                )
+            )
+        ).all()
+    if not waiting:
+        return
+    try:
+        for subscription_id in waiting:
+            await settle(subscription_id)
+    except razorpay.RazorpayError as exc:
+        raise errors.provider_unavailable() from exc
+    raise _payment_received()
+
+
 async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutBody) -> dict:
     """One open checkout per clinic: the same plan is handed back, another one
     replaces it only after Razorpay says the old one was not paid."""
+    await _check_unapplied(clinic_id)
     to_replace = await _check_running(clinic_id, body.plan_id)
     for _ in range(WAIT_STEPS):
         old: CheckoutSession | None = None

@@ -245,3 +245,35 @@ async def test_wrong_amount_does_not_block_the_next_checkout(shop, fake):
     assert (await shop.session(old["checkout_id"])).status == "paid"
     assert await shop.products(clinic.id) == {}
     assert (await shop.buy(new_plan, headers)).status_code == 201
+
+
+async def test_paid_without_a_period_blocks_a_second_payment(shop, fake):
+    plan, other = await shop.plan(), await shop.plan(("psycho-social-screening",))
+    clinic, headers = await shop.clinic()
+    data = (await shop.buy(plan, headers)).json()["data"]
+    sub_id = data["razorpay_subscription_id"]
+    # Captured, but the invoice has no billing_end and the subscription is not active yet.
+    payment_id = fake.pay(sub_id, amount=plan.total_paise, status="authenticated")
+    invoice = fake.invoices[fake.payments[payment_id]["invoice_id"]]
+    end = invoice.pop("billing_end")
+    await settle(sub_id)
+    stuck = await shop.session(data["checkout_id"])
+    assert (stuck.status, stuck.last_error) == ("paid", "NO_PAID_PERIOD")
+
+    for wanted in (plan, other):
+        response = await shop.buy(wanted, headers)
+        assert response.status_code == 409 and "PAYMENT_RECEIVED" in response.text
+    fake.fail.extend([("GET", "subscriptions")] * 3)
+    assert (await shop.buy(plan, headers)).status_code == 502
+    assert fake.of("POST", "subscriptions") == 1
+    assert await shop.products(clinic.id) == {}
+
+    # The period arrives: the next attempt settles it and still takes no money.
+    invoice["billing_end"] = end
+    response = await shop.buy(other, headers)
+    assert response.status_code == 409 and "PAYMENT_RECEIVED" in response.text
+    assert (await shop.products(clinic.id))["posture-tool"].status == "enabled"
+    done = await shop.session(data["checkout_id"])
+    assert (done.status, done.last_error) == ("provisioned", None)
+    assert fake.of("POST", "subscriptions") == 1
+    assert (await shop.buy(other, headers)).status_code == 201
