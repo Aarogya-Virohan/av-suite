@@ -691,7 +691,9 @@ async def test_api_answers_never_contain_the_new_user_columns(client: AsyncClien
             ),
         }
         for label, response in answers.items():
-            assert response.status_code == 200, (label, response.status_code, response.text[:200])
+            # AUTH-b: with two-step on, the password step answers with a challenge, not a token.
+            expected = 400 if label == "login" else 200
+            assert response.status_code == expected, (label, response.status_code, response.text[:200])
             body = response.json()
             assert not (set(_keys(body)) & FORBIDDEN_KEYS), label
             lowered = response.text.lower()

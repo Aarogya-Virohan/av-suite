@@ -9,6 +9,8 @@ from app.api.v1 import (
     platform_auth,
     platform_api,
     platform_clinic_admin,
+    platform_two_step,
+    two_step_login,
     exercises,
     exercise_templates,
     patients,
@@ -40,9 +42,11 @@ api_router = APIRouter()
 api_router.include_router(platform_api.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_clinic_admin.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_auth.router, prefix="/platform", tags=["Platform authentication"])
+api_router.include_router(platform_two_step.router, prefix="/platform", tags=["Platform API"])
 
 # --- Existing routers (unchanged) ---
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
+api_router.include_router(two_step_login.router, prefix="/two-step", tags=["Two-step sign-in"])
 api_router.include_router(exercises.router, prefix="/exercises", tags=["Exercises"])
 api_router.include_router(
     exercise_templates.router, prefix="/exercise-templates", tags=["Exercise templates"]
