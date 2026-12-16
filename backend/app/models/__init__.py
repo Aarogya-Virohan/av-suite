@@ -42,6 +42,7 @@ from app.models.psychosocial import (
 )
 from app.models.clinic_fee_item import ClinicFeeItem
 from app.models.document_numbering import DocumentCounter, PsychosocialReport
+from app.models.user_security import PasswordResetToken, UserRecoveryCode
 from app.models.subscription import (
     CheckoutSession,
     Subscription,
@@ -65,6 +66,8 @@ __all__ = [
     "Organization",
     "OrganizationMembership",
     "User",
+    "UserRecoveryCode",
+    "PasswordResetToken",
     "Membership",
     "UserPermission",
     "Product",

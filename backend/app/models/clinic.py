@@ -17,6 +17,9 @@ class Clinic(Base, TimestampMixin):
         CheckConstraint(
             "logo_bg_mode IN ('as_is', 'white', 'transparent')", name="ck_clinics_logo_bg_mode"
         ),
+        CheckConstraint(
+            "mfa_policy IN ('optional', 'admins', 'everyone')", name="ck_clinics_mfa_policy"
+        ),
         UniqueConstraint("code", name="uq_clinics_code"),
         # D-047: globally unique whatever the letter case (ADP and adp are one code).
         Index("uq_clinics_code_lower", text("lower(code)"), unique=True),
@@ -66,6 +69,11 @@ class Clinic(Base, TimestampMixin):
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     logo_bg_mode: Mapped[str] = mapped_column(
         String(12), nullable=False, default="as_is", server_default="as_is"
+    )
+    # Who must use two-step login in this clinic (lane AUTH-a: column only,
+    # nothing reads it yet): optional | admins | everyone.
+    mfa_policy: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="optional", server_default="optional"
     )
     plan_tier: Mapped[ClinicPlanTier] = mapped_column(
         Enum(
