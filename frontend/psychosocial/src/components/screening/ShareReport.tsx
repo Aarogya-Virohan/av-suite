@@ -6,6 +6,7 @@ import { Check, Copy, Eye, Loader2, MessageCircle, Plus, Share2, Trash2, X } fro
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
+import { dateText, supportedLang, t } from '@/lib/i18n';
 import type { Patient, ShareOptions, SharedReport, SharedReportCreated, ShareState } from '@/lib/types';
 import { reportMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, Card, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -199,12 +200,14 @@ function ShareReady({ patient, created }: { patient: Patient | null; created: Sh
   const me = useMe();
   const [copied, setCopied] = useState(false);
   const url = typeof window === 'undefined' ? created.report_path : `${window.location.origin}${BASE_PATH}${created.report_path}`;
+  const patientLang = supportedLang(patient?.preferred_language) ?? 'en';
   const message = reportMessage({
-    firstName: patient?.first_name ?? 'there',
+    firstName: patient?.first_name ?? t(patientLang, 'wa.there'),
     clinicName: me.active_workspace?.name ?? 'your clinic',
     url,
-    expires: formatDate(created.share.expires_at),
+    expires: dateText(patientLang, created.share.expires_at),
     birthYear: created.share.birth_year_check,
+    lang: patientLang,
   });
   const wa = whatsappLink(patient?.phone, message);
   return (

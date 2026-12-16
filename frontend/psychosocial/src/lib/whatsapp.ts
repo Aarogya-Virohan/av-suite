@@ -1,3 +1,5 @@
+import { t, type Lang } from '@/lib/i18n';
+
 /**
  * WhatsApp click-to-chat link (manual send, per the agreed flow). Phone
  * handling matches the CRM's openWhatsApp: digits only, India code added
@@ -15,27 +17,40 @@ export function whatsappLink(phone: string | null | undefined, text: string): st
   return `https://wa.me/${withCode}?text=${encodeURIComponent(text)}`;
 }
 
+/**
+ * The four texts the clinic sends. `lang` is the patient's saved language
+ * (empty or unknown = English). Text typed by staff is never passed through here.
+ */
 export function screenerMessage(opts: {
   firstName: string;
   clinicName: string;
   url: string;
   minutes: number;
   expires: string;
+  lang?: Lang;
 }): string {
+  const lang = opts.lang ?? 'en';
   return [
-    `Hi ${opts.firstName},`,
-    `${opts.clinicName} has shared a few short questions about how you have been feeling lately. It takes about ${opts.minutes} minutes and helps us plan your care.`,
-    `Please open this link: ${opts.url}`,
-    `The link works for 24 hours, until ${opts.expires}. Your answers are seen only by your healthcare provider.`,
+    t(lang, 'wa.hi', { firstName: opts.firstName }),
+    t(lang, 'wa.screener.intro', { clinic: opts.clinicName, minutes: opts.minutes }),
+    t(lang, 'wa.link', { url: opts.url }),
+    t(lang, 'wa.screener.expiry', { expires: opts.expires }),
   ].join('\n\n');
 }
 
-export function reconsentMessage(opts: { firstName: string; clinicName: string; url: string; expires: string }): string {
+export function reconsentMessage(opts: {
+  firstName: string;
+  clinicName: string;
+  url: string;
+  expires: string;
+  lang?: Lang;
+}): string {
+  const lang = opts.lang ?? 'en';
   return [
-    `Hi ${opts.firstName},`,
-    `Earlier you chose not to answer ${opts.clinicName}'s short wellbeing questions. If you would like to take part again, you can say so here. If not, you can say no, or simply ignore this message.`,
-    `Please open this link: ${opts.url}`,
-    `The link works until ${opts.expires}.`,
+    t(lang, 'wa.hi', { firstName: opts.firstName }),
+    t(lang, 'wa.reconsent.intro', { clinic: opts.clinicName }),
+    t(lang, 'wa.link', { url: opts.url }),
+    t(lang, 'wa.expiry', { expires: opts.expires }),
   ].join('\n\n');
 }
 
@@ -46,22 +61,25 @@ export function reportMessage(opts: {
   url: string;
   expires: string;
   birthYear: boolean;
+  lang?: Lang;
 }): string {
+  const lang = opts.lang ?? 'en';
   return [
-    `Hi ${opts.firstName},`,
-    `Your healthcare provider at ${opts.clinicName} has shared your recent wellness screening report and care notes. Please click here to view it: ${opts.url}`,
-    opts.birthYear ? 'For your privacy, the page will ask for your year of birth.' : null,
-    `The link works until ${opts.expires}.`,
+    t(lang, 'wa.hi', { firstName: opts.firstName }),
+    t(lang, 'wa.report.intro', { clinic: opts.clinicName, url: opts.url }),
+    opts.birthYear ? t(lang, 'wa.report.birthYear') : null,
+    t(lang, 'wa.expiry', { expires: opts.expires }),
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
 /** Sent after a "new link" request is approved: the patient's own link works again. */
-export function linkReopenedMessage(opts: { firstName: string; clinicName: string; expires: string }): string {
+export function linkReopenedMessage(opts: { firstName: string; clinicName: string; expires: string; lang?: Lang }): string {
+  const lang = opts.lang ?? 'en';
   return [
-    `Hi ${opts.firstName},`,
-    `The link ${opts.clinicName} sent you for your questions is working again.`,
-    `Please open the same link from our earlier message. It works until ${opts.expires}.`,
+    t(lang, 'wa.hi', { firstName: opts.firstName }),
+    t(lang, 'wa.reopened.intro', { clinic: opts.clinicName }),
+    t(lang, 'wa.reopened.body', { expires: opts.expires }),
   ].join('\n\n');
 }

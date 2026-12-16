@@ -26,6 +26,8 @@ export interface Instrument {
   options: Option[];
   items: Item[];
   licence_note: string;
+  // Language of the wording shown ("en" when there is no official translation yet).
+  language: string;
 }
 
 export interface InstrumentSummary {
@@ -149,6 +151,8 @@ export interface Patient {
   date_of_birth: string | null;
   gender: string | null;
   status: string;
+  // The language the patient chose on the patient form (a code such as "hi"), if any.
+  preferred_language?: string | null;
 }
 
 export interface Me {
@@ -168,9 +172,12 @@ export interface ScreenerQuestionnaire {
 export interface ScreenerState {
   clinic_name: string;
   expires_at: string;
-  consent: { required: boolean; text_version: string; title: string; paragraphs: string[] };
+  // language: the language of this text; "en" when the approved text in the patient's language is not there yet.
+  consent: { required: boolean; text_version: string; title: string; paragraphs: string[]; language: string };
   questionnaires: ScreenerQuestionnaire[];
   current_instrument_id: InstrumentId | null;
+  // The patient's saved language code, if any. Nothing else about the patient.
+  preferred_language: string | null;
 }
 
 export interface SubmitResult {
@@ -386,6 +393,7 @@ export interface ReconsentState {
   state: ConsentRequestState;
   expires_at: string;
   consent: ScreenerState['consent'];
+  preferred_language: string | null;
 }
 
 // Provider-shared report (founders' F2 follow-up, S-D-039).
@@ -429,6 +437,7 @@ export interface SharedReportCreated {
 export interface ReportGate {
   clinic_name: string;
   needs_birth_year: boolean;
+  preferred_language: string | null;
 }
 
 export interface PatientReport {
@@ -457,5 +466,7 @@ export interface LinkRequestDecision {
   patient_name: string;
   patient_first_name: string;
   patient_phone: string | null;
+  // Only to pick the WhatsApp wording: a language code such as "hi".
+  patient_language: string | null;
   expires_at: string | null;
 }

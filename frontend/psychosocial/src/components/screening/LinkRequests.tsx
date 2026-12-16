@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Check, Loader2, MessageCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
+import { dateText, supportedLang } from '@/lib/i18n';
 import type { LinkRequest, LinkRequestDecision } from '@/lib/types';
 import { linkReopenedMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, Button, Card } from '@/components/ui/brand';
@@ -27,10 +28,12 @@ export function useLinkRequests() {
 
 function Approved({ decision }: { decision: LinkRequestDecision }) {
   const me = useMe();
+  const patientLang = supportedLang(decision.patient_language) ?? 'en';
   const message = linkReopenedMessage({
     firstName: decision.patient_first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
-    expires: formatDateTime(decision.expires_at),
+    expires: dateText(patientLang, decision.expires_at, true),
+    lang: patientLang,
   });
   const wa = whatsappLink(decision.patient_phone, message);
   return (

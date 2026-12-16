@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Clock, CloudOff, Loader2 } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDate } from '@/lib/format';
+import { dateText, supportedLang, t, type Lang } from '@/lib/i18n';
+import { usePatientLanguage } from '@/lib/i18n/use-language';
 import type { ReconsentState } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
-import { ERROR_COPY, FALLBACK_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { BlockNotice, Shell, errorClinic, errorCopy } from '@/components/screening/public';
 
 type Phase =
   | { kind: 'loading' }
@@ -24,6 +25,9 @@ type Phase =
  */
 export default function ReconsentPage() {
   const { token } = useParams<{ token: string }>();
+  const { lang, explicit, ready, choose, adopt } = usePatientLanguage();
+  // The language the texts held in `state` were asked for.
+  const [textsFor, setTextsFor] = useState<Lang | null>(null);
   const [state, setState] = useState<ReconsentState | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [agree, setAgree] = useState(false);
@@ -41,16 +45,41 @@ export default function ReconsentPage() {
         : { kind: 'error', code: null, message: 'Something went wrong.' },
     );
 
+  // No language in the request: the server uses the patient's saved language, then English.
+  const fetchState = (asked: Lang | null) =>
+    publicApi.get<ReconsentState>(`/screener/reconsent/${token}${asked ? `?lang=${asked}` : ''}`).then((s) => {
+      adopt(s.preferred_language);
+      setTextsFor(asked ?? supportedLang(s.preferred_language) ?? 'en');
+      return s;
+    });
+
   useEffect(() => {
+    if (!ready) return;
     let alive = true;
-    publicApi.get<ReconsentState>(`/screener/reconsent/${token}`).then(
+    fetchState(explicit).then(
       (s) => alive && show(s),
       (e) => alive && fail(e),
     );
     return () => {
       alive = false;
     };
-  }, [token]);
+    // The first load uses the pick kept in this browser; a later pick is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, ready]);
+
+  // The patient changed language: fetch the consent text again, keep the answer box as it is.
+  useEffect(() => {
+    if (!state || state.state !== 'pending' || textsFor === null || textsFor === lang) return;
+    let alive = true;
+    fetchState(lang).then(
+      (fresh) => alive && setState((prev) => (prev ? { ...prev, consent: fresh.consent } : prev)),
+      () => alive && setTextsFor(lang),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, state, textsFor]);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -61,7 +90,7 @@ export default function ReconsentPage() {
     setBusy(accept ? 'yes' : 'no');
     try {
       show(
-        await publicApi.post<ReconsentState>(`/screener/reconsent/${token}/answer`, {
+        await publicApi.post<ReconsentState>(`/screener/reconsent/${token}/answer?lang=${lang}`, {
           accept,
           text_version: accept ? state.consent.text_version : null,
         }),
@@ -73,24 +102,24 @@ export default function ReconsentPage() {
     }
   };
 
+  const language = { lang, onChange: choose };
+  const consentLang: Lang = supportedLang(state?.consent.language) ?? 'en';
+
   if (phase.kind === 'loading') {
     return (
-      <Shell>
+      <Shell language={language}>
         <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-grove" aria-label="Loading" />
+          <Loader2 className="h-7 w-7 animate-spin text-grove" aria-label={t(lang, 'loading.page')} />
         </div>
       </Shell>
     );
   }
 
   if (phase.kind === 'error') {
-    const copy =
-      phase.code === 'CONSENT_TEXT_CHANGED'
-        ? { title: 'The text has been updated', body: 'Please reload this page and read it again.' }
-        : (phase.code && ERROR_COPY[phase.code]) || FALLBACK_COPY;
+    const copy = errorCopy(lang, phase.code, { consent: true });
     const done = phase.code === 'ALREADY_ANSWERED';
     return (
-      <Shell clinic={state?.clinic_name || phase.clinic}>
+      <Shell clinic={state?.clinic_name || phase.clinic} language={language}>
         <div className="animate-rise rounded-2xl border border-line bg-card p-6 text-center shadow-card sm:p-8">
           <span className={cn('mx-auto grid h-12 w-12 place-items-center rounded-full', done ? 'bg-grove-wash text-grove' : 'bg-warn-wash text-warn')}>
             {done ? <CheckCircle2 className="h-6 w-6" /> : phase.code === 'NETWORK' ? <CloudOff className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
@@ -101,7 +130,7 @@ export default function ReconsentPage() {
           <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p>
           {phase.code === 'NETWORK' || phase.code === 'RATE_LIMITED' || phase.code === null || phase.code === 'CONSENT_TEXT_CHANGED' ? (
             <Button className="mt-6 h-12 px-6" onClick={() => window.location.reload()}>
-              Try again
+              {t(lang, 'action.tryAgain')}
             </Button>
           ) : null}
         </div>
@@ -114,18 +143,16 @@ export default function ReconsentPage() {
   if (phase.kind === 'granted' || phase.kind === 'declined') {
     const yes = phase.kind === 'granted';
     return (
-      <Shell clinic={state.clinic_name}>
+      <Shell clinic={state.clinic_name} language={language}>
         <div className="animate-rise rounded-2xl border border-line bg-card p-6 text-center shadow-card sm:p-8">
           <span className={cn('mx-auto grid h-12 w-12 place-items-center rounded-full', yes ? 'bg-grove-wash text-grove' : 'bg-slate-100 text-ink-2')}>
             <Check className="h-6 w-6" />
           </span>
           <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
-            {yes ? 'Thank you, you are back in' : 'Your choice is saved'}
+            {yes ? t(lang, 'reconsent.grantedTitle') : t(lang, 'reconsent.declinedTitle')}
           </h1>
           <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-            {yes
-              ? 'Your healthcare provider can send you the short questionnaires again. You can withdraw at any time from any questionnaire link.'
-              : 'You will not be sent these questionnaires. You can still talk to your healthcare provider about how you are feeling at any time.'}
+            {yes ? t(lang, 'reconsent.grantedBody') : t(lang, 'reconsent.declinedBody')}
           </p>
         </div>
       </Shell>
@@ -135,15 +162,15 @@ export default function ReconsentPage() {
   return (
     <Shell
       clinic={state.clinic_name}
-      footer={<p className="text-center text-xs text-muted">This link works until {formatDate(state.expires_at)}.</p>}
+      language={language}
+      footer={<p className="text-center text-xs text-muted">{t(lang, 'reconsent.footer', { date: dateText(lang, state.expires_at) })}</p>}
     >
-      <div className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
+      <BlockNotice lang={lang} blockLang={consentLang} />
+      <div lang={consentLang} className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
         <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-bold tracking-tight text-ink outline-none">
-          Would you like to take part again?
+          {t(consentLang, 'reconsent.title')}
         </h1>
-        <p className="mt-2 text-[15px] text-ink-2">
-          Earlier you chose not to answer these questions. Please read the information below and choose again.
-        </p>
+        <p className="mt-2 text-[15px] text-ink-2">{t(consentLang, 'reconsent.intro')}</p>
         <div className="mt-5 space-y-3 rounded-xl bg-canvas/60 p-4 text-[15px] leading-relaxed text-ink-2">
           {state.consent.paragraphs.map((p) => (
             <p key={p}>{p}</p>
@@ -156,16 +183,16 @@ export default function ReconsentPage() {
             onChange={(e) => setAgree(e.target.checked)}
             className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#1c7a54]"
           />
-          <span className="text-[15px] font-semibold text-ink">I have read this and I agree to take part again.</span>
+          <span className="text-[15px] font-semibold text-ink">{t(consentLang, 'reconsent.agree')}</span>
         </label>
         <div className="mt-6 flex flex-col gap-3">
           <Button className="h-12 text-base" disabled={!agree || busy !== null} onClick={() => answer(true)}>
             {busy === 'yes' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Yes, I agree
+            {t(consentLang, 'reconsent.yes')}
           </Button>
           <Button variant="ghost" className="h-12" disabled={busy !== null} onClick={() => answer(false)}>
             {busy === 'no' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            No, thank you
+            {t(consentLang, 'reconsent.no')}
           </Button>
         </div>
       </div>
