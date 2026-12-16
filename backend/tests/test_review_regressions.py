@@ -15,6 +15,7 @@ from httpx import AsyncClient
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
 from app.enums.shared import Specialty
+from app.enums.permission import CapabilityScope
 from app.enums.user import UserRole
 from app.models.billing import Invoice, InvoiceCounter
 from app.services.document_numbers import financial_year

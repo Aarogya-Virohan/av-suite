@@ -43,7 +43,7 @@ class AppointmentRepository(BaseRepository[Appointment]):
                                  start_date: date | None = None, end_date: date | None = None,
                                  patient_id: UUID | None = None, therapist_id: UUID | None = None,
                                  status: AppointmentStatus | None = None) -> int:
-        statement = select(func.count()).select_from(Appointment)
+        statement = select(func.count()).select_from(Appointment).where(Appointment.deleted_at.is_(None))
         if scheduled_date is not None:
             start_dt = datetime.combine(scheduled_date, time.min, tzinfo=CLINIC_TZ).astimezone(timezone.utc)
             end_dt = datetime.combine(scheduled_date + timedelta(days=1), time.min, tzinfo=CLINIC_TZ).astimezone(timezone.utc)
@@ -64,7 +64,7 @@ class AppointmentRepository(BaseRepository[Appointment]):
         statement = select(Appointment).options(
             joinedload(Appointment.patient),
             joinedload(Appointment.therapist)
-        ).where(Appointment.id == id)
+        ).where(Appointment.id == id, Appointment.deleted_at.is_(None))
         
         for key, value in kwargs.items():
             statement = statement.where(getattr(Appointment, key) == value)
@@ -98,7 +98,7 @@ class AppointmentRepository(BaseRepository[Appointment]):
         statement = select(Appointment).options(
             joinedload(Appointment.patient),
             joinedload(Appointment.therapist)
-        )
+        ).where(Appointment.deleted_at.is_(None))
 
         if scheduled_date is not None:
             start_dt = datetime.combine(scheduled_date, time.min, tzinfo=CLINIC_TZ).astimezone(timezone.utc)
