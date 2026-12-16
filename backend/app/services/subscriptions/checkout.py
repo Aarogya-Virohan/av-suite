@@ -21,10 +21,16 @@ from app.core.security import get_password_hash_async
 from app.enums.organization import ClinicStatus
 from app.exceptions import BaseAppException, WorkspaceSuspendedError
 from app.models.clinic import Clinic
-from app.models.subscription import CheckoutSession, Subscription, SubscriptionPlan
+from app.models.subscription import (
+    CheckoutSession,
+    Subscription,
+    SubscriptionPayment,
+    SubscriptionPlan,
+)
 from app.models.user import User
 from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
 from app.services.credentials import add_audit, check_password_policy
+from app.services.platform_audit import record_platform_audit
 from app.services.subscriptions import entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
 from app.services.subscriptions.settle import (
@@ -41,6 +47,8 @@ logger = logging.getLogger(__name__)
 
 SESSION_LIFE = timedelta(hours=24)
 ALREADY_ACTIVE_MARGIN = timedelta(days=7)
+# last_error of a checkout closed because all its money was given back.
+REFUNDED = "REFUNDED"
 # A session without a Razorpay id younger than this is being created right now.
 IN_FLIGHT = timedelta(seconds=30)
 WAIT_STEP = 0.5
@@ -76,9 +84,9 @@ def _email_taken() -> BaseAppException:
     )
 
 
-def _payment_received() -> BaseAppException:
+def _payment_received(message: str | None = None) -> BaseAppException:
     return BaseAppException(
-        "Your earlier payment was received. Please refresh to see your tools.",
+        message or "Your earlier payment was received. Please refresh to see your tools.",
         "PAYMENT_RECEIVED",
         409,
     )
@@ -156,6 +164,14 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
             422,
             {"field": "gstin"},
         )
+    await _check_unapplied(
+        CheckoutSession.kind == "new_clinic",
+        CheckoutSession.owner_email == email,
+        message=(
+            "We already received a payment for this email. Please try signing in shortly."
+            " If you cannot, AV support will help you."
+        ),
+    )
     password_hash = await get_password_hash_async(password)
 
     async with AsyncSessionLocal() as db, db.begin():
@@ -242,33 +258,116 @@ async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
     return [sid for sid, state, _ in running if state in replacements.REPLACEABLE]
 
 
-async def _check_unapplied(clinic_id: UUID) -> None:
-    """Money taken whose paid period was not known yet gave no access and made no
-    subscription row. Try it again, and do not take a second payment meanwhile."""
+async def _subscription_payments(subscription_id: str, recorded: set[str]) -> list[dict]:
+    """Every payment of the subscription, as Razorpay has it now."""
+    invoices = await razorpay.subscription_invoices(subscription_id)
+    ids = recorded | {i["payment_id"] for i in invoices if i.get("payment_id")}
+    return [await razorpay.fetch_payment(payment_id) for payment_id in sorted(ids)]
+
+
+def _all_refunded(payments: list[dict]) -> bool:
+    """Every payment that took money gave all of it back. A partial refund leaves
+    the status "captured"; "authorized" may still be captured."""
+    taken = [p for p in payments if p.get("status") != "failed"]
+    return bool(taken) and all(p.get("status") == "refunded" for p in taken)
+
+
+async def release_if_refunded(subscription_id: str) -> bool:
+    """Close a checkout waiting for its paid period once all its money has been
+    refunded. The subscription is cancelled first, so nothing more is debited.
+    False when the checkout must keep blocking."""
+    waiting = (
+        CheckoutSession.razorpay_subscription_id == subscription_id,
+        CheckoutSession.status == "paid",
+        CheckoutSession.last_error == NO_PERIOD,
+    )
+    async with AsyncSessionLocal() as db:
+        # Nothing else, a wrong amount included, is cancelled from here.
+        if await db.scalar(select(CheckoutSession.id).where(*waiting)) is None:
+            return False
+        recorded = set(
+            (
+                await db.scalars(
+                    select(SubscriptionPayment.razorpay_payment_id)
+                    .join(
+                        CheckoutSession,
+                        CheckoutSession.id == SubscriptionPayment.checkout_session_id,
+                    )
+                    .where(*waiting)
+                )
+            ).all()
+        )
+    if not _all_refunded(await _subscription_payments(subscription_id, recorded)):
+        return False
+
+    remote = await razorpay.fetch_subscription(subscription_id)
+    if remote.get("status") not in FINAL_STATUSES:
+        try:
+            await razorpay.cancel_subscription(subscription_id, at_cycle_end=False)
+        except razorpay.RazorpayRejected:
+            remote = await razorpay.fetch_subscription(subscription_id)
+            if remote.get("status") not in FINAL_STATUSES:
+                raise
+    # A debit may have landed just before the cancel.
+    if not _all_refunded(await _subscription_payments(subscription_id, recorded)):
+        return False
+
+    async with AsyncSessionLocal() as db, db.begin():
+        session = await db.scalar(select(CheckoutSession).where(*waiting).with_for_update())
+        if session is None:  # someone else finished with it meanwhile
+            state = await db.scalar(
+                select(CheckoutSession.last_error).where(
+                    CheckoutSession.razorpay_subscription_id == subscription_id
+                )
+            )
+            return state == REFUNDED
+        for payment in await db.scalars(
+            select(SubscriptionPayment)
+            .where(SubscriptionPayment.checkout_session_id == session.id)
+            .with_for_update()
+        ):
+            payment.status = "refunded"
+        session.status, session.last_error = "expired", REFUNDED
+        record_platform_audit(
+            db,
+            action="subscription.checkout_refunded",
+            target_type="checkout_session",
+            target_id=session.id,
+            clinic_id=session.clinic_id,
+            details={"kind": session.kind},
+        )
+    return True
+
+
+async def _check_unapplied(*whose, message: str | None = None) -> None:
+    """Money taken whose paid period was not known yet gave no access. Try it
+    again, and do not take a second payment unless it has all been refunded."""
     async with AsyncSessionLocal() as db:
         waiting = (
             await db.scalars(
                 select(CheckoutSession.razorpay_subscription_id).where(
-                    CheckoutSession.clinic_id == clinic_id,
+                    *whose,
                     CheckoutSession.status == "paid",
                     CheckoutSession.last_error == NO_PERIOD,
                 )
             )
         ).all()
-    if not waiting:
-        return
+    blocked = False
     try:
         for subscription_id in waiting:
-            await settle(subscription_id)
+            result = await settle(subscription_id)
+            if result.status != "paid" or not await release_if_refunded(subscription_id):
+                blocked = True
     except razorpay.RazorpayError as exc:
         raise errors.provider_unavailable() from exc
-    raise _payment_received()
+    if blocked:
+        raise _payment_received(message)
 
 
 async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutBody) -> dict:
     """One open checkout per clinic: the same plan is handed back, another one
     replaces it only after Razorpay says the old one was not paid."""
-    await _check_unapplied(clinic_id)
+    await _check_unapplied(CheckoutSession.clinic_id == clinic_id)
     to_replace = await _check_running(clinic_id, body.plan_id)
     for _ in range(WAIT_STEPS):
         old: CheckoutSession | None = None

@@ -84,7 +84,7 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
         for subscription_id in ids:
             counts["not_provisioned"] += 1
             if apply:
-                await step(lambda s=subscription_id: settle(s))
+                await step(lambda s=subscription_id: _retry(s))
 
     async def old() -> None:
         async with AsyncSessionLocal() as db:
@@ -124,6 +124,12 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
         " ".join(f"{name}={number}" for name, number in counts.items()),
     )
     return counts
+
+
+async def _retry(subscription_id: str) -> None:
+    """Settle again; close a checkout whose money has all been refunded."""
+    if (await settle(subscription_id)).status == "paid":
+        await checkout.release_if_refunded(subscription_id)
 
 
 async def _missing_recent(counts: dict[str, int], step) -> list[str]:
@@ -190,8 +196,14 @@ async def _missing_recent(counts: dict[str, int], step) -> list[str]:
 
 
 async def _close(session_id, subscription_id: str | None) -> None:
-    """Paid: settle. Unpaid: cancel at Razorpay, expire, remove sign-up details."""
-    if subscription_id and not await checkout.cancel_unpaid(subscription_id):
+    """Paid: settle. Unpaid or refunded: cancel at Razorpay, expire, remove
+    sign-up details."""
+    async with AsyncSessionLocal() as db:
+        reason = await db.scalar(
+            select(CheckoutSession.last_error).where(CheckoutSession.id == session_id)
+        )
+    # A refunded one still shows a paid invoice; it is cancelled already.
+    if reason != checkout.REFUNDED and subscription_id and not await checkout.cancel_unpaid(subscription_id):
         await settle(subscription_id)
         return
     async with AsyncSessionLocal() as db, db.begin():
