@@ -35,6 +35,9 @@ PUBLIC_PATH_PREFIXES = (
     f"{settings.API_V1_PREFIX}/screener/",
     # Public tool catalog for the Store: read-only, rate-limited, no clinic data.
     f"{settings.API_V1_PREFIX}/marketplace/public/",
+    # Buying AV Suite: public checkout and the signed Razorpay webhook.
+    f"{settings.API_V1_PREFIX}/subscriptions/public/",
+    f"{settings.API_V1_PREFIX}/subscriptions/webhooks/",
 )
 
 
