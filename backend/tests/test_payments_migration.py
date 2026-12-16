@@ -387,7 +387,7 @@ async def _seed_guard_case(conn, case: str) -> None:
 async def test_downgrade_is_refused_when_money_records_exist(case):
     admin_dsn, name, url, dsn = await _make_db(_source())
     try:
-        _alembic(url, "upgrade", "head")
+        _alembic(url, "upgrade", REVISION)
         conn = await asyncpg.connect(dsn)
         try:
             await _seed_guard_case(conn, case)
