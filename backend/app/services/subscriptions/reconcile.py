@@ -81,10 +81,24 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
                     )
                 )
             ).all()
+            taken = (
+                await db.scalars(
+                    select(CheckoutSession.razorpay_subscription_id).where(
+                        CheckoutSession.razorpay_subscription_id.is_not(None),
+                        CheckoutSession.status == "paid_not_provisioned",
+                        CheckoutSession.last_error == EMAIL_TAKEN,
+                    )
+                )
+            ).all()
         for subscription_id in ids:
             counts["not_provisioned"] += 1
             if apply:
                 await step(lambda s=subscription_id: _retry(s))
+        if apply:
+            # Never provisioned again (support resolves it) and not counted,
+            # but a full refund still closes it.
+            for subscription_id in taken:
+                await step(lambda s=subscription_id: checkout.release_if_refunded(s))
 
     async def old() -> None:
         async with AsyncSessionLocal() as db:
@@ -128,7 +142,7 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
 
 async def _retry(subscription_id: str) -> None:
     """Settle again; close a checkout whose money has all been refunded."""
-    if (await settle(subscription_id)).status == "paid":
+    if (await settle(subscription_id)).status in ("paid", "paid_not_provisioned"):
         await checkout.release_if_refunded(subscription_id)
 
 

@@ -40,7 +40,8 @@ async def bought(shop, fake, *, state="Delhi", products=("posture-tool",), befor
 async def test_purchase_then_renewal(shop, fake):
     plan, clinic, headers, sub_id = await bought(shop, fake)
     first = (await shop.products(clinic.id))["posture-tool"].valid_until
-    fake.pay(sub_id, amount=plan.total_paise)
+    # The next period starts where the first one ends, to the second.
+    fake.pay(sub_id, amount=plan.total_paise, start=fake.subs[sub_id]["current_end"])
     await shop.webhook("subscription.charged", sub_id)
     await shop.webhook("subscription.charged", sub_id)
     after = (await shop.products(clinic.id))["posture-tool"].valid_until
