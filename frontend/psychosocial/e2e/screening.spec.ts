@@ -257,6 +257,7 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
   await page.getByRole('button', { name: 'Send screener' }).first().click();
   const drawer = page.getByRole('dialog', { name: 'Send a screener' });
   await drawer.getByText('PHQ-9').click();
+  await drawer.getByRole('button', { name: 'Repeat', exact: true }).click();
   await drawer.getByText('Every 4 weeks', { exact: true }).click();
   await shot(page, '18-repeat');
   await drawer.getByRole('button', { name: 'Create link' }).click();
@@ -415,12 +416,12 @@ test('admin sees anonymised statistics with small groups hidden and exports CSV'
   // Filters: one screener, then a period with nothing in it.
   await page.getByLabel('Screener').selectOption({ label: 'PHQ-9' });
   await expect(page.getByRole('heading', { name: 'GAD-7', exact: true })).toHaveCount(0);
-  await page.getByLabel('From').fill('2026-01-01');
-  await page.getByLabel('To').fill('2026-01-31');
+  await page.getByLabel('From', { exact: true }).fill('2026-01-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-01-31');
   await expect(phq).toContainText('0 completed');
 
   // CSV of the same period and screener.
-  await page.getByLabel('To').fill(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  await page.getByLabel('To', { exact: true }).fill(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
   await expect(phq).toContainText('6 completed');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^screening-statistics-2026-01-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
