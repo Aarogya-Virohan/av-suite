@@ -1,0 +1,438 @@
+"""Start a checkout, confirm it, and tell its status.
+
+No database transaction is ever open while Razorpay is called: read, commit,
+call, then write. Every function opens its own short sessions.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import logging
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from app.core.database import AsyncSessionLocal
+from app.core.security import get_password_hash_async
+from app.enums.organization import ClinicStatus
+from app.exceptions import BaseAppException, WorkspaceSuspendedError
+from app.models.clinic import Clinic
+from app.models.subscription import CheckoutSession, Subscription, SubscriptionPlan
+from app.models.user import User
+from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
+from app.services.credentials import add_audit, check_password_policy
+from app.services.subscriptions import entitlements, errors, plans, razorpay
+from app.services.subscriptions.settings import require_config
+from app.services.subscriptions.settle import FINAL_STATUSES, _lock, cut, moment, settle
+from app.services.subscriptions.states import gstin_matches, normalize_state
+
+logger = logging.getLogger(__name__)
+
+SESSION_LIFE = timedelta(hours=24)
+ALREADY_ACTIVE_MARGIN = timedelta(days=7)
+# A session without a Razorpay id younger than this is being created right now.
+IN_FLIGHT = timedelta(seconds=30)
+WAIT_STEP = 0.5
+WAIT_STEPS = 24
+
+PUBLIC_STATUS = {
+    "created": ("waiting", "We are waiting for the payment."),
+    "paid": ("processing", "We are confirming your payment. This can take a few minutes."),
+    "provisioned": ("ready", "Payment received. Your tools are ready."),
+    "paid_not_provisioned": (
+        "received",
+        "Payment received. AV support will finish setting up your account.",
+    ),
+    "failed": ("closed", "This checkout is closed. Please start again."),
+    "expired": ("closed", "This checkout is closed. Please start again."),
+}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _plan_not_found() -> BaseAppException:
+    return errors.not_found("This plan")
+
+
+def _email_taken() -> BaseAppException:
+    return BaseAppException(
+        "This email already has an AV Suite account. Sign in and use Add tools.",
+        "EMAIL_TAKEN",
+        409,
+        {"field": "email"},
+    )
+
+
+def _payment_received() -> BaseAppException:
+    return BaseAppException(
+        "Your earlier payment was received. Please refresh to see your tools.",
+        "PAYMENT_RECEIVED",
+        409,
+    )
+
+
+def _view(
+    session: CheckoutSession, plan: SubscriptionPlan, already_active: list[str] | None = None
+) -> dict:
+    """What the browser needs to open Razorpay Checkout."""
+    return {
+        "checkout_id": str(session.id),
+        "razorpay_subscription_id": session.razorpay_subscription_id,
+        "razorpay_key_id": require_config().key_id,
+        "plan_name": plan.name,
+        "amount_paise": session.amount_paise,
+        "currency": session.currency,
+        "expires_at": session.expires_at.isoformat(),
+        "already_active": already_active or [],
+    }
+
+
+def status_view(session: CheckoutSession, *, confirmed: bool = False) -> dict:
+    status, message = PUBLIC_STATUS[session.status]
+    if confirmed and session.status == "created":
+        status, message = PUBLIC_STATUS["paid"]
+    return {"checkout_id": str(session.id), "status": status, "message": message}
+
+
+async def _open_at_razorpay(session_id: UUID, plan: SubscriptionPlan) -> CheckoutSession:
+    """Create the Razorpay subscription of a committed session and save its id."""
+    async with AsyncSessionLocal() as db:
+        session = await db.get(CheckoutSession, session_id)
+        expire_by = int(session.expires_at.timestamp())
+    try:
+        remote = await razorpay.create_subscription(
+            plan_id=plan.razorpay_plan_id,
+            total_count=plans.total_count(plan.billing_period, plan.billing_interval),
+            expire_by=expire_by,
+            notes={"checkout_id": str(session_id)},
+        )
+        if not razorpay.valid_id(remote.get("id")):
+            raise razorpay.RazorpayUnavailable("no subscription id in the answer")
+    except razorpay.RazorpayError as exc:
+        async with AsyncSessionLocal() as db, db.begin():
+            session = await _lock(db, CheckoutSession, CheckoutSession.id == session_id)
+            session.status = "failed"
+            session.last_error = type(exc).__name__
+            session.password_hash = None
+        raise errors.provider_unavailable() from exc
+    async with AsyncSessionLocal() as db, db.begin():
+        session = await _lock(db, CheckoutSession, CheckoutSession.id == session_id)
+        session.razorpay_subscription_id = remote["id"]
+    return session
+
+
+async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
+    password = body.password.get_secret_value()
+    email = str(body.email).strip().lower()
+    check_password_policy(new_password=password, email=email)
+    state = normalize_state(body.state)
+    if state is None:
+        raise BaseAppException(
+            "Choose your state from the list.", "STATE_INVALID", 422, {"field": "state"}
+        )
+    if body.gstin and not gstin_matches(body.gstin, state):
+        raise BaseAppException(
+            "Check the GSTIN. It should match the state you chose.",
+            "GSTIN_INVALID",
+            422,
+            {"field": "gstin"},
+        )
+    password_hash = await get_password_hash_async(password)
+
+    async with AsyncSessionLocal() as db, db.begin():
+        plan = await plans.sellable_plan(db, body.plan_id)
+        if plan is None:
+            raise _plan_not_found()
+        if await db.scalar(select(User.id).where(func.lower(User.email) == email).limit(1)):
+            raise _email_taken()
+        session = CheckoutSession(
+            kind="new_clinic",
+            plan_id=plan.id,
+            clinic_name=body.clinic_name,
+            owner_first_name=body.first_name,
+            owner_last_name=body.last_name,
+            owner_email=email,
+            owner_phone=body.phone,
+            password_hash=password_hash,
+            address_line=body.address,
+            city=body.city,
+            state=state,
+            pincode=body.pincode,
+            gstin=body.gstin,
+            amount_paise=plan.total_paise,
+            currency=plan.currency,
+            status="created",
+            expires_at=_now() + SESSION_LIFE,
+        )
+        db.add(session)
+        await db.flush()
+
+    session = await _open_at_razorpay(session.id, plan)
+    return _view(session, plan)
+
+
+async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutBody) -> dict:
+    """One open checkout per clinic: the same plan is handed back, another one
+    replaces it only after Razorpay says the old one was not paid."""
+    for _ in range(WAIT_STEPS):
+        old: CheckoutSession | None = None
+        new: CheckoutSession | None = None
+        waiting = False
+        try:
+            async with AsyncSessionLocal() as db, db.begin():
+                clinic = await _lock(db, Clinic, Clinic.id == clinic_id)
+                if clinic.status != ClinicStatus.ACTIVE:
+                    raise WorkspaceSuspendedError("clinic")
+                plan = await plans.sellable_plan(db, body.plan_id)
+                if plan is None:
+                    raise _plan_not_found()
+                state = normalize_state(clinic.state) or normalize_state(body.billing_state)
+                if state is None:
+                    raise BaseAppException(
+                        "Choose your billing state from the list.",
+                        "BILLING_STATE_REQUIRED",
+                        422,
+                        {"field": "billing_state"},
+                    )
+                products = list(plan.product_ids)
+                lasting = await entitlements.active_products(
+                    db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
+                )
+                if len(lasting) == len(set(products)):
+                    raise BaseAppException(
+                        "These tools are already active for your clinic.", "ALREADY_ACTIVE", 409
+                    )
+                already = await entitlements.active_products(db, clinic_id, products)
+
+                current = await db.scalar(
+                    select(CheckoutSession).where(
+                        CheckoutSession.clinic_id == clinic_id,
+                        CheckoutSession.status == "created",
+                    )
+                )
+                if current is None:
+                    new = CheckoutSession(
+                        kind="existing_clinic",
+                        plan_id=plan.id,
+                        clinic_id=clinic_id,
+                        created_by_user_id=user_id,
+                        state=state,
+                        amount_paise=plan.total_paise,
+                        currency=plan.currency,
+                        status="created",
+                        expires_at=_now() + SESSION_LIFE,
+                    )
+                    db.add(new)
+                    await db.flush()
+                elif current.razorpay_subscription_id is None:
+                    if current.created_at > _now() - IN_FLIGHT:
+                        waiting = True
+                    else:  # an abandoned attempt: nobody ever received it
+                        current.status = "expired"
+                elif current.plan_id == plan.id and current.expires_at > _now():
+                    return _view(current, plan, already)
+                else:
+                    old = current
+        except IntegrityError:
+            continue  # another request opened the checkout first
+
+        if new is not None:
+            return _view(await _open_at_razorpay(new.id, plan), plan, already)
+        if waiting:
+            await asyncio.sleep(WAIT_STEP)
+        elif old is not None:
+            await _close_old(old.id, old.razorpay_subscription_id)
+    raise BaseAppException(
+        "A payment is being set up. Please try again in a moment.", "CHECKOUT_IN_PROGRESS", 409
+    )
+
+
+async def paid_at_razorpay(subscription_id: str) -> tuple[bool, str]:
+    remote = await razorpay.fetch_subscription(subscription_id)
+    status = str(remote.get("status") or "")
+    if (remote.get("paid_count") or 0) > 0:
+        return True, status
+    invoices = await razorpay.subscription_invoices(subscription_id)
+    return any(invoice.get("status") == "paid" for invoice in invoices), status
+
+
+async def cancel_unpaid(subscription_id: str) -> bool:
+    """Cancel an unpaid subscription at Razorpay. False when it turns out to be
+    paid, in which case nothing may be thrown away."""
+    paid, status = await paid_at_razorpay(subscription_id)
+    if paid:
+        return False
+    if status not in FINAL_STATUSES:
+        try:
+            await razorpay.cancel_subscription(subscription_id, at_cycle_end=False)
+        except razorpay.RazorpayRejected:
+            paid, status = await paid_at_razorpay(subscription_id)
+            if paid:
+                return False
+            if status not in FINAL_STATUSES:
+                raise
+        # A payment may have landed just before the cancel.
+        paid, _ = await paid_at_razorpay(subscription_id)
+    return not paid
+
+
+async def _close_old(session_id: UUID, subscription_id: str) -> None:
+    """Settle the old checkout if it was paid (409), else cancel and expire it."""
+    try:
+        unpaid = await cancel_unpaid(subscription_id)
+        if not unpaid:
+            await settle(subscription_id)
+    except razorpay.RazorpayError as exc:
+        raise errors.provider_unavailable() from exc
+    async with AsyncSessionLocal() as db, db.begin():
+        session = await _lock(db, CheckoutSession, CheckoutSession.id == session_id)
+        if session.status == "created":
+            # "paid" keeps a payment that gave no access yet visible to support
+            # and frees the one open checkout of the clinic.
+            session.status = "expired" if unpaid else "paid"
+    if not unpaid:
+        raise _payment_received()
+
+
+async def _session_of(session_id: UUID, clinic_id: UUID | None) -> CheckoutSession:
+    """A session of this clinic, or, with clinic_id None, of a new sign-up.
+    Anything else is 404."""
+    async with AsyncSessionLocal() as db:
+        session = await db.get(CheckoutSession, session_id)
+    if session is None or (
+        session.kind != "new_clinic"
+        if clinic_id is None
+        else session.kind != "existing_clinic" or session.clinic_id != clinic_id
+    ):
+        raise errors.not_found("This checkout")
+    return session
+
+
+async def status(session_id: UUID) -> dict:
+    return status_view(await _session_of(session_id, None))
+
+
+async def confirm(
+    session_id: UUID, *, payment_id: str, signature: str, clinic_id: UUID | None = None
+) -> dict:
+    """A right signature only triggers a settle; it is never proof of payment."""
+    config = require_config()
+    session = await _session_of(session_id, clinic_id)
+    subscription_id = session.razorpay_subscription_id
+    expected = hmac.new(
+        config.key_secret.encode(), f"{payment_id}|{subscription_id}".encode(), hashlib.sha256
+    ).hexdigest()
+    if subscription_id is None or not hmac.compare_digest(expected.encode(), signature.encode()):
+        raise BaseAppException(
+            "We could not confirm this payment yet. If money was taken, your access will be"
+            " set up automatically.",
+            "PAYMENT_NOT_CONFIRMED",
+            400,
+        )
+    try:
+        await settle(subscription_id)
+    except razorpay.RazorpayError:
+        logger.warning("Settle after confirm will be retried by the webhook.")
+    return status_view(await _session_of(session_id, clinic_id), confirmed=True)
+
+
+# --- the clinic's own subscriptions -----------------------------------------
+
+_SHOWN_STATUS = {
+    "active": "active",
+    "pending": "payment_due",
+    "halted": "payment_due",
+    "cancelled": "ended",
+    "completed": "ended",
+    "expired": "ended",
+}
+
+
+async def mine(clinic_id: UUID) -> dict:
+    async with AsyncSessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(Subscription, SubscriptionPlan)
+                .join(SubscriptionPlan, SubscriptionPlan.id == Subscription.plan_id)
+                .where(Subscription.clinic_id == clinic_id)
+                .order_by(Subscription.created_at.desc())
+            )
+        ).all()
+        return {"subscriptions": [await _mine_row(db, sub, plan) for sub, plan in rows]}
+
+
+async def _mine_row(db, sub: Subscription, plan: SubscriptionPlan) -> dict:
+    shown = _SHOWN_STATUS.get(sub.status, "starting")
+    if sub.cancel_at_period_end and shown == "active":
+        shown = "ending"
+    return {
+        "id": str(sub.id),
+        "plan_name": plan.name,
+        "billing_period": plan.billing_period,
+        "billing_interval": plan.billing_interval,
+        "total_paise": plan.total_paise,
+        "currency": plan.currency,
+        "tools": await plans.tools_of(db, list(plan.product_ids)),
+        "status": shown,
+        # The end of the paid period, without the 7 grace days.
+        "paid_until": sub.current_end.isoformat() if sub.current_end else None,
+        "cancel_at_period_end": sub.cancel_at_period_end,
+        "can_cancel": not sub.cancel_at_period_end and sub.status not in FINAL_STATUSES,
+    }
+
+
+async def cancel(clinic_id: UUID, user_id: UUID, subscription_pk: UUID) -> dict:
+    """An active subscription stops at the end of the paid cycle; any other
+    live state has no cycle to keep and stops now. Access still ends by date."""
+    async with AsyncSessionLocal() as db:
+        sub = await db.get(Subscription, subscription_pk)
+    if sub is None or sub.clinic_id != clinic_id:
+        raise errors.not_found("This subscription")
+
+    if not sub.cancel_at_period_end and sub.status not in FINAL_STATUSES:
+        rzp_id = sub.razorpay_subscription_id
+        try:
+            remote = await razorpay.fetch_subscription(rzp_id)
+            at_cycle_end = remote.get("status") == "active"
+            if remote.get("status") not in FINAL_STATUSES:
+                try:
+                    remote = await razorpay.cancel_subscription(rzp_id, at_cycle_end=at_cycle_end)
+                except razorpay.RazorpayRejected:
+                    remote = await razorpay.fetch_subscription(rzp_id)
+                    # Final cycle: no further debit will happen anyway.
+                    if remote.get("status") not in FINAL_STATUSES and not (
+                        at_cycle_end and remote.get("remaining_count") == 0
+                    ):
+                        raise
+        except razorpay.RazorpayError as exc:
+            raise errors.provider_unavailable() from exc
+
+        async with AsyncSessionLocal() as db, db.begin():
+            # Same lock order as settle (clinic, then subscription).
+            await _lock(db, Clinic, Clinic.id == clinic_id)
+            sub = await _lock(db, Subscription, Subscription.id == subscription_pk)
+            status = cut(remote.get("status"))
+            sub.status = status
+            if status == "cancelled":
+                sub.cancelled_at = moment(remote.get("ended_at")) or _now()
+            elif at_cycle_end:
+                sub.cancel_at_period_end = True
+            add_audit(
+                db,
+                clinic_id=clinic_id,
+                user_id=user_id,
+                action="subscription_cancel",
+                entity_type="subscription",
+                entity_id=sub.id,
+                details={"at_cycle_end": at_cycle_end},
+            )
+
+    async with AsyncSessionLocal() as db:
+        sub = await db.get(Subscription, subscription_pk)
+        return await _mine_row(db, sub, await db.get(SubscriptionPlan, sub.plan_id))
