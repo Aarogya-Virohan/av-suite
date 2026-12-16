@@ -352,6 +352,31 @@ async def test_report_follows_the_language_and_leaves_staff_text_alone(client, d
         assert report["resources"][-1]["title"] == "Walking plan video"
 
 
+async def test_reopening_for_another_language_is_not_counted_as_a_new_open(client, db_session, env, therapist_auth_headers):
+    from sqlalchemy import select
+
+    from app.models.psychosocial import PsychosocialSharedReport
+
+    _patient, aid = await completed(client, db_session, env, therapist_auth_headers)
+    token = report_token(await share(client, therapist_auth_headers, aid))
+
+    async def opens() -> int:
+        db_session.expire_all()
+        row = (await db_session.execute(select(PsychosocialSharedReport))).scalars().one()
+        return row.open_count
+
+    assert (await client.post(f"{API}/screener/report/{token}/open?lang=en", json={"birth_year": 1985})).status_code == 200
+    assert await opens() == 1
+    again = await client.post(f"{API}/screener/report/{token}/open?lang=hi&again=true", json={"birth_year": 1985})
+    assert again.status_code == 200
+    assert await opens() == 1
+    # the birth year is still checked on a repeat
+    wrong = await client.post(f"{API}/screener/report/{token}/open?lang=hi&again=true", json={"birth_year": 1990})
+    assert wrong.status_code == 403
+    assert (await client.post(f"{API}/screener/report/{token}/open", json={"birth_year": 1985})).status_code == 200
+    assert await opens() == 2
+
+
 async def test_report_default_is_english_for_a_patient_without_a_language(client, db_session, env, therapist_auth_headers):
     _patient, aid = await completed(client, db_session, env, therapist_auth_headers)
     token = report_token(await share(client, therapist_auth_headers, aid))

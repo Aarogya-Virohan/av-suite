@@ -236,7 +236,7 @@ class OpenedReport:
 
 
 async def open_share(
-    db: AsyncSession, token: str, birth_year: int | None, lang: str | None = None
+    db: AsyncSession, token: str, birth_year: int | None, lang: str | None = None, recount: bool = True
 ) -> OpenedReport:
     report = await resolve_share(db, token)
     if report.birth_year_check:
@@ -281,10 +281,12 @@ async def open_share(
     now = svc.utcnow()
     first = report.first_opened_at is None
     report.first_opened_at = report.first_opened_at or now
-    report.open_count += 1
+    # The same page asking again for its texts in another language is not a new open.
+    if recount:
+        report.open_count += 1
     report.failed_attempts = 0
     await db.commit()
-    if first:
+    if first and recount:
         await svc.audit(
             db,
             clinic_id=report.clinic_id,

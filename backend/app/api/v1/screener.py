@@ -144,8 +144,15 @@ async def report_gate(db: SessionDep, token: str = TokenPath):
 
 
 @router.post("/report/{token}/open", response_model=ResponseEnvelope[ReportOut])
-async def report_open(payload: ReportOpen, db: SessionDep, token: str = TokenPath, lang: str | None = LangQuery):
-    opened = await sharing.open_share(db, token, payload.birth_year, lang)
+async def report_open(
+    payload: ReportOpen,
+    db: SessionDep,
+    token: str = TokenPath,
+    lang: str | None = LangQuery,
+    again: bool = False,
+):
+    # again=true: the open page asks for its texts in another language; not counted as a new open.
+    opened = await sharing.open_share(db, token, payload.birth_year, lang, recount=not again)
     row = opened.report
     chosen = opened.language
     links = [
