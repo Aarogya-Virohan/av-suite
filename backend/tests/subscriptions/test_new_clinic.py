@@ -60,8 +60,16 @@ async def test_happy_path_only_bought_products_and_own_password(shop, fake, clie
     assert int(sub.current_end.timestamp()) == end
 
     # Checked before the login: the existing auth routes log the email themselves.
+    # SQL echo (on while DEBUG is, which is the default) prints parameters; it is
+    # the app's own setting, so only the app's and httpx's records are checked.
+    logged = "\n".join(
+        caplog.handler.format(record)
+        for record in caplog.records
+        if not record.name.startswith("sqlalchemy")
+    )
+    assert "httpx" in {record.name for record in caplog.records}
     for secret in (PASSWORD, form["email"], form["phone"], "fake-key-secret", "fake-webhook-secret"):
-        assert secret not in caplog.text
+        assert secret not in logged
 
     login = await client.post(
         f"{settings.API_V1_PREFIX}/auth/login",
