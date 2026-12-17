@@ -79,13 +79,43 @@ def test_registry_shape():
     reg = json.loads((HERE / "registry.json").read_text(encoding="utf-8"))
     assert set(reg["areas"]) == {"screener", "booking", "whatsapp", "report"}
     codes = [entry["code"] for entry in reg["languages"]]
-    assert codes == "en hi bn mr te ta gu ur kn or ml pa as ne ar ru es fr".split()
+    # the 18 planned languages stay, in this order; a later language may be added at the end
+    assert codes[:18] == "en hi bn mr te ta gu ur kn or ml pa as ne ar ru es fr".split()
+    assert len(codes) == len(set(codes))
     for entry in reg["languages"]:
         assert set(entry) == {"code", "name", "english_name", "direction", "date_locale", "live"}
         assert entry["direction"] in ("ltr", "rtl")
+        assert isinstance(entry["live"], bool)
         assert entry["name"].strip() and entry["english_name"].strip() and entry["date_locale"].strip()
-    assert [e["code"] for e in reg["languages"] if e["live"]] == ["en", "hi"]
-    assert {e["code"] for e in reg["languages"] if e["direction"] == "rtl"} == {"ur", "ar"}
+    by_code = {e["code"]: e for e in reg["languages"]}
+    assert by_code["en"]["live"] and by_code["hi"]["live"]
+    assert {c for c, e in by_code.items() if e["direction"] == "rtl"} >= {"ur", "ar"}
+
+
+def live_files_problems(root: Path, languages: list[dict], areas: list[str]) -> list[str]:
+    """One message per live language that lacks the file of an area; it names both."""
+    return [
+        f"language {entry['code']} is live but has no file {area}.json"
+        for entry in languages
+        if entry["live"]
+        for area in areas
+        if not (root / entry["code"] / f"{area}.json").is_file()
+    ]
+
+
+def test_every_live_language_has_all_four_files():
+    assert live_files_problems(LOCALES, i18n.all_languages(), list(i18n.areas())) == []
+
+
+def test_the_live_files_check_names_language_and_file(tmp_path):
+    languages = [
+        {"code": "ac", "live": True},
+        {"code": "aa", "live": False},  # not live: no files needed
+    ]
+    (tmp_path / "ac").mkdir()
+    (tmp_path / "ac" / "screener.json").write_text("{}", encoding="utf-8")
+    problems = live_files_problems(tmp_path, languages, ["screener", "booking"])
+    assert problems == ["language ac is live but has no file booking.json"]
 
 
 def test_only_registry_languages_have_files():

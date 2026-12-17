@@ -29,6 +29,7 @@ from app.screening.instruments.translations import InstrumentTranslation, is_com
 from app.screening.registry import get_instrument
 from app.screening.scoring import score
 from app.screening.share import RESOURCES, SummaryLine, _PHRASES, resource_texts, summary_line
+from tests.i18n_fixtures import production, test_registry  # noqa: F401
 from tests.screening.conftest import API, make_patient
 from tests.screening.test_api import answer_all, assign, code_of, consent, submit, token_of
 from tests.screening.test_share import GAD7_6, PHQ9_18, completed, open_report, report_token, share
@@ -67,16 +68,22 @@ async def screener_for(client, db, env, headers, *, language: str | None = None,
 # ---------------------------------------------------------------------------
 # the backend dictionary
 # ---------------------------------------------------------------------------
-async def test_language_codes_are_cleaned(monkeypatch):
-    monkeypatch.setattr("app.i18n.is_production", lambda: True)
+async def test_language_codes_are_cleaned(production, test_registry):
     assert normalize_language("hi-IN") == "hi"
     assert normalize_language(" HI ") == "hi"
     assert normalize_language("en_GB") == "en"
     assert normalize_language("") is None and normalize_language(None) is None
     assert normalize_language("<script>") is None and normalize_language("toolongcode") is None
     assert pick_language("hi") == "hi"
-    assert pick_language("bn") == "en"  # in the registry but not live
+    assert pick_language("ac") == "ac"  # live, so offered
+    assert pick_language("aa") == "en"  # in the registry but not live
     assert pick_language("xx") == "en"  # not in the registry
+
+
+async def test_not_live_language_is_offered_outside_production(test_registry, monkeypatch):
+    monkeypatch.setattr("app.i18n.is_production", lambda: False)
+    assert pick_language("aa") == "aa"
+    assert pick_language("xx") == "en"
 
 
 async def test_missing_key_falls_back_to_english_for_that_key(monkeypatch):

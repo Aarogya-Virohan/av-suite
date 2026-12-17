@@ -14,10 +14,10 @@ export function localeFile(code: string, area: string): Record<string, string> {
   return JSON.parse(readFileSync(resolve(ROOT, 'locales', code, `${area}.json`), 'utf8'));
 }
 
-/** Puts the registry (English + Hindi, as in production) and Hindi's texts in memory. */
+/** Puts the registry (English and Hindi, whatever the registry says is live) and Hindi's texts in memory. */
 export function installHindi(extra: LanguageInfo[] = []) {
   testing.reset();
-  testing.setRegistry([...registryFile.languages.filter((l) => l.live), ...extra]);
+  testing.setRegistry([...registryFile.languages.filter((l) => l.code === 'en' || l.code === 'hi'), ...extra]);
   for (const area of ['screener', 'report', 'whatsapp']) testing.setTexts('hi', area, localeFile('hi', area));
 }
 

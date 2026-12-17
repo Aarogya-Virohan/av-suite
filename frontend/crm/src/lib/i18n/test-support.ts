@@ -16,7 +16,7 @@ export function localeFile(code: string, area: string): Record<string, string> {
 
 export function installHindi(extra: LanguageInfo[] = []) {
   testing.reset();
-  testing.setRegistry([...registryFile.languages.filter((l) => l.live), ...extra]);
+  testing.setRegistry([...registryFile.languages.filter((l) => l.code === 'en' || l.code === 'hi'), ...extra]);
   testing.setTexts('hi', 'booking', localeFile('hi', 'booking'));
 }
 
