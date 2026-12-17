@@ -173,3 +173,18 @@ describe('http adapter: onboarding routes', () => {
     expect((await api.resetOwnerPassword('c1')).data.temp_password).toBe('Zzz999aaaa');
   });
 });
+
+describe('http adapter: two-step routes (AUTH-b)', () => {
+  it('reads the staff list and posts the reset with its reason', async () => {
+    const { api } = make();
+    reply = () => ({ status: 200, body: { data: { user_id: 'u1', was_on: true }, meta: {} } });
+    await api.getClinicTwoStep('c 1');
+    const r = await api.resetUserTwoStep('c1', 'u 1', { reason: 'Lost phone' });
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      'GET /api/v1/platform/clinics/c%201/two-step',
+      'POST /api/v1/platform/clinics/c1/users/u%201/two-step/reset',
+    ]);
+    expect(JSON.parse(seen[1].body)).toEqual({ reason: 'Lost phone' });
+    expect(r.data.was_on).toBe(true);
+  });
+});

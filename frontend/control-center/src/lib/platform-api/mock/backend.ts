@@ -360,6 +360,25 @@ export class MockPlatformBackend {
         });
         return item({ temp_password: this.tempPassword() });
       },
+      getClinicTwoStep: async (clinicId) => {
+        auth('platform.organizations.manage');
+        const clinic = this.findClinic(clinicId);
+        const people = clinic.owner_email
+          ? [{ id: `owner-${clinic.id}`, email: clinic.owner_email, name: 'Clinic owner', role: 'admin', on: false }]
+          : [];
+        return item({ clinic_policy: 'optional' as const, people });
+      },
+      resetUserTwoStep: async (clinicId, userId, body) => {
+        const op = auth('platform.organizations.manage');
+        const clinic = this.findClinic(clinicId);
+        const reason = (body.reason ?? '').trim();
+        if (reason.length < 3) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Write a reason.');
+        if (userId !== `owner-${clinic.id}`) fail(404, PLATFORM_ERROR_CODES.NOT_FOUND, 'User not found.');
+        this.audit(op, 'clinic.user_two_step_reset', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, reason, {
+          user_id: userId,
+        });
+        return item({ user_id: userId, was_on: false });
+      },
       setOwnerTitle: async (clinicId, body) => {
         const op = auth('platform.organizations.manage');
         const clinic = this.findClinic(clinicId);

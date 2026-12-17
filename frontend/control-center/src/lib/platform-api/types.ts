@@ -340,6 +340,25 @@ export interface TempPasswordResult {
   temp_password: string;
 }
 
+/** AUTH-b: staff of one clinic and whether two-step sign-in is on. Never patients. */
+export interface ClinicTwoStepPerson {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  on: boolean;
+}
+
+export interface ClinicTwoStep {
+  clinic_policy: 'optional' | 'admins' | 'everyone';
+  people: ClinicTwoStepPerson[];
+}
+
+export interface TwoStepResetResult {
+  user_id: string;
+  was_on: boolean;
+}
+
 export interface ClinicOnboardResponse extends TempPasswordResult {
   clinic: ClinicListItem;
   owner: { id: string; email: string; name?: string };

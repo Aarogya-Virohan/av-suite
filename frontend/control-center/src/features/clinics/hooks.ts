@@ -22,6 +22,23 @@ function useInvalidateAfterChange() {
   return () => refreshAfterWrite(queryClient, [clinicKeys.all, ['organizations'], ['overview'], ['audit-logs']]);
 }
 
+export function useClinicTwoStep(clinicId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['clinics', 'two-step', clinicId],
+    enabled,
+    queryFn: async () => (await platformApi().getClinicTwoStep(clinicId)).data,
+  });
+}
+
+export function useResetUserTwoStep(clinicId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ userId, reason }: { userId: string; reason: string }) =>
+      (await platformApi().resetUserTwoStep(clinicId, userId, { reason })).data,
+    onSuccess: () => refreshAfterWrite(queryClient, [['clinics', 'two-step', clinicId], ['audit-logs']]),
+  });
+}
+
 export function useSetClinicStatus(id: string) {
   const invalidate = useInvalidateAfterChange();
   return useMutation({

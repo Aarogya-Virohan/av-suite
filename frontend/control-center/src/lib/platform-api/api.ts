@@ -1,4 +1,6 @@
 import type {
+  ClinicTwoStep,
+  TwoStepResetResult,
   AuditLog,
   AuditLogParams,
   ChangePasswordRequest,
@@ -76,6 +78,10 @@ export interface PlatformApi {
   onboardClinic(body: ClinicOnboardRequest): Promise<ItemResponse<ClinicOnboardResponse>>;
   /** Owner reset (D-045). New temp password, shown once. */
   resetOwnerPassword(clinicId: string): Promise<ItemResponse<TempPasswordResult>>;
+  /** AUTH-b: staff of the clinic with their two-step state (no patients). */
+  getClinicTwoStep(clinicId: string): Promise<ItemResponse<ClinicTwoStep>>;
+  /** AUTH-b: switch two-step sign-in off for a lost phone. Reason required. */
+  resetUserTwoStep(clinicId: string, userId: string, body: StatusChangeRequest): Promise<ItemResponse<TwoStepResetResult>>;
   /** Set or clear the owner's title. Needs no reason. */
   setOwnerTitle(clinicId: string, body: OwnerTitleChangeRequest): Promise<ItemResponse<OwnerTitleResult>>;
   /** D-047: refused (409) once the clinic has any document. */

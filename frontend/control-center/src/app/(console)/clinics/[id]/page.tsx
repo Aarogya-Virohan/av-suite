@@ -17,6 +17,7 @@ import { EntitlementEditor } from '@/features/clinics/EntitlementEditor';
 import { ACCESS_LABEL, ACCESS_TONE, accessState, isoToUntilDate } from '@/features/clinics/entitlement';
 import { OwnerTitleSlideOver } from '@/features/clinics/OwnerTitleSlideOver';
 import { ChangeCodeSlideOver } from '@/features/clinics/ChangeCodeSlideOver';
+import { TwoStepPanel } from '@/features/clinics/TwoStepPanel';
 import { useClinic, useResetOwnerPassword, useSetClinicStatus } from '@/features/clinics/hooks';
 import { formatDate, formatNumber, formatRelative, STATUS_LABEL, STATUS_TONE } from '@/lib/format';
 import { errorMessage } from '@/lib/platform-api/errors';
@@ -208,6 +209,8 @@ function ClinicDetail() {
           </div>
         )}
       </Card>
+
+      {canManage ? <TwoStepPanel clinicId={clinic.id} clinicName={clinic.name} /> : null}
 
       <Card className="p-5">
         <CardHeader
