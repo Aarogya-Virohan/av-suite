@@ -31,6 +31,7 @@ from app.screening.share import (
     clean_custom_link,
     summary_line,
 )
+from app.i18n import normalize_language
 from app.services import psychosocial as svc
 
 SHARE_TTL_DAYS_DEFAULT = 30
@@ -230,9 +231,13 @@ class OpenedReport:
     clinic_name: str
     provider_name: str | None
     summary: list[SummaryLine]
+    # Language of the wording: the patient's pick on the page, else the saved one, else English.
+    language: str
 
 
-async def open_share(db: AsyncSession, token: str, birth_year: int | None) -> OpenedReport:
+async def open_share(
+    db: AsyncSession, token: str, birth_year: int | None, lang: str | None = None, recount: bool = True
+) -> OpenedReport:
     report = await resolve_share(db, token)
     if report.birth_year_check:
         patient = await db.get(Patient, report.patient_id)
@@ -264,11 +269,23 @@ async def open_share(db: AsyncSession, token: str, birth_year: int | None) -> Op
             )
 
     assignment = await db.get(PsychosocialAssignment, report.assignment_id)
-    summary = [summary_line(s.instrument_id, s.instrument_version, s.responses) for s in _shareable_sessions(assignment)]
+    language = (
+        normalize_language(lang)
+        or await svc.patient_language(db, report.clinic_id, report.patient_id)
+        or "en"
+    )
+    summary = [
+        summary_line(s.instrument_id, s.instrument_version, s.responses, language)
+        for s in _shareable_sessions(assignment)
+    ]
     now = svc.utcnow()
     first = report.first_opened_at is None
     report.first_opened_at = report.first_opened_at or now
-    report.open_count += 1
+    # The same page asking again for its texts in another language is not a new
+    # open, but the first open is always counted and audited.
+    counted = recount or first
+    if counted:
+        report.open_count += 1
     report.failed_attempts = 0
     await db.commit()
     if first:
@@ -287,4 +304,5 @@ async def open_share(db: AsyncSession, token: str, birth_year: int | None) -> Op
         clinic_name=await svc.clinic_name(db, report.clinic_id),
         provider_name=names.get(report.shared_by) if report.shared_by else None,
         summary=summary,
+        language=language,
     )

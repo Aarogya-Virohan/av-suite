@@ -5,6 +5,7 @@ import { CheckCircle2, Clock, Loader2 } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/brand';
+import { t, type Lang } from '@/lib/i18n';
 
 /**
  * The patient's page once a screener link has stopped working and the answers
@@ -12,12 +13,14 @@ import { Button } from '@/components/ui/brand';
  * patient or their answers is shown.
  */
 export function LinkStopped({
+  lang,
   token,
   requested,
   headingRef,
   onReload,
   onError,
 }: {
+  lang: Lang;
   token: string;
   /** A request is already waiting for the clinic. */
   requested: boolean;
@@ -40,8 +43,8 @@ export function LinkStopped({
       const code = err instanceof ApiError ? err.code : null;
       if (code === 'LINK_STILL_ACTIVE') onReload();
       else if (code === 'ALREADY_COMPLETED' || code === 'LINK_CANCELLED' || code === 'LINK_NOT_FOUND' || code === 'SCREENING_UNAVAILABLE') onError(err);
-      else if (code === 'RATE_LIMITED') setProblem('Please wait a few minutes, then try again.');
-      else setProblem('We could not send your request. Please check your internet connection and try again.');
+      else if (code === 'RATE_LIMITED') setProblem(t(lang, 'stopped.wait'));
+      else setProblem(t(lang, 'stopped.failed'));
     } finally {
       setBusy(false);
     }
@@ -53,12 +56,10 @@ export function LinkStopped({
         {sent ? <CheckCircle2 className="h-6 w-6" aria-hidden="true" /> : <Clock className="h-6 w-6" aria-hidden="true" />}
       </span>
       <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
-        {sent ? 'Your request has been sent' : 'This link is no longer active'}
+        {sent ? t(lang, 'stopped.sentTitle') : t(lang, 'stopped.title')}
       </h1>
       <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-        {sent
-          ? 'The clinic will look at it soon. Once they approve it, this same link will work for another 24 hours.'
-          : 'You can ask the clinic for a new one.'}
+        {sent ? t(lang, 'stopped.sentBody') : t(lang, 'stopped.body')}
       </p>
       {problem ? (
         <p role="alert" className="mt-4 rounded-xl bg-warn-wash p-3 text-sm text-warn">
@@ -67,12 +68,12 @@ export function LinkStopped({
       ) : null}
       {sent ? (
         <Button variant="secondary" className="mt-6 h-12 px-6" onClick={onReload}>
-          Check again
+          {t(lang, 'stopped.check')}
         </Button>
       ) : (
         <Button className="mt-6 h-12 w-full text-base sm:w-auto sm:px-8" onClick={ask} disabled={busy}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-          Ask for a new link
+          {t(lang, 'stopped.ask')}
         </Button>
       )}
     </div>

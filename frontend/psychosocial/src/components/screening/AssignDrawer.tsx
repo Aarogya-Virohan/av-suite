@@ -6,6 +6,7 @@ import { AlertTriangle, Check, Copy, Loader2, MessageCircle } from 'lucide-react
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
+import { dateText, supportedLang } from '@/lib/i18n';
 import { clinicDefaultRepeat, repeatDateProblem, todayIso } from '@/lib/schedule';
 import { PATIENT_TITLES, STAFF_INSTRUMENTS } from '@/lib/severity';
 import type { AssignmentCreated, InstrumentId, InstrumentSummary, Patient, Schedule } from '@/lib/types';
@@ -31,12 +32,14 @@ export function LinkReady({
     (sum, s) => sum + (PATIENT_TITLES[s.instrument_id]?.minutes ?? 2),
     0,
   );
+  const patientLang = supportedLang(patient.preferred_language) ?? 'en';
   const message = screenerMessage({
     firstName: patient.first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
     url,
     minutes,
-    expires: formatDateTime(created.assignment.expires_at),
+    expires: dateText(patientLang, created.assignment.expires_at, true),
+    lang: patientLang,
   });
   const wa = whatsappLink(patient.phone, message);
 

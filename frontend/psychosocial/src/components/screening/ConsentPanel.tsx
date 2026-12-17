@@ -6,6 +6,7 @@ import { Check, Copy, Loader2, MessageCircle, RotateCcw, UserX } from 'lucide-re
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
+import { dateText, supportedLang } from '@/lib/i18n';
 import type { ConsentRequest, ConsentRequestCreated, Patient, PatientConsent } from '@/lib/types';
 import { reconsentMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -26,11 +27,13 @@ function ConsentLinkReady({ patient, created }: { patient: Patient; created: Con
   const me = useMe();
   const [copied, setCopied] = useState(false);
   const url = typeof window === 'undefined' ? created.consent_path : `${window.location.origin}${BASE_PATH}${created.consent_path}`;
+  const patientLang = supportedLang(patient.preferred_language) ?? 'en';
   const message = reconsentMessage({
     firstName: patient.first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
     url,
-    expires: formatDate(created.request.expires_at),
+    expires: dateText(patientLang, created.request.expires_at),
+    lang: patientLang,
   });
   const wa = whatsappLink(patient.phone, message);
   return (

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.dependencies import AuthenticatedContextDep, SessionDep, require_capability
 from app.enums.permission import CapabilityScope
 from app.enums.user import UserRole
+from app.i18n import normalize_language
 from app.models.patient import Patient
 from app.models.psychosocial import PsychosocialAssignment, PsychosocialSession
 from app.schemas.envelope import MetaPagination, ResponseEnvelope
@@ -453,6 +454,7 @@ async def _decide(db, ctx, request_id: uuid.UUID, approve: bool) -> ResponseEnve
             patient_name=f"{patient.first_name} {patient.last_name}".strip(),
             patient_first_name=patient.first_name,
             patient_phone=patient.phone if approve else None,
+            patient_language=normalize_language(patient.preferred_language) if approve else None,
             expires_at=assignment.expires_at if approve else None,
         )
     )

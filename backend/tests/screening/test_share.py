@@ -220,7 +220,12 @@ async def test_provider_shares_and_patient_reads_a_sanitised_report(client, db_s
 
     gate = await client.get(f"{API}/screener/report/{token}")
     assert gate.status_code == 200
-    assert gate.json()["data"] == {"clinic_name": gate.json()["data"]["clinic_name"], "needs_birth_year": True}
+    # Only the clinic name, the birth-year flag and the patient's language code (or null).
+    assert gate.json()["data"] == {
+        "clinic_name": gate.json()["data"]["clinic_name"],
+        "needs_birth_year": True,
+        "preferred_language": None,
+    }
 
     wrong = await open_report(client, token, 1990)
     assert wrong.status_code == 403 and code_of(wrong) == "WRONG_BIRTH_YEAR"

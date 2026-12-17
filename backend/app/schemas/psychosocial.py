@@ -55,6 +55,8 @@ class InstrumentOut(BaseModel):
     options: list[OptionOut]
     items: list[ItemOut]
     licence_note: str
+    # Language of the wording shown. "en" when there is no official translation yet.
+    language: str = "en"
 
 
 # --- staff ------------------------------------------------------------------
@@ -103,6 +105,8 @@ class LinkRequestDecisionOut(BaseModel):
     patient_first_name: str
     # Only on approval, to tell the patient on WhatsApp.
     patient_phone: str | None = None
+    # Only to pick the WhatsApp wording. A language code, nothing else.
+    patient_language: str | None = None
     expires_at: datetime | None = None
 
 
@@ -330,6 +334,8 @@ class ConsentOut(BaseModel):
     text_version: str
     title: str
     paragraphs: list[str]
+    # Language of this text. "en" when the approved text in the patient's language is not there yet.
+    language: str = "en"
 
 
 class ScreenerInstrumentOut(BaseModel):
@@ -344,6 +350,8 @@ class ScreenerOut(BaseModel):
     consent: ConsentOut
     questionnaires: list[ScreenerInstrumentOut]
     current_instrument_id: str | None
+    # The patient's saved language code, if any. Nothing else about the patient.
+    preferred_language: str | None = None
 
 
 class ConsentRequest(BaseModel):
@@ -558,6 +566,8 @@ class ReconsentOut(BaseModel):
     state: ConsentRequestState
     expires_at: datetime
     consent: "ConsentOut"
+    # The patient's saved language code, if any. Nothing else about the patient.
+    preferred_language: str | None = None
 
 
 class ReconsentAnswer(BaseModel):
@@ -622,6 +632,8 @@ class ReportGateOut(BaseModel):
 
     clinic_name: str
     needs_birth_year: bool
+    # The patient's saved language code, if any. Nothing else about the patient.
+    preferred_language: str | None = None
 
 
 class ReportOpen(BaseModel):
