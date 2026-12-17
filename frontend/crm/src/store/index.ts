@@ -36,11 +36,14 @@ interface AuthState {
   userName: string | null;
   /** D-045: first sign-in with a temporary password. Nothing else in the CRM is usable until it is changed. */
   mustChangePassword: boolean;
+  /** AUTH-b: the clinic asks this person for two-step sign-in and it is not on yet. Only setup is usable. */
+  twoStepSetupRequired: boolean;
   isAuthenticated: boolean;
   capabilities: Record<string, string>;
   clinic: ClinicBranding | null;
   setToken: (token: string, refreshToken?: string) => void;
   setMustChangePassword: (value: boolean) => void;
+  setTwoStepSetupRequired: (value: boolean) => void;
   initializeFromStorage: () => void;
   fetchMe: () => Promise<void>;
   logout: () => void;
@@ -62,10 +65,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   email: null,
   userName: null,
   mustChangePassword: false,
+  twoStepSetupRequired: false,
   isAuthenticated: false,
   capabilities: {},
   clinic: null,
   setMustChangePassword: (value: boolean) => set({ mustChangePassword: value }),
+  setTwoStepSetupRequired: (value: boolean) => set({ twoStepSetupRequired: value }),
   setToken: (token: string) => {
     const claims = parseJwt(token);
     set({
@@ -101,6 +106,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       email: null,
       userName: null,
       mustChangePassword: false,
+      twoStepSetupRequired: false,
       capabilities: {},
       clinic: null,
       isAuthenticated: false,
@@ -142,6 +148,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       email: null,
       userName: null,
       mustChangePassword: false,
+      twoStepSetupRequired: false,
       capabilities: {},
       clinic: null,
       isAuthenticated: false,

@@ -12,13 +12,14 @@ import { asset, HUB_MODE } from '../../lib/hub';
 import { afterLogin, rememberDestination } from '../../lib/after-password-change';
 import { apiClient, apiErrorCode } from '../../lib/api-client';
 import { SUSPENDED_CODE } from '../../lib/suspended';
-import { Check, Lock, Mail, Loader2, Eye, EyeOff, Building2, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Check, Lock, Mail, Loader2, Eye, EyeOff, Building2, ChevronRight, ArrowLeft, Smartphone } from 'lucide-react';
 import { Button } from '../../components/ui/brand';
 import { effectiveProductKeys, type InstalledProduct } from '../../features/hub/tools';
 import { landingPath } from '../../features/hub/home';
 import { cn } from '../../lib/cn';
 import { isOutdatedBrowser, OUTDATED_BROWSER_NOTE } from '../../lib/browser-support';
 import { ROLE_LABEL, workspacesFromError, type WorkspaceOption } from '../../lib/workspaces';
+import { cleanCode, loginStepFromError } from '../../features/account/two-step';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -49,6 +50,13 @@ export default function LoginPage() {
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null);
   const [pendingClinicId, setPendingClinicId] = useState<string | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
+  // AUTH-b: two-step sign-in. `challenge` asks for a code; `verified` is the
+  // answer after the code that only still needs a clinic chosen.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [verified, setVerified] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   // After sign-in: back to the tool that sent the user here (hub mode,
   // ?next=/posture/...), else the CRM dashboard.
@@ -107,18 +115,24 @@ export default function LoginPage() {
       password: data.password,
       ...(clinicId ? { clinic_id: clinicId } : {}),
     });
+    await finishSignIn(res, data.email.trim());
+  };
 
+  const finishSignIn = async (res: { data?: any }, email: string) => {
     const token = res.data?.access_token || res.data?.data?.access_token;
     if (!token) {
       throw new Error('Invalid authentication response from server.');
     }
 
     setStoredToken(token);
-    setStoredEmail(data.email.trim());
+    setStoredEmail(email);
     setToken(token);
     // D-045: the flag comes with the login answer; /auth/me repeats it.
     const mustChange = res.data?.must_change_password ?? res.data?.data?.must_change_password ?? res.data?.user?.must_change_password;
     if (typeof mustChange === 'boolean') useAuthStore.getState().setMustChangePassword(mustChange);
+    // AUTH-b: the clinic asks for two-step sign-in and it is not on yet: the setup screen comes first.
+    const twoStepSetup = res.data?.two_step_setup_required ?? res.data?.data?.two_step_setup_required;
+    if (typeof twoStepSetup === 'boolean') useAuthStore.getState().setTwoStepSetupRequired(twoStepSetup);
     await useAuthStore.getState().fetchMe();
     toast.success('Successfully logged in');
     goNext();
@@ -135,6 +149,15 @@ export default function LoginPage() {
         setWorkspaces(options);
         return;
       }
+      const step = loginStepFromError(err);
+      if (step?.code === 'TWO_STEP_CODE_REQUIRED') {
+        // Not a failure: the password was right, now the code from the app.
+        setChallenge(step.challenge);
+        setCode('');
+        setUseRecovery(false);
+        setCodeError(null);
+        return;
+      }
       // U4: a paused clinic gets the full-page screen, not a toast.
       if (apiErrorCode(err) === SUSPENDED_CODE) return;
       console.error('Login error:', err);
@@ -149,15 +172,69 @@ export default function LoginPage() {
   const chooseWorkspace = async (clinicId: string) => {
     setPendingClinicId(clinicId);
     try {
+      if (verified) {
+        const res = await apiClient.post('/auth/login/code', { challenge_token: verified, clinic_id: clinicId });
+        await finishSignIn(res, getValues().email.trim());
+        return;
+      }
       await signIn(getValues(), clinicId);
     } catch (err: unknown) {
       if (apiErrorCode(err) === SUSPENDED_CODE) return;
+      if (apiErrorCode(err) === 'SIGN_IN_AGAIN') {
+        startOver();
+        toast.error('Please sign in again.');
+        return;
+      }
       console.error('Login error:', err);
       toast.error(err instanceof Error ? err.message : 'Could not open this clinic.');
     } finally {
       setPendingClinicId(null);
     }
   };
+
+  const startOver = () => {
+    setChallenge(null);
+    setVerified(null);
+    setWorkspaces(null);
+    setCode('');
+    setCodeError(null);
+  };
+
+  const submitCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challenge) return;
+    setIsLoading(true);
+    setCodeError(null);
+    try {
+      const res = await apiClient.post('/auth/login/code', {
+        challenge_token: challenge,
+        ...(useRecovery ? { recovery_code: code.trim() } : { code }),
+      });
+      await finishSignIn(res, getValues().email.trim());
+    } catch (err: unknown) {
+      const options = workspacesFromError(err);
+      const step = loginStepFromError(err);
+      if (options && step) {
+        // Code accepted; the account belongs to several clinics. No second code needed.
+        setVerified(step.challenge);
+        setChallenge(null);
+        setWorkspaces(options);
+        return;
+      }
+      if (apiErrorCode(err) === SUSPENDED_CODE) return;
+      if (apiErrorCode(err) === 'SIGN_IN_AGAIN') {
+        startOver();
+        toast.error('Please sign in again.');
+        return;
+      }
+      setCode('');
+      setCodeError(err instanceof Error ? err.message : 'That code did not work. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const codeReady = useRecovery ? code.trim().length >= 10 : code.length === 6;
 
   if (isCheckingAuth) {
     return (
@@ -231,7 +308,81 @@ export default function LoginPage() {
             )}
           </div>
 
-          {workspaces ? (
+          {challenge ? (
+            <form onSubmit={submitCode} className="space-y-5" noValidate data-testid="login-code-step">
+              <div className="flex items-start gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-grove/10 text-grove">
+                  <Smartphone className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-ink">{useRecovery ? 'Enter a recovery code' : 'Enter your code'}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {useRecovery
+                      ? 'Use one of the recovery codes you saved. Each code works once.'
+                      : 'Open your authenticator app and enter the 6-digit code for AV Suite.'}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="login-code" className="mb-1.5 block text-xs font-semibold text-ink-2">
+                  {useRecovery ? 'Recovery code' : 'Code'}
+                </label>
+                {useRecovery ? (
+                  <input
+                    id="login-code"
+                    autoComplete="off"
+                    autoFocus
+                    placeholder="XXXXX-XXXXX"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 20))}
+                    className={cn(fieldClass, 'pl-3 pr-3 font-mono')}
+                  />
+                ) : (
+                  <input
+                    id="login-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="123456"
+                    value={code}
+                    onChange={(e) => setCode(cleanCode(e.target.value))}
+                    className={cn(fieldClass, 'pl-3 pr-3 text-center font-mono text-lg tracking-[0.3em]')}
+                  />
+                )}
+                {codeError ? (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-danger">
+                    {codeError}
+                  </p>
+                ) : null}
+              </div>
+              <Button type="submit" disabled={isLoading || !codeReady} className="h-11 w-full">
+                {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                <span>{isLoading ? 'Checking...' : 'Continue'}</span>
+              </Button>
+              <div className="flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseRecovery(!useRecovery);
+                    setCode('');
+                    setCodeError(null);
+                  }}
+                  className="min-h-10 cursor-pointer text-xs font-semibold text-grove hover:text-grove-hover"
+                >
+                  {useRecovery ? 'Use a code from the app' : 'Use a recovery code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={startOver}
+                  className="flex min-h-10 cursor-pointer items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Use a different account</span>
+                </button>
+              </div>
+              <p className="text-xs text-muted">Lost your phone? Ask your clinic admin to reset two-step login.</p>
+            </form>
+          ) : workspaces ? (
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-semibold text-ink">Choose a clinic</p>
@@ -264,7 +415,7 @@ export default function LoginPage() {
               </ul>
               <button
                 type="button"
-                onClick={() => setWorkspaces(null)}
+                onClick={startOver}
                 disabled={pendingClinicId !== null}
                 className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-grove hover:text-grove-hover disabled:opacity-60"
               >

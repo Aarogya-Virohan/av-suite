@@ -9,7 +9,7 @@ import { useUsers, useDeleteUser, useResetUserPassword } from '../../../features
 import { AuditLogPanel } from '../../../features/audit/components/AuditLogPanel';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle } from 'lucide-react';
+import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLINIC_PROFILE_KEYS,
@@ -47,6 +47,8 @@ import { asset } from '../../../lib/hub';
 import { LogoLetterheadField } from '../../../features/settings/components/LogoLetterheadField';
 import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
 import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
+import { ResetTwoStepSlideOver } from '../../../features/users/components/ResetTwoStepSlideOver';
+import { TwoStepPolicyCard } from '../../../features/account/TwoStepPolicyCard';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { displayPhone, normalizePhone } from '../../../lib/phone';
 
@@ -116,6 +118,7 @@ function SettingsPageContent() {
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
   const [accessUser, setAccessUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
+  const [resetTwoStepUser, setResetTwoStepUser] = useState<User | null>(null);
   const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
   const updateSettings = useUpdateClinicSettings();
   const deleteUser = useDeleteUser();
@@ -259,6 +262,15 @@ function SettingsPageContent() {
             >
               <KeyRound className="h-3.5 w-3.5" />
               Reset password
+            </button>
+          )}
+          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && u.id !== userId && u.is_active && (
+            <button
+              onClick={() => setResetTwoStepUser(u)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              Reset two-step login
             </button>
           )}
           {canDeleteUser && u.id !== userId && (
@@ -517,6 +529,11 @@ function SettingsPageContent() {
             </div>
           </form>
         )}
+        {activeTab === 'clinic' && isAdmin && (
+          <div className="mt-6">
+            <TwoStepPolicyCard />
+          </div>
+        )}
 
         {activeTab === 'account' && <MyAccountPanel />}
 
@@ -531,6 +548,7 @@ function SettingsPageContent() {
 
       <AddUserSlideOver isOpen={isAddUserOpen} onClose={() => setIsAddUserOpen(false)} />
       <ResetPasswordSlideOver user={resetUser} onClose={() => setResetUser(null)} />
+      <ResetTwoStepSlideOver user={resetTwoStepUser} onClose={() => setResetTwoStepUser(null)} />
       {accessUser && <UserAccessSlideOver user={accessUser} onClose={() => setAccessUser(null)} />}
     </AppShell>
   );
