@@ -30,7 +30,9 @@ export default function ReconsentPage() {
   const [textsFor, setTextsFor] = useState<Lang | null>(null);
   const [state, setState] = useState<ReconsentState | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  const [agree, setAgree] = useState(false);
+  // The tick belongs to the consent text version it was given for: a different text clears it.
+  const [agreedFor, setAgreedFor] = useState<string | null>(null);
+  const agree = agreedFor !== null && agreedFor === state?.consent.text_version;
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -180,7 +182,7 @@ export default function ReconsentPage() {
           <input
             type="checkbox"
             checked={agree}
-            onChange={(e) => setAgree(e.target.checked)}
+            onChange={(e) => setAgreedFor(e.target.checked ? (state?.consent.text_version ?? null) : null)}
             className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#1c7a54]"
           />
           <span className="text-[15px] font-semibold text-ink">{t(consentLang, 'reconsent.agree')}</span>

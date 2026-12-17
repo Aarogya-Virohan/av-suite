@@ -281,12 +281,14 @@ async def open_share(
     now = svc.utcnow()
     first = report.first_opened_at is None
     report.first_opened_at = report.first_opened_at or now
-    # The same page asking again for its texts in another language is not a new open.
-    if recount:
+    # The same page asking again for its texts in another language is not a new
+    # open, but the first open is always counted and audited.
+    counted = recount or first
+    if counted:
         report.open_count += 1
     report.failed_attempts = 0
     await db.commit()
-    if first and recount:
+    if first:
         await svc.audit(
             db,
             clinic_id=report.clinic_id,

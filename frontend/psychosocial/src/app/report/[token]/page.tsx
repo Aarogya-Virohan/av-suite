@@ -24,7 +24,7 @@ type Phase =
  */
 export default function SharedReportPage() {
   const { token } = useParams<{ token: string }>();
-  const { lang, explicit, ready, choose, adopt } = usePatientLanguage();
+  const { lang, explicit, browser, ready, choose, adopt } = usePatientLanguage();
   // The language the report held in `phase` was asked for, and the year the
   // patient typed (kept in memory only) so a language change can ask again.
   const [textsFor, setTextsFor] = useState<Lang | null>(null);
@@ -43,11 +43,11 @@ export default function SharedReportPage() {
   const open = async (year: number | null, gate: ReportGate) => {
     setBusy(true);
     try {
-      const asked = explicit ?? supportedLang(gate.preferred_language) ?? lang;
-      const report = await publicApi.post<PatientReport>(
-        `/screener/report/${token}/open${explicit ? `?lang=${explicit}` : ''}`,
-        { birth_year: year },
-      );
+      // The language the page really uses: a pick, else the patient's saved one, else the browser's, else English.
+      const asked: Lang = explicit ?? supportedLang(gate.preferred_language) ?? browser ?? 'en';
+      const report = await publicApi.post<PatientReport>(`/screener/report/${token}/open?lang=${asked}`, {
+        birth_year: year,
+      });
       birthYear.current = year;
       setTextsFor(asked);
       setPhase({ kind: 'report', report });

@@ -377,6 +377,34 @@ async def test_reopening_for_another_language_is_not_counted_as_a_new_open(clien
     assert await opens() == 2
 
 
+async def test_first_open_is_counted_and_audited_even_with_again(client, db_session, env, therapist_auth_headers):
+    from sqlalchemy import func, select
+
+    from app.models.audit import AuditLog
+    from app.models.psychosocial import PsychosocialSharedReport
+
+    _patient, aid = await completed(client, db_session, env, therapist_auth_headers)
+    token = report_token(await share(client, therapist_auth_headers, aid))
+
+    async def state() -> tuple[int, int]:
+        db_session.expire_all()
+        row = (await db_session.execute(select(PsychosocialSharedReport))).scalars().one()
+        audits = (
+            await db_session.execute(
+                select(func.count()).select_from(AuditLog).where(AuditLog.action == "psychosocial.report_opened", AuditLog.entity_id == row.id)
+            )
+        ).scalar_one()
+        return row.open_count, audits
+
+    assert await state() == (0, 0)
+    first = await client.post(f"{API}/screener/report/{token}/open?lang=hi&again=true", json={"birth_year": 1985})
+    assert first.status_code == 200
+    assert await state() == (1, 1)
+    # a repeat with again=true is still not a new open
+    assert (await client.post(f"{API}/screener/report/{token}/open?lang=en&again=true", json={"birth_year": 1985})).status_code == 200
+    assert await state() == (1, 1)
+
+
 async def test_report_default_is_english_for_a_patient_without_a_language(client, db_session, env, therapist_auth_headers):
     _patient, aid = await completed(client, db_session, env, therapist_auth_headers)
     token = report_token(await share(client, therapist_auth_headers, aid))
