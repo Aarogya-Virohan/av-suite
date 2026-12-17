@@ -3,8 +3,8 @@
 import { Lock } from 'lucide-react';
 import { asset } from '@/lib/hub';
 import { ApiError } from '@/lib/api';
-import { cn } from '@/lib/cn';
-import { LANGUAGES, supportedLang, t, type Lang, type MessageKey } from '@/lib/i18n';
+import { supportedLang, t, type Lang, type MessageKey } from '@/lib/i18n';
+import { LanguageMenu } from '@/lib/i18n/LanguageMenu';
 
 /**
  * Clinic name the backend adds to a link error once the token matched
@@ -46,7 +46,8 @@ export function errorCopy(
 ): { title: string; body: string } {
   const pair = (prefix: string) => ({
     title: t(lang, `${prefix}.title` as MessageKey),
-    body: t(lang, `${prefix}.body` as MessageKey),
+    // "Your answers have been received" has a title only; there is no body text to translate.
+    body: prefix === 'err.ALREADY_COMPLETED' ? '' : t(lang, `${prefix}.body` as MessageKey),
   });
   if (opts.consent && code === 'CONSENT_TEXT_CHANGED') return pair('err.CONSENT_TEXT_CHANGED');
   if (opts.report && (REPORT_ERRORS as readonly (string | null)[]).includes(code)) return pair(`report.err.${code}`);
@@ -65,29 +66,6 @@ export function BlockNotice({ lang, blockLang }: { lang: Lang; blockLang: string
     <p lang={lang} className="mb-3 rounded-xl bg-grove-wash px-4 py-3 text-sm font-semibold leading-relaxed text-ink">
       {t(lang, 'block.english')}
     </p>
-  );
-}
-
-/** Two buttons, one per language. Same place on every public page. */
-export function LanguageToggle({ lang, onChange }: { lang: Lang; onChange: (next: Lang) => void }) {
-  return (
-    <div role="group" aria-label={t(lang, 'lang.label')} className="inline-flex shrink-0 overflow-hidden rounded-full border border-line bg-card">
-      {LANGUAGES.map((l) => (
-        <button
-          key={l.code}
-          type="button"
-          lang={l.code}
-          aria-pressed={l.code === lang}
-          onClick={() => onChange(l.code)}
-          className={cn(
-            'min-h-10 min-w-10 cursor-pointer px-3 text-sm font-semibold transition-colors',
-            l.code === lang ? 'bg-grove text-white' : 'text-ink-2 hover:bg-slate-100',
-          )}
-        >
-          {l.name}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -116,7 +94,7 @@ export function Shell({
           <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted">
             <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t(lang, 'shell.private')}
           </span>
-          {language ? <LanguageToggle lang={language.lang} onChange={language.onChange} /> : null}
+          {language ? <LanguageMenu lang={language.lang} onChange={language.onChange} label={t(language.lang, 'lang.label')} /> : null}
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 py-6 sm:py-10">{children}</main>

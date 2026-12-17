@@ -6,7 +6,8 @@ import { Check, Copy, Eye, Loader2, MessageCircle, Plus, Share2, Trash2, X } fro
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
-import { dateText, supportedLang, t } from '@/lib/i18n';
+import { dateText, t } from '@/lib/i18n';
+import { useMessageLanguage } from '@/lib/i18n/use-message-language';
 import type { Patient, ShareOptions, SharedReport, SharedReportCreated, ShareState } from '@/lib/types';
 import { reportMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, Card, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -200,7 +201,7 @@ function ShareReady({ patient, created }: { patient: Patient | null; created: Sh
   const me = useMe();
   const [copied, setCopied] = useState(false);
   const url = typeof window === 'undefined' ? created.report_path : `${window.location.origin}${BASE_PATH}${created.report_path}`;
-  const patientLang = supportedLang(patient?.preferred_language) ?? 'en';
+  const { lang: patientLang, ready: langReady } = useMessageLanguage(patient?.preferred_language);
   const message = reportMessage({
     firstName: patient?.first_name ?? t(patientLang, 'wa.there'),
     clinicName: me.active_workspace?.name ?? 'your clinic',
@@ -209,7 +210,7 @@ function ShareReady({ patient, created }: { patient: Patient | null; created: Sh
     birthYear: created.share.birth_year_check,
     lang: patientLang,
   });
-  const wa = whatsappLink(patient?.phone, message);
+  const wa = langReady ? whatsappLink(patient?.phone, message) : null;
   return (
     <div className="space-y-5">
       <p className="flex items-center gap-2 font-semibold text-grove">
@@ -249,9 +250,9 @@ function ShareReady({ patient, created }: { patient: Patient | null; created: Sh
           <MessageCircle className="h-4 w-4" aria-hidden="true" />
           Send on WhatsApp
         </a>
-      ) : (
+      ) : langReady ? (
         <InfoNote>No mobile number on file. Copy the link and send it yourself.</InfoNote>
-      )}
+      ) : null}
       <details className="rounded-xl border border-line-soft bg-canvas/60 p-3 text-sm">
         <summary className="cursor-pointer font-semibold text-ink-2">Message preview</summary>
         <p className="mt-2 whitespace-pre-line text-ink-2">{message}</p>

@@ -6,7 +6,8 @@ import { AlertTriangle, Check, Copy, Loader2, MessageCircle } from 'lucide-react
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
-import { dateText, supportedLang } from '@/lib/i18n';
+import { dateText } from '@/lib/i18n';
+import { useMessageLanguage } from '@/lib/i18n/use-message-language';
 import { clinicDefaultRepeat, repeatDateProblem, todayIso } from '@/lib/schedule';
 import { PATIENT_TITLES, STAFF_INSTRUMENTS } from '@/lib/severity';
 import type { AssignmentCreated, InstrumentId, InstrumentSummary, Patient, Schedule } from '@/lib/types';
@@ -32,7 +33,7 @@ export function LinkReady({
     (sum, s) => sum + (PATIENT_TITLES[s.instrument_id]?.minutes ?? 2),
     0,
   );
-  const patientLang = supportedLang(patient.preferred_language) ?? 'en';
+  const { lang: patientLang, ready: langReady } = useMessageLanguage(patient.preferred_language);
   const message = screenerMessage({
     firstName: patient.first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
@@ -41,7 +42,7 @@ export function LinkReady({
     expires: dateText(patientLang, created.assignment.expires_at, true),
     lang: patientLang,
   });
-  const wa = whatsappLink(patient.phone, message);
+  const wa = langReady ? whatsappLink(patient.phone, message) : null;
 
   return (
     <div className="space-y-5">
@@ -92,9 +93,9 @@ export function LinkReady({
           <MessageCircle className="h-4 w-4" aria-hidden="true" />
           Send on WhatsApp
         </a>
-      ) : (
+      ) : langReady ? (
         <InfoNote>No mobile number on file. Copy the link and send it yourself.</InfoNote>
-      )}
+      ) : null}
 
       <details className="rounded-xl border border-line-soft bg-canvas/60 p-3 text-sm">
         <summary className="cursor-pointer font-semibold text-ink-2">Message preview</summary>

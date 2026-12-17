@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api-client';
-import { DICTIONARIES, dictionary, preferredLanguage, staffLanguageName } from '../../lib/i18n';
+import { dictionary, staffLanguageName, supportedLang } from '../../lib/i18n';
+import { installHindi } from '../../lib/i18n/test-support';
 import { patientFormSchema, NAME_NOT_ENGLISH } from '../../lib/schemas';
 import { AGE_DOB_MISMATCH } from '../patients/ageDob';
 import PublicBookingPage from '../../app/(public)/booking/[clinicSlug]/page';
@@ -14,6 +15,11 @@ vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ clinicSlug: 'demo-clinic' }) }));
 
+const choose = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^(Language|भाषा)$/ }));
+  fireEvent.click(await screen.findByRole('option', { name }));
+};
+
 const get = vi.mocked(apiClient.get);
 const post = vi.mocked(apiClient.post);
 const hi = dictionary('hi');
@@ -22,6 +28,8 @@ const en = dictionary('en');
 const browser = (languages: string[]) => Object.defineProperty(navigator, 'languages', { value: languages, configurable: true });
 
 beforeEach(() => {
+  installHindi();
+  window.localStorage.clear();
   browser(['en-IN']);
   get.mockResolvedValue({ data: { data: { clinic_id: 'c1', name: 'Demo Physio', logo_url: null, brand_color: null, documents_enabled: true } } } as never);
   post.mockResolvedValue({ data: { data: { id: 'r1' } } } as never);
@@ -94,7 +102,7 @@ describe('one field definition', () => {
     messages.push(...(mismatch.error?.issues ?? []).map((i) => i.message));
     expect(messages).toContain(AGE_DOB_MISMATCH);
     expect(messages).toContain(NAME_NOT_ENGLISH);
-    for (const d of DICTIONARIES) for (const message of messages) expect(d.fields.errors[message], `${d.code}: ${message}`).toBeTruthy();
+    for (const d of [en, hi]) for (const message of messages) expect(d.fields.errors[message], `${d.code}: ${message}`).toBeTruthy();
   });
 });
 
@@ -113,16 +121,16 @@ describe('age and date of birth on the public form', () => {
     fireEvent.click(screen.getByRole('button', { name: hi.submit }));
     expect(await screen.findByText(hi.fields.errors[AGE_DOB_MISMATCH])).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    await choose('English');
     expect(await screen.findByText('Age and date of birth do not match.')).toBeTruthy();
   });
 });
 
 describe('language', () => {
   it('follows the browser, else English', () => {
-    expect(preferredLanguage(['hi-IN', 'en'])).toBe('hi');
-    expect(preferredLanguage(['fr-FR', 'en-GB'])).toBe('en');
-    expect(preferredLanguage(['ta-IN'])).toBe('en');
+    expect(supportedLang('hi-IN')).toBe('hi');
+    expect(supportedLang('fr-FR')).toBeNull(); // not offered: only English and Hindi are live
+    expect(supportedLang('ta-IN')).toBeNull();
     expect(staffLanguageName('hi')).toBe('Hindi');
     expect(staffLanguageName(null)).toBeNull();
   });
@@ -137,7 +145,7 @@ describe('language', () => {
     expect(screen.getByText(hi.consentMissing)).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    await choose('English');
     expect(screen.getByRole('heading', { name: 'Book a visit' })).toBeTruthy();
     expect(await screen.findByText('Please enter your first name')).toBeTruthy();
     expect(document.title).toBe('Book a visit · Demo Physio');

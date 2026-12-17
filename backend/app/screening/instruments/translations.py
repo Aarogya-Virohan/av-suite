@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from app.i18n import offered_codes
+
 from app.screening.types import Instrument, Item, ResponseOption
 
 
@@ -63,7 +65,7 @@ def localized(instrument: Instrument, lang: str | None) -> tuple[Instrument, str
     translation in ``lang``. Ids, values, scales and bands are untouched.
     """
     code = (lang or "en").lower()
-    if code == "en":
+    if code == "en" or code not in offered_codes():
         return instrument, "en"
     tr = TRANSLATIONS.get((instrument.id, instrument.version, code))
     if tr is None or not is_complete(instrument, tr):

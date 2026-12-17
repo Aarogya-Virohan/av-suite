@@ -12,8 +12,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from app.i18n import SUPPORTED_LANGUAGES, normalize_language, pick_language, translate
-from app.i18n import messages_en, messages_hi
+from app.i18n import language_codes, normalize_language, pick_language, texts, translate
 from app.models.psychosocial import PsychosocialConsent
 from app.screening import consent as consent_mod
 from app.screening.consent import (
@@ -30,6 +29,7 @@ from app.screening.instruments.translations import InstrumentTranslation, is_com
 from app.screening.registry import get_instrument
 from app.screening.scoring import score
 from app.screening.share import RESOURCES, SummaryLine, _PHRASES, resource_texts, summary_line
+from tests.i18n_fixtures import production, test_registry  # noqa: F401
 from tests.screening.conftest import API, make_patient
 from tests.screening.test_api import answer_all, assign, code_of, consent, submit, token_of
 from tests.screening.test_share import GAD7_6, PHQ9_18, completed, open_report, report_token, share
@@ -68,36 +68,45 @@ async def screener_for(client, db, env, headers, *, language: str | None = None,
 # ---------------------------------------------------------------------------
 # the backend dictionary
 # ---------------------------------------------------------------------------
-async def test_language_codes_are_cleaned():
+async def test_language_codes_are_cleaned(production, test_registry):
     assert normalize_language("hi-IN") == "hi"
     assert normalize_language(" HI ") == "hi"
     assert normalize_language("en_GB") == "en"
     assert normalize_language("") is None and normalize_language(None) is None
     assert normalize_language("<script>") is None and normalize_language("toolongcode") is None
     assert pick_language("hi") == "hi"
-    assert pick_language("bn") == "en"  # no dictionary yet
-    assert SUPPORTED_LANGUAGES == ("en", "hi")
+    assert pick_language("ac") == "ac"  # live, so offered
+    assert pick_language("aa") == "en"  # in the registry but not live
+    assert pick_language("xx") == "en"  # not in the registry
+
+
+async def test_not_live_language_is_offered_outside_production(test_registry, monkeypatch):
+    monkeypatch.setattr("app.i18n.is_production", lambda: False)
+    assert pick_language("aa") == "aa"
+    assert pick_language("xx") == "en"
 
 
 async def test_missing_key_falls_back_to_english_for_that_key(monkeypatch):
     key = "phrase.phq9.1"
-    assert translate(key, "hi") == messages_hi.MESSAGES[key] != messages_en.MESSAGES[key]
-    monkeypatch.delitem(messages_hi.MESSAGES, key)
-    assert translate(key, "hi") == messages_en.MESSAGES[key]
-    assert translate("phrase.phq9.0", "hi") == messages_hi.MESSAGES["phrase.phq9.0"]  # other keys unaffected
-    monkeypatch.setitem(messages_hi.MESSAGES, key, "   ")
-    assert translate(key, "hi") == messages_en.MESSAGES[key]  # a blank text counts as missing
+    en_texts, hi_texts = texts("en", "report"), texts("hi", "report")
+    assert translate(key, "hi") == hi_texts[key] != en_texts[key]
+    monkeypatch.delitem(hi_texts, key)
+    assert translate(key, "hi") == en_texts[key]
+    assert translate("phrase.phq9.0", "hi") == hi_texts["phrase.phq9.0"]  # other keys unaffected
+    monkeypatch.setitem(hi_texts, key, "   ")
+    assert translate(key, "hi") == en_texts[key]  # a blank text counts as missing
 
 
 async def test_hindi_only_has_keys_english_has_and_english_is_unchanged():
-    assert set(messages_hi.MESSAGES) <= set(messages_en.MESSAGES)
+    en_texts = texts("en", "report")
+    assert set(texts("hi", "report")) <= set(en_texts)
     for instrument_id, phrases in _PHRASES.items():
-        assert phrases == tuple(messages_en.MESSAGES[f"phrase.{instrument_id}.{n}"] for n in range(3))
+        assert phrases == tuple(en_texts[f"phrase.{instrument_id}.{n}"] for n in range(3))
     for r in RESOURCES:
         assert resource_texts(r, None) == (r.title, r.description)
         assert resource_texts(r, "en") == (r.title, r.description)
-        assert messages_en.MESSAGES[f"resource.{r.key}.title"] == r.title
-        assert messages_en.MESSAGES[f"resource.{r.key}.description"] == r.description
+        assert en_texts[f"resource.{r.key}.title"] == r.title
+        assert en_texts[f"resource.{r.key}.description"] == r.description
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +125,7 @@ async def test_english_consent_version_and_text_are_exactly_today_s():
 async def test_consent_versions_fit_the_column_and_follow_the_language(monkeypatch):
     assert version_for("en") == CONSENT_TEXT_VERSION
     assert version_for("hi") == HI_VERSION
-    assert all(len(version_for(code)) <= 32 for code in SUPPORTED_LANGUAGES)
+    assert all(len(version_for(code)) <= 32 for code in language_codes())
     monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "hi", fake_hi_consent())
     assert allowed_versions() == {CONSENT_TEXT_VERSION, HI_VERSION}
     assert consent_for("hi")[0] == "hi" and consent_for("hi")[1] == HI_VERSION
@@ -338,12 +347,12 @@ async def test_report_follows_the_language_and_leaves_staff_text_alone(client, d
 
     assert default == hindi
     assert english["summary"][0]["phrase"] == "Elevated indicators of low mood or tiredness."
-    assert hindi["summary"][0]["phrase"] == messages_hi.MESSAGES["phrase.phq9.2"]
+    assert hindi["summary"][0]["phrase"] == texts("hi", "report")["phrase.phq9.2"]
     # numbers and names are the same in both languages
     strip = lambda d: [(s["short_name"], s["score"], s["max_score"]) for s in d["summary"]]  # noqa: E731
     assert strip(english) == strip(hindi) == [("PHQ-9", 18, 27), ("GAD-7", 6, 21)]
     assert english["resources"][0]["title"] == "Tele-MANAS mental health helpline"
-    assert hindi["resources"][0]["title"] == messages_hi.MESSAGES["resource.tele_manas.title"]
+    assert hindi["resources"][0]["title"] == texts("hi", "report")["resource.tele_manas.title"]
     assert [r["phones"] for r in english["resources"]] == [r["phones"] for r in hindi["resources"]]
     assert [r["url"] for r in english["resources"]] == [r["url"] for r in hindi["resources"]]
     # typed by staff: as written, in both

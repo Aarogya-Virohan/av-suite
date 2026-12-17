@@ -5,8 +5,8 @@ import { useParams } from 'next/navigation';
 import { CheckCircle2, Info, Loader2, Stethoscope } from 'lucide-react';
 import { apiClient } from '../../../../lib/api-client';
 import { Button } from '../../../../components/ui/brand';
-import { cn } from '../../../../lib/cn';
-import { DEFAULT_LANGUAGE, DICTIONARIES, dictionary, preferredLanguage } from '../../../../lib/i18n';
+import { useBookingLanguage, useDictionary } from '../../../../lib/i18n';
+import { LanguageMenu } from '../../../../lib/i18n/LanguageMenu';
 import { PublicPatientForm } from '../../../../features/booking/PublicPatientForm';
 
 interface ClinicBranding {
@@ -26,17 +26,11 @@ export default function PublicBookingPage() {
   const [clinic, setClinic] = useState<ClinicBranding | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
-  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const { lang: language, choose, ready } = useBookingLanguage();
   const [sent, setSent] = useState<{ withDate: boolean } | null>(null);
-  const t = dictionary(language);
-
-  // The browser's language is known only after mount.
-  useEffect(() => {
-    setLanguage(preferredLanguage(navigator.languages?.length ? navigator.languages : [navigator.language]));
-  }, []);
+  const t = useDictionary(language);
 
   useEffect(() => {
-    document.documentElement.lang = t.code;
     document.title = clinic ? `${t.title} · ${clinic.name}` : t.title;
   }, [t, clinic]);
 
@@ -67,22 +61,8 @@ export default function PublicBookingPage() {
   }, [clinicSlug, attempt]);
 
   const toggle = (
-    <div role="group" aria-label="Language / भाषा" className="flex justify-end gap-1">
-      {DICTIONARIES.map((d) => (
-        <button
-          key={d.code}
-          type="button"
-          lang={d.code}
-          aria-pressed={language === d.code}
-          onClick={() => setLanguage(d.code)}
-          className={cn(
-            'h-9 cursor-pointer rounded-[10px] border px-3 text-sm font-semibold transition-colors',
-            language === d.code ? 'border-grove bg-grove-wash text-grove' : 'border-line bg-card text-ink-2 hover:bg-canvas',
-          )}
-        >
-          {d.name}
-        </button>
-      ))}
+    <div className="flex justify-end">
+      <LanguageMenu lang={t.code} onChange={choose} label={t.languageLabel} />
     </div>
   );
 
@@ -95,7 +75,7 @@ export default function PublicBookingPage() {
     </main>
   );
 
-  if (state === 'loading') {
+  if (state === 'loading' || !ready) {
     return shell(
       <div className="flex items-center justify-center gap-2 p-12 text-sm text-muted">
         <Loader2 className="h-5 w-5 animate-spin text-grove" /> {t.loading}

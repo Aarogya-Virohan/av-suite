@@ -11,6 +11,8 @@ staff" became "Front desk staff" (9 Dec 2026, version pilot2): an admin now
 sees answers by default, front desk never does.
 """
 
+from app.i18n import offered_codes
+
 CONSENT_TEXT_VERSION = "2026-12-09.pilot2"
 
 CONSENT_TITLE = "Before you start"
@@ -67,10 +69,11 @@ class ConsentText:
         )
 
 
+# Approved wording per language code. Only English is approved today. A language
+# is added here, word for word, only after the founders approve it; the code
+# must also be in the registry (app/i18n/registry.json) to be offered.
 CONSENT_TEXTS: dict[str, ConsentText] = {
     "en": ConsentText(CONSENT_TITLE, CONSENT_PARAGRAPHS),
-    # Hindi: waiting for the founders' approval. Leave empty until then.
-    "hi": ConsentText("", ()),
 }
 
 
@@ -94,6 +97,6 @@ def consent_for(lang: str | None) -> tuple[str, str, ConsentText]:
     A language without an approved text is served in English.
     """
     code = (lang or "en").lower()
-    if code in available_languages():
+    if code in available_languages() and code in offered_codes():
         return code, version_for(code), CONSENT_TEXTS[code]
     return "en", CONSENT_TEXT_VERSION, CONSENT_TEXTS["en"]

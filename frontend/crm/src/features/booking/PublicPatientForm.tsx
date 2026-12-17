@@ -197,7 +197,7 @@ export function PublicPatientForm({ t, clinicId, documentsEnabled, onSent }: Pub
       </section>
 
       {/* Hidden from people and screen readers; only a script fills it. */}
-      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+      <div aria-hidden="true" className="absolute -start-[9999px] h-px w-px overflow-hidden">
         <label>
           Website
           <input ref={website} type="text" name="website" tabIndex={-1} autoComplete="off" />

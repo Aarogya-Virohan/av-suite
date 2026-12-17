@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Clock, CloudOff, ExternalLink, Loader2, Lock, Phone } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { dateText, supportedLang, t, type Lang } from '@/lib/i18n';
+import { dateText, supportedLang, t, tp, type Lang } from '@/lib/i18n';
 import { usePatientLanguage } from '@/lib/i18n/use-language';
 import type { PatientReport, ReportGate } from '@/lib/types';
 import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -172,7 +172,7 @@ export default function SharedReportPage() {
           </div>
           {phase.attemptsLeft !== null ? (
             <p role="alert" className="mt-3 rounded-[10px] bg-danger-wash px-3 py-2 text-sm text-danger">
-              {t(lang, phase.attemptsLeft === 1 ? 'report.wrongYear.one' : 'report.wrongYear.other', { n: phase.attemptsLeft })}
+              {tp(lang, 'report.wrongYear', phase.attemptsLeft, { n: phase.attemptsLeft })}
             </p>
           ) : null}
           <Button type="submit" className="mt-6 h-12 w-full text-base" disabled={!valid || busy}>

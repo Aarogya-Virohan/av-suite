@@ -68,3 +68,5 @@ record.html
 !.env.example
 !.env.*.example
 
+!frontend/psychosocial/src/lib/i18n/en/*.json
+!frontend/crm/src/lib/i18n/en/*.json
