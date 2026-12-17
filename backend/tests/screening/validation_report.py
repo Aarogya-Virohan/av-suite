@@ -22,15 +22,11 @@ from pathlib import Path
 from app.screening.registry import get_instrument
 from app.screening.scoring import ScoringError, score
 from tests.screening.test_scoring import (
-    DASS21_GOLDEN,
-    DASS_BANDS,
-    DASS_ITEMS,
     GAD7_BANDS,
     GAD7_GOLDEN,
     PHQ9_BANDS,
     PHQ9_GOLDEN,
     answers,
-    dass,
     expected_band,
     spread,
 )
@@ -41,10 +37,6 @@ REPORT_PATH = (
 
 PHQ9 = get_instrument("phq9")
 GAD7 = get_instrument("gad7")
-DASS21 = get_instrument("dass21")
-
-DASS_ORDER = ("depression", "anxiety", "stress")
-DASS_LABEL = {"depression": "Depression", "anxiety": "Anxiety", "stress": "Stress"}
 
 
 def yes_no(value: bool) -> str:
@@ -197,93 +189,6 @@ def gad7_section(r: Report) -> None:
     )
 
 
-def dass21_section(r: Report) -> None:
-    r.add(
-        "## 4. DASS-21 (depression, anxiety, stress)",
-        "",
-        "SRS section 6 lists DASS-21 validation as a stretch requirement for"
-        " v1.0. It is validated to the same standard as PHQ-9 and GAD-7.",
-        "",
-        f"Instrument `dass21` version `{DASS21.version}`. Source: {DASS21.citation}",
-        "",
-        "Scoring: three subscales of 7 items each, items 0 to 3. Each subscale"
-        " score is the item sum multiplied by 2 (range 0 to 42). Referral when"
-        " any subscale is Severe or above (SRS 4.1.3).",
-        "",
-        "| Subscale | Items |",
-        "|---|---|",
-        *[
-            f"| {DASS_LABEL[s]} | {', '.join(map(str, DASS_ITEMS[s]))} |"
-            for s in DASS_ORDER
-        ],
-        "",
-        "Published bands (scores after x2):",
-        "",
-        "| Band | Depression | Anxiety | Stress |",
-        "|---|---|---|---|",
-    )
-    for idx in range(5):
-        label = DASS_BANDS["depression"][idx][2]
-        cells = []
-        for s in DASS_ORDER:
-            lo, hi, _ = DASS_BANDS[s][idx]
-            cells.append(f"{lo}+" if idx == 4 else f"{lo} to {hi}")
-        r.add(f"| {label} | {' | '.join(cells)} |")
-    r.add(
-        "",
-        "### 4.1 Representative cases",
-        "",
-        "Raw sums are the item totals per subscale before x2, in the order"
-        " Depression, Anxiety, Stress.",
-        "",
-        "| # | Raw sums | Expected scores | Expected bands | Expected referral | Actual scores | Actual bands | Actual referral | Result |",
-        "|---|---|---|---|---|---|---|---|---|",
-    )
-    for n, (raw, scored, bands, referral) in enumerate(DASS21_GOLDEN, start=1):
-        res = score(DASS21, dass(*raw))
-        actual_scores = tuple(res.scale(s).score for s in DASS_ORDER)
-        actual_bands = tuple(res.scale(s).band_label for s in DASS_ORDER)
-        actual_raw = tuple(res.scale(s).raw_sum for s in DASS_ORDER)
-        passed = (
-            actual_raw == tuple(raw)
-            and actual_scores == tuple(scored)
-            and actual_bands == tuple(bands)
-            and res.referral_flag is referral
-            and res.risk_item_flag is False
-        )
-        result = r.check(f"DASS-21 case {n}", passed)
-        r.add(
-            f"| {n} | {' / '.join(map(str, raw))} | {' / '.join(map(str, scored))}"
-            f" | {' / '.join(bands)} | {yes_no(referral)}"
-            f" | {' / '.join(map(str, actual_scores))} | {' / '.join(actual_bands)}"
-            f" | {yes_no(res.referral_flag)} | {result} |"
-        )
-    r.add("")
-
-    passed_all = 0
-    for scale_id in DASS_ORDER:
-        for raw in range(0, 22):
-            sums = {"depression": 0, "anxiety": 0, "stress": 0, scale_id: raw}
-            res = score(DASS21, dass(sums["depression"], sums["anxiety"], sums["stress"]))
-            scale = res.scale(scale_id)
-            band = expected_band(DASS_BANDS[scale_id], raw * 2)
-            good = (
-                scale.score == raw * 2
-                and scale.band_label == band
-                and scale.referral is (band in ("Severe", "Extremely severe"))
-            )
-            r.check(f"DASS-21 {scale_id} raw {raw}", good)
-            passed_all += good
-    r.add(
-        "### 4.2 Every possible subscale score",
-        "",
-        "Every raw sum from 0 to 21 on each subscale (66 scores) was scored and"
-        f" checked against the published band and the referral rule: {passed_all}"
-        " of 66 match.",
-        "",
-    )
-
-
 INVALID_CASES = [
     ("Only 8 of 9 items answered", answers("phq9", [0] * 8), "Missing"),
     ("Unknown item id", {**answers("phq9", [0] * 9), "phq9_99": 0}, "Unknown"),
@@ -300,7 +205,7 @@ INVALID_CASES = [
 
 def invalid_section(r: Report) -> None:
     r.add(
-        "## 5. Invalid input is rejected",
+        "## 4. Invalid input is rejected",
         "",
         "The engine refuses to score incomplete or out-of-range answers instead"
         " of returning a wrong number.",
@@ -341,7 +246,6 @@ def build() -> Report:
     body = Report()
     phq9_section(body)
     gad7_section(body)
-    dass21_section(body)
     invalid_section(body)
 
     r.add(
@@ -356,8 +260,7 @@ def build() -> Report:
         "|---|---|",
         f"| PHQ-9 representative cases | {len(PHQ9_GOLDEN)} (SRS asks for at least 5) |",
         f"| GAD-7 representative cases | {len(GAD7_GOLDEN)} (SRS asks for at least 5) |",
-        f"| DASS-21 representative cases (stretch) | {len(DASS21_GOLDEN)} |",
-        "| Every possible score checked | PHQ-9 0 to 27, GAD-7 0 to 21, DASS-21 each subscale 0 to 42 |",
+        "| Every possible score checked | PHQ-9 0 to 27, GAD-7 0 to 21 |",
         f"| Total checks | {body.cases} |",
         f"| Matching the published norms | {body.cases - len(body.failures)} of {body.cases} |",
         "",

@@ -322,21 +322,12 @@ export default function ScreenerPage() {
 
   const footer = useMemo(() => {
     if (!state || ['error', 'withdrawn', 'done', 'loading'].includes(phase.kind)) return null;
-    const isDass = q?.instrument.id === 'dass21';
     return (
       <div className="space-y-3 border-t border-line pt-4 text-center text-xs text-muted">
         <p className="inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
           {t(lang, 'footer.privacy', { date: dateText(lang, state.expires_at, true) })}
         </p>
-        {isDass ? (
-          <p>
-            DASS-21: Lovibond &amp; Lovibond (1995).{' '}
-            <a className="underline" href="https://www2.psy.unsw.edu.au/dass/" target="_blank" rel="noopener noreferrer">
-              www2.psy.unsw.edu.au/dass
-            </a>
-          </p>
-        ) : null}
         {phase.kind !== 'consent' ? (
           <p>
             <button type="button" className="cursor-pointer underline hover:text-ink" onClick={() => setConfirmWithdraw(true)}>
@@ -346,7 +337,7 @@ export default function ScreenerPage() {
         ) : null}
       </div>
     );
-  }, [state, phase.kind, q, lang]);
+  }, [state, phase.kind, lang]);
 
   // ---------------------------------------------------------------- render
   if (phase.kind === 'loading') {

@@ -24,6 +24,7 @@ from app.screening.scoring import score
 from app.services.psychosocial import serialise_result
 from tests.screening.conftest import API, TEST_SURNAME_PREFIX, entitle, make_patient, set_overrides
 from tests.screening.test_api import code_of
+from tests.screening.made_up_instrument import answers as made_up_answers
 from tests.screening.test_trend_report import insert_completed, responses
 
 STATS = f"{API}/psychosocial/aggregates"
@@ -103,13 +104,17 @@ def test_aggregate_counts_bands_and_hides_small_groups():
     assert gad.referral.suppressed
 
 
-def test_aggregate_dass21_has_three_subscales():
-    rows = [row("dass21", 0)] * 5
-    [dass] = aggregate(rows, [get_instrument("dass21")])
-    assert [s.scale_id for s in dass.scales] == ["depression", "anxiety", "stress"]
-    for scale in dass.scales:
-        assert [b.count for b in scale.bands] == [5, 0, 0, 0, 0]
-    assert (dass.referral.count, dass.referral.rate_percent) == (0, 0.0)
+def test_aggregate_counts_every_scale_of_a_questionnaire_with_several_scales(made_up):
+    def multi(alpha, beta):
+        result = score(made_up, made_up_answers(alpha, beta))
+        return SessionRow(made_up.id, result.referral_flag, serialise_result(result))
+
+    rows = [multi(0, 0)] * 5 + [multi(4, 0)] * 5
+    [agg] = aggregate(rows, [made_up])
+    assert [s.scale_id for s in agg.scales] == ["alpha", "beta"]
+    assert [(b.label, b.count) for b in agg.scales[0].bands] == [("Low", 5), ("Mid", 0), ("High", 5)]
+    assert [(b.label, b.count) for b in agg.scales[1].bands] == [("Low", 10), ("Mid", 0), ("High", 0)]
+    assert (agg.referral.count, agg.referral.rate_percent) == (5, 50.0)
 
 
 # ---------------------------------------------------------------------------
@@ -156,13 +161,12 @@ async def test_admin_gets_suppressed_statistics_never_rows(client, db_session, f
     assert res.status_code == 200, res.text
     data = res.json()["data"]
     assert (data["date_from"], data["date_to"], data["min_cell"]) == ("2026-10-01", "2026-10-31", 5)
-    phq, gad, dass = data["instruments"]
+    phq, gad = data["instruments"]
     assert phq["completed"] == 13
     assert [b["count"] for b in phq["scales"][0]["bands"]] == [6, 0, None, 0, None]
     assert phq["referral"] == {"count": 7, "rate_percent": 53.8, "suppressed": False}
     assert gad["completed"] == 3 and gad["too_few"] is True
     assert gad["referral"]["suppressed"] and all(b["count"] is None for b in gad["scales"][0]["bands"])
-    assert dass["completed"] == 0
 
     # Nothing in the response can point at a person: no ids, no per-session fields.
     def keys(node):
@@ -192,8 +196,8 @@ async def test_filters_by_ist_date_range_and_screener(client, db_session, fresh)
         assert res.status_code == 200, res.text
         return {i["instrument_id"]: i["completed"] for i in res.json()["data"]["instruments"]}
 
-    assert await completed({"from": "2026-10-21", "to": "2026-10-21"}) == {"phq9": 5, "gad7": 5, "dass21": 0}
-    assert await completed({"from": "2026-10-22", "to": "2026-10-22"}) == {"phq9": 5, "gad7": 0, "dass21": 0}
+    assert await completed({"from": "2026-10-21", "to": "2026-10-21"}) == {"phq9": 5, "gad7": 5}
+    assert await completed({"from": "2026-10-22", "to": "2026-10-22"}) == {"phq9": 5, "gad7": 0}
     assert await completed({"from": "2026-10-21", "to": "2026-10-22", "instrument": "phq9"}) == {"phq9": 10}
 
 

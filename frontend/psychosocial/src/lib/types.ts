@@ -1,6 +1,6 @@
 // Mirrors backend/app/schemas/psychosocial.py. Keep the two in step.
 
-export type InstrumentId = 'phq9' | 'gad7' | 'dass21';
+export type InstrumentId = 'phq9' | 'gad7';
 export type SessionStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type AssignmentStatus = 'active' | 'expired' | 'completed' | 'cancelled';
 

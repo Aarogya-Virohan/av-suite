@@ -6,6 +6,7 @@ import { CAPS, renderAs } from './harness';
 import { called, setRoutes } from './fake-api';
 import { nav } from './next-mock';
 import { detail, referralAction, session } from './fixtures';
+import type { InstrumentId } from '@/lib/types';
 import SessionDetailPage from '@/app/(staff)/sessions/[id]/page';
 
 vi.mock('@/lib/api', async () => await import('./fake-api'));
@@ -71,9 +72,10 @@ describe('Screening detail page', () => {
     expect(await screen.findByRole('dialog', { name: 'Share with patient' })).toBeInTheDocument();
     t.unmount();
 
-    routes(detail({ session: session({ instrument_id: 'dass21', short_name: 'DASS-21' }) }));
+    // Any other screener ('tstmulti' is made up, tests only) has no share.
+    routes(detail({ session: session({ instrument_id: 'tstmulti' as InstrumentId, short_name: 'TST-2' }) }));
     const u = renderAs(<SessionDetailPage />, CAPS.therapist);
-    await screen.findByRole('heading', { level: 1, name: /DASS-21/ });
+    await screen.findByRole('heading', { level: 1, name: /TST-2/ });
     expect(screen.queryByRole('button', { name: /Share with patient/ })).toBeNull();
     u.unmount();
 

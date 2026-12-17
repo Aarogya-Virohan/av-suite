@@ -17,7 +17,7 @@ from app.models.psychosocial import (
     REFERRAL_ACTIONS,
 )
 
-InstrumentId = Literal["phq9", "gad7", "dass21"]
+InstrumentId = Literal["phq9", "gad7"]
 ReferralAction = Literal[REFERRAL_ACTIONS]  # type: ignore[valid-type]
 
 
@@ -62,7 +62,7 @@ class InstrumentOut(BaseModel):
 # --- staff ------------------------------------------------------------------
 class AssignRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    instruments: list[InstrumentId] = Field(min_length=1, max_length=3)
+    instruments: list[InstrumentId] = Field(min_length=1, max_length=2)
     # Ignored: a screener link always works for 24 hours. Still accepted so an
     # already open page does not fail while a new version is going live.
     expires_in_days: Any = Field(default=None, exclude=True, deprecated=True)

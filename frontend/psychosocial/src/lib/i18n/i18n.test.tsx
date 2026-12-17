@@ -5,7 +5,7 @@ import enScreener from './en/screener.json';
 import enReport from './en/report.json';
 import enWhatsapp from './en/whatsapp.json';
 import { around, dateText, supportedLang, t, tp } from './index';
-import { pluralCategory, testing } from './runtime';
+import { pluralCategory, registerEnglish, testing, text } from './runtime';
 import { installHindi, localeFile, registryFile } from '@/tests/i18n-fixture';
 import { usePatientLanguage } from './use-language';
 import { errorCopy } from '@/components/screening/public';
@@ -33,8 +33,10 @@ describe('dictionaries', () => {
     testing.setTexts('hi', 'screener', { 'err.fallback.title': '   ' });
     expect(t('hi', 'err.fallback.title')).toBe(en['err.fallback.title']);
     expect(t('hi', 'err.fallback.body')).toBe(hi['err.fallback.body']);
-    // a key the language never had
-    expect(t('hi', 'dass21.title')).toBe(en['dass21.title']);
+    // a key the language never had (a private test text, English only)
+    registerEnglish({ 'test.onlyInEnglish': 'A text only English has' });
+    expect(hi['test.onlyInEnglish']).toBeUndefined();
+    expect(text('hi', 'test.onlyInEnglish')).toBe('A text only English has');
   });
 
   it('an unknown language is English', () => {
@@ -43,7 +45,7 @@ describe('dictionaries', () => {
   });
 
   it('English titles equal the ones the questionnaires always showed', () => {
-    for (const id of ['phq9', 'gad7', 'dass21'] as const) {
+    for (const id of ['phq9', 'gad7'] as const) {
       expect(t('en', `${id}.title`)).toBe(PATIENT_TITLES[id].title);
       expect(t('en', `${id}.blurb`)).toBe(PATIENT_TITLES[id].blurb);
     }

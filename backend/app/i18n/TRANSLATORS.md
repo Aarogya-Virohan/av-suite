@@ -121,8 +121,6 @@ limit for buttons.
 * `phq9.blurb`: Name and one-line description of a questionnaire. English: "Mood, energy, sleep and interest in things."
 * `gad7.title`: Name and one-line description of a questionnaire. English: "Worry and nervousness"
 * `gad7.blurb`: Name and one-line description of a questionnaire. English: "How often worry or tension has bothered you."
-* `dass21.title`: Name and one-line description of a questionnaire. English: "Stress, worry and mood"
-* `dass21.blurb`: Name and one-line description of a questionnaire. English: "A wider look at stress, tension and low mood."
 * `between.title`: Screen between two questionnaires. English: "Thank you, that part is done"
 * `between.next.other`: Screen between two questionnaires. English: "Next: {title}. {count} questions, about {minutes} minutes."
 * `between.continue`: Screen between two questionnaires. (button, max 24 characters) English: "Continue"

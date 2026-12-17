@@ -142,7 +142,7 @@ def psy_html():
                 referral_flag=r.referral_flag, risk_item_flag=r.risk_item_flag)
         sessions.append(s_)
         rows.append(ps.SessionRow(completed_at=s_.completed_at, short_name=inst.short_name,
-            scales=[(x["label"].replace("DASS-21 ", ""), x["score"], x["max_score"], x["band_label"]) for x in res["scales"]], referral=r.referral_flag, risk=r.risk_item_flag))
+            scales=[(x["label"], x["score"], x["max_score"], x["band_label"]) for x in res["scales"]], referral=r.referral_flag, risk=r.risk_item_flag))
     refs = [ps.ReferralRow(recorded_at=start + timedelta(days=1), screener="PHQ-9", screener_date=start, action=ps.REFERRAL_LABELS["referred_psychologist"],
             note="Patient agreed to a consultation; shared the clinic's referral letter.", by="Dr. Arjun Mehta (PT)", contact="Ms. Neha Iyer (Clinical psychologist)"),
             ps.ReferralRow(recorded_at=start + timedelta(days=43), screener="PHQ-9", screener_date=start + timedelta(days=42), action=ps.REFERRAL_LABELS["monitor_and_rescreen"],

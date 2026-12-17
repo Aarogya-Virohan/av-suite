@@ -4,7 +4,6 @@ Expected values are written out by hand from the published norms, never
 derived from the definitions under test. Sources:
 - PHQ-9: Kroenke, Spitzer & Williams, J Gen Intern Med 2001.
 - GAD-7: Spitzer, Kroenke, Williams & Lowe, Arch Intern Med 2006.
-- DASS-21: Lovibond & Lovibond, DASS Manual 2nd ed., 1995 (subscale x 2).
 """
 
 from __future__ import annotations
@@ -13,10 +12,11 @@ import pytest
 
 from app.screening.registry import get_instrument, list_instruments
 from app.screening.scoring import ScoringError, score
+from tests.screening.made_up_instrument import MADE_UP
+from tests.screening.made_up_instrument import answers as made_up_answers
 
 PHQ9 = get_instrument("phq9")
 GAD7 = get_instrument("gad7")
-DASS21 = get_instrument("dass21")
 
 
 def answers(prefix: str, values: list[int]) -> dict[str, int]:
@@ -42,20 +42,6 @@ PHQ9_BANDS = [(0, 4, "None-minimal"), (5, 9, "Mild"), (10, 14, "Moderate"),
               (15, 19, "Moderately severe"), (20, 27, "Severe")]
 GAD7_BANDS = [(0, 4, "None-minimal"), (5, 9, "Mild"), (10, 14, "Moderate"),
               (15, 21, "Severe")]
-DASS_BANDS = {
-    "depression": [(0, 9, "Normal"), (10, 13, "Mild"), (14, 20, "Moderate"),
-                   (21, 27, "Severe"), (28, 42, "Extremely severe")],
-    "anxiety": [(0, 7, "Normal"), (8, 9, "Mild"), (10, 14, "Moderate"),
-                (15, 19, "Severe"), (20, 42, "Extremely severe")],
-    "stress": [(0, 14, "Normal"), (15, 18, "Mild"), (19, 25, "Moderate"),
-               (26, 33, "Severe"), (34, 42, "Extremely severe")],
-}
-DASS_ITEMS = {
-    "depression": [3, 5, 10, 13, 16, 17, 21],
-    "anxiety": [2, 4, 7, 9, 15, 19, 20],
-    "stress": [1, 6, 8, 11, 12, 14, 18],
-}
-
 
 def expected_band(table, value):
     hits = [label for lo, hi, label in table if lo <= value <= hi]
@@ -148,61 +134,31 @@ def test_gad7_every_total_maps_to_published_band(total):
 
 
 # ---------------------------------------------------------------------------
-# DASS-21
+# Several scales (made-up questionnaire, tests only)
 # ---------------------------------------------------------------------------
-def dass(depression: int, anxiety: int, stress: int) -> dict[str, int]:
-    """Responses whose raw subscale sums are the given values (0-21 each)."""
-    return {
-        **spread("dass21", DASS_ITEMS["depression"], depression),
-        **spread("dass21", DASS_ITEMS["anxiety"], anxiety),
-        **spread("dass21", DASS_ITEMS["stress"], stress),
-    }
-
-
-DASS21_GOLDEN = [
-    # raw sums (D, A, S)  scored (x2)     bands                                           referral
-    ((0, 0, 0),    (0, 0, 0),     ("Normal", "Normal", "Normal"),                        False),
-    ((4, 3, 7),    (8, 6, 14),    ("Normal", "Normal", "Normal"),                        False),
-    ((5, 4, 8),    (10, 8, 16),   ("Mild", "Mild", "Mild"),                              False),
-    ((7, 5, 10),   (14, 10, 20),  ("Moderate", "Moderate", "Moderate"),                  False),
-    ((10, 7, 12),  (20, 14, 24),  ("Moderate", "Moderate", "Moderate"),                  False),
-    ((11, 2, 2),   (22, 4, 4),    ("Severe", "Normal", "Normal"),                        True),
-    ((1, 8, 1),    (2, 16, 2),    ("Normal", "Severe", "Normal"),                        True),
-    ((1, 1, 13),   (2, 2, 26),    ("Normal", "Normal", "Severe"),                        True),
-    ((14, 10, 17), (28, 20, 34),  ("Extremely severe", "Extremely severe", "Extremely severe"), True),
-    ((21, 21, 21), (42, 42, 42),  ("Extremely severe", "Extremely severe", "Extremely severe"), True),
+MULTI_GOLDEN = [
+    # raw sums (alpha, beta)  scores (alpha x2, beta)  bands            referral
+    ((0, 0), (0, 0), ("Low", "Low"), False),
+    ((2, 3), (4, 3), ("Mid", "Mid"), False),
+    ((4, 0), (8, 0), ("High", "Low"), True),
+    ((0, 5), (0, 5), ("Low", "High"), True),
+    ((6, 6), (12, 6), ("High", "High"), True),
 ]
 
 
-@pytest.mark.parametrize("raw,scored,bands,referral", DASS21_GOLDEN)
-def test_dass21_golden(raw, scored, bands, referral):
-    result = score(DASS21, dass(*raw))
-    for idx, scale_id in enumerate(("depression", "anxiety", "stress")):
+@pytest.mark.parametrize("raw,scored,bands,referral", MULTI_GOLDEN)
+def test_several_scales_score_separately_and_any_scale_refers(raw, scored, bands, referral):
+    result = score(MADE_UP, made_up_answers(*raw))
+    assert [s.scale_id for s in result.scales] == ["alpha", "beta"]
+    for idx, scale_id in enumerate(("alpha", "beta")):
         scale = result.scale(scale_id)
         assert scale.raw_sum == raw[idx]
         assert scale.score == scored[idx]
         assert scale.band_label == bands[idx]
+        assert scale.referral is (bands[idx] == "High")
     assert result.referral_flag is referral
     assert result.risk_item_flag is False
-
-
-@pytest.mark.parametrize("scale_id", ["depression", "anxiety", "stress"])
-@pytest.mark.parametrize("raw", range(0, 22))
-def test_dass21_every_subscale_total_maps_to_published_band(scale_id, raw):
-    sums = {"depression": 0, "anxiety": 0, "stress": 0, scale_id: raw}
-    result = score(DASS21, dass(sums["depression"], sums["anxiety"], sums["stress"]))
-    scale = result.scale(scale_id)
-    assert scale.score == raw * 2
-    band = expected_band(DASS_BANDS[scale_id], raw * 2)
-    assert scale.band_label == band
-    assert scale.referral is (band in ("Severe", "Extremely severe"))
-
-
-def test_dass21_subscales_partition_all_21_items():
-    seen = [i for items in DASS_ITEMS.values() for i in items]
-    assert sorted(seen) == list(range(1, 22))
-    for scale in DASS21.scales:
-        assert [int(i.split("_")[1]) for i in scale.item_ids] == DASS_ITEMS[scale.id]
+    assert len(result.reasons) == sum(b == "High" for b in bands)
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +180,7 @@ def test_invalid_responses_are_rejected(responses, message):
         score(PHQ9, responses)
 
 
-@pytest.mark.parametrize("instrument", list_instruments(), ids=lambda i: i.id)
+@pytest.mark.parametrize("instrument", [*list_instruments(), MADE_UP], ids=lambda i: i.id)
 def test_bands_cover_full_range_without_gaps_or_overlap(instrument):
     for scale in instrument.scales:
         bands = sorted(scale.bands, key=lambda b: b.min_score)
@@ -242,7 +198,6 @@ def test_bands_cover_full_range_without_gaps_or_overlap(instrument):
 def test_item_counts_match_published_instruments():
     assert len(PHQ9.scored_items) == 9
     assert len(GAD7.scored_items) == 7
-    assert len(DASS21.scored_items) == 21
     for instrument in list_instruments():
         assert [i.number for i in instrument.items] == list(
             range(1, len(instrument.items) + 1)
@@ -254,7 +209,6 @@ def test_published_response_options():
     assert labels == ["Not at all", "Several days", "More than half the days",
                       "Nearly every day"]
     assert GAD7.options == PHQ9.options
-    assert [o.value for o in DASS21.options] == [0, 1, 2, 3]
 
 
 def test_unknown_instrument_and_version():

@@ -216,7 +216,7 @@ async def build_report_data(
                 short_name=instrument.short_name,
                 scales=[
                     (
-                        scale["label"].replace("DASS-21 ", ""),
+                        scale["label"],
                         scale["score"],
                         scale["max_score"],
                         scale["band_label"],
