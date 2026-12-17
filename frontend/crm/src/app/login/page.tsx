@@ -63,7 +63,9 @@ export default function LoginPage() {
   const goNext = React.useCallback(() => {
     // D-045: a temporary password must be changed in the CRM first, whatever tool the user came from.
     // The tool address is kept and opened once the password is changed.
-    const forced = useAuthStore.getState().mustChangePassword;
+    // AUTH-b: the same for a clinic that asks for two-step sign-in not set up yet.
+    const { mustChangePassword, twoStepSetupRequired } = useAuthStore.getState();
+    const forced = mustChangePassword || twoStepSetupRequired;
     const { goTo, remember } = afterLogin({
       forced,
       hubMode: HUB_MODE,
@@ -92,7 +94,18 @@ export default function LoginPage() {
   useEffect(() => {
     const token = getStoredToken();
     if (token && !isTokenExpired(token)) {
-      goNext();
+      // AUTH-b: already signed in and sent here with ?next=<tool>: if the clinic asks for
+      // two-step setup first, stay in the CRM (setup screen) and keep the tool for after.
+      void (async () => {
+        try {
+          const res = await apiClient.get('/two-step');
+          const required = (res.data?.data ?? res.data)?.setup_required;
+          if (typeof required === 'boolean') useAuthStore.getState().setTwoStepSetupRequired(required);
+        } catch {
+          // An older backend or a network hiccup: go on as before.
+        }
+        goNext();
+      })();
       return;
     }
     setSessionEnded(new URLSearchParams(window.location.search).get('expired') === '1');

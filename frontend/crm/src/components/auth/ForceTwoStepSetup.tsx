@@ -5,6 +5,7 @@ import { LogOut } from 'lucide-react';
 import { TwoStepSetup } from '../../features/account/TwoStepPieces';
 import { useAuthStore } from '../../store';
 import { asset, redirectToHubLogin } from '../../lib/hub';
+import { takeDestination } from '../../lib/after-password-change';
 
 /**
  * AUTH-b: the clinic asks this person for two-step sign-in and it is not on
@@ -33,7 +34,14 @@ export function ForceTwoStepSetup() {
           {clinicName ?? 'Your clinic'} asks staff to enter a code from a phone app after the password. It takes about two minutes.
         </p>
         <div className="mt-6">
-          <TwoStepSetup onDone={() => setRequired(false)} />
+          <TwoStepSetup
+            onDone={() => {
+              setRequired(false);
+              // The tool the person came for (kept at sign-in), once setup is done.
+              const next = takeDestination();
+              if (next) window.location.replace(next);
+            }}
+          />
         </div>
         <button
           type="button"
