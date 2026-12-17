@@ -103,7 +103,8 @@ export function firstOffered(codes: readonly (string | null | undefined)[]): str
 }
 
 export function loadRegistry(): Promise<void> {
-  if (registryPromise) return registryPromise;
+  // A failed try may be repeated (a second pick of a language asks again).
+  if (registryPromise && registryState !== 'failed') return registryPromise;
   registryState = 'loading';
   registryPromise = fetchJson<{ version?: string; languages?: LanguageInfo[] }>(`${API_ROOT}/registry`)
     .then((body) => {
@@ -307,6 +308,8 @@ export function usePageLanguage(storageKey: string, areas: readonly string[]) {
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(DEFAULT_LANG);
   const [settled, setSettled] = useState(false);
+  // Counts the picks, so picking the language that just failed to load tries again.
+  const [pick, setPick] = useState(0);
   const revisionNow = useI18nRevision();
   const areaKey = areas.join(',');
 
@@ -344,7 +347,7 @@ export function usePageLanguage(storageKey: string, areas: readonly string[]) {
     return () => {
       alive = false;
     };
-  }, [mounted, wanted, englishFirst, areaKey]);
+  }, [mounted, wanted, englishFirst, areaKey, pick]);
 
   useEffect(() => {
     applyDocumentLanguage(shown);
@@ -354,6 +357,8 @@ export function usePageLanguage(storageKey: string, areas: readonly string[]) {
     (code: string) => {
       setExplicit(code);
       writeStored(storageKey, code);
+      setPick((n) => n + 1);
+      void loadRegistry(); // repeats the request only if it failed before
     },
     [storageKey],
   );

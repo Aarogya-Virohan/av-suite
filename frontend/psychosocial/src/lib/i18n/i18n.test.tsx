@@ -252,6 +252,34 @@ describe('usePatientLanguage', () => {
     vi.unstubAllGlobals();
   });
 
+  it('picking the same language again after a failed load tries again', async () => {
+    testing.reset();
+    testing.setRegistry([
+      { code: 'en', name: 'English', english_name: 'English', direction: 'ltr', date_locale: 'en-IN', live: true },
+      { code: 'hi', name: 'हिन्दी', english_name: 'Hindi', direction: 'ltr', date_locale: 'hi-IN', live: true },
+    ]);
+    let working = false;
+    const fetchMock = vi.fn(async (url: string) =>
+      working
+        ? { ok: true, status: 200, json: async () => (url.endsWith('/screener') ? { 'lang.label': 'TEST-HI' } : {}) }
+        : { ok: false, status: 500, json: async () => ({}) },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => usePatientLanguage());
+    act(() => result.current.choose('hi'));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.lang).toBe('en');
+    const failedCalls = fetchMock.mock.calls.length;
+    expect(failedCalls).toBeGreaterThan(0);
+
+    working = true;
+    act(() => result.current.choose('hi')); // the same pick again
+    await waitFor(() => expect(result.current.lang).toBe('hi'));
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(failedCalls);
+    expect(t('hi', 'lang.label')).toBe('TEST-HI');
+    vi.unstubAllGlobals();
+  });
+
   it('when the texts cannot be loaded the page stays in English', async () => {
     testing.reset();
     testing.setRegistry([
