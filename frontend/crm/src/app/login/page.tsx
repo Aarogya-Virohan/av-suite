@@ -19,7 +19,15 @@ import { landingPath } from '../../features/hub/home';
 import { cn } from '../../lib/cn';
 import { isOutdatedBrowser, OUTDATED_BROWSER_NOTE } from '../../lib/browser-support';
 import { ROLE_LABEL, workspacesFromError, type WorkspaceOption } from '../../lib/workspaces';
-import { cleanCode, loginStepFromError } from '../../features/account/two-step';
+import {
+  cleanCode,
+  forgetRememberToken,
+  loginStepFromError,
+  noteRecoveryCodeUsed,
+  readRememberToken,
+  rememberFromAnswer,
+  saveRememberToken,
+} from '../../features/account/two-step';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -57,6 +65,8 @@ export default function LoginPage() {
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
+  // AUTH-b round 2: "Remember this computer for 30 days" (not ticked by default).
+  const [rememberComputer, setRememberComputer] = useState(false);
 
   // After sign-in: back to the tool that sent the user here (hub mode,
   // ?next=/posture/...), else the CRM dashboard.
@@ -123,11 +133,22 @@ export default function LoginPage() {
 
   const signIn = async (data: LoginFormValues, clinicId?: string) => {
     // Direct POST to /auth/login sending plaintext credentials matching backend verification
-    const res = await apiClient.post('/auth/login', {
-      email: data.email.trim(),
-      password: data.password,
-      ...(clinicId ? { clinic_id: clinicId } : {}),
-    });
+    // A remembered computer skips only the code; the password is always sent and checked.
+    const remembered = readRememberToken(data.email);
+    let res;
+    try {
+      res = await apiClient.post('/auth/login', {
+        email: data.email.trim(),
+        password: data.password,
+        ...(clinicId ? { clinic_id: clinicId } : {}),
+        ...(remembered ? { remember_token: remembered } : {}),
+      });
+    } catch (err) {
+      // Asked for the code although this computer was remembered: it no longer counts here.
+      if (remembered && loginStepFromError(err)?.code === 'TWO_STEP_CODE_REQUIRED') forgetRememberToken(data.email);
+      throw err;
+    }
+    noteRecoveryCodeUsed(false);
     await finishSignIn(res, data.email.trim());
   };
 
@@ -168,6 +189,7 @@ export default function LoginPage() {
         setChallenge(step.challenge);
         setCode('');
         setUseRecovery(false);
+        setRememberComputer(false);
         setCodeError(null);
         return;
       }
@@ -213,6 +235,11 @@ export default function LoginPage() {
     setCodeError(null);
   };
 
+  const keepRemembered = (body: unknown) => {
+    const remembered = rememberFromAnswer(body);
+    if (remembered) saveRememberToken(getValues().email, remembered.token, remembered.until);
+  };
+
   const submitCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!challenge) return;
@@ -221,13 +248,18 @@ export default function LoginPage() {
     try {
       const res = await apiClient.post('/auth/login/code', {
         challenge_token: challenge,
-        ...(useRecovery ? { recovery_code: code.trim() } : { code }),
+        // Never remembered when a recovery code is used.
+        ...(useRecovery ? { recovery_code: code.trim() } : { code, remember: rememberComputer }),
       });
+      keepRemembered(res.data);
+      noteRecoveryCodeUsed(useRecovery);
       await finishSignIn(res, getValues().email.trim());
     } catch (err: unknown) {
       const options = workspacesFromError(err);
       const step = loginStepFromError(err);
       if (options && step) {
+        keepRemembered((err as { response?: { data?: unknown } })?.response?.data);
+        noteRecoveryCodeUsed(useRecovery);
         // Code accepted; the account belongs to several clinics. No second code needed.
         setVerified(step.challenge);
         setChallenge(null);
@@ -368,6 +400,17 @@ export default function LoginPage() {
                   </p>
                 ) : null}
               </div>
+              {!useRecovery ? (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink-2">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={rememberComputer}
+                    onChange={(e) => setRememberComputer(e.target.checked)}
+                  />
+                  Remember this computer for 30 days
+                </label>
+              ) : null}
               <Button type="submit" disabled={isLoading || !codeReady} className="h-11 w-full">
                 {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 <span>{isLoading ? 'Checking...' : 'Continue'}</span>

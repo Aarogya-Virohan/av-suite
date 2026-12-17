@@ -10,30 +10,16 @@ import { tokenFromAnswer } from './api';
  * technical names.
  */
 
-export type TwoStepPolicy = 'optional' | 'admins' | 'everyone';
-
 export interface TwoStepStatus {
   on: boolean;
   on_since: string | null;
-  recovery_codes_left: number;
+  /** Only a yes / no: 2 or fewer recovery codes left. The number is never sent. */
+  recovery_codes_low: boolean;
   available: boolean;
-  required_here: boolean;
   setup_required: boolean;
-  clinic_policy: TwoStepPolicy;
-  can_change_policy: boolean;
+  /** Reminder mode: offer setup after sign-in, never block. */
+  reminder: boolean;
 }
-
-export const POLICY_LABEL: Record<TwoStepPolicy, string> = {
-  optional: 'Each person decides',
-  admins: 'Admins must use it',
-  everyone: 'Everyone must use it',
-};
-
-export const POLICY_HINT: Record<TwoStepPolicy, string> = {
-  optional: 'Anyone can turn it on in My account. Nobody is asked to.',
-  admins: 'Admins set it up at their next sign-in. Therapists and front desk sign in as today.',
-  everyone: 'Every staff member sets it up at their next sign-in and enters a code each time they sign in.',
-};
 
 const STATUS_KEY = ['two-step-status'];
 
@@ -119,19 +105,6 @@ export interface ConfirmInput {
   recovery_code?: string;
 }
 
-export function useDisableTwoStep() {
-  const qc = useQueryClient();
-  const applyToken = useNewToken();
-  return useMutation({
-    gcTime: 0,
-    mutationFn: async (input: ConfirmInput) => (await apiClient.post('/two-step/disable', input)).data,
-    onSuccess: (body) => {
-      applyToken(body);
-      void qc.invalidateQueries({ queryKey: STATUS_KEY });
-    },
-  });
-}
-
 export function useNewRecoveryCodes() {
   const qc = useQueryClient();
   return useMutation({
@@ -142,11 +115,25 @@ export function useNewRecoveryCodes() {
   });
 }
 
-export function useSetPolicy() {
-  const qc = useQueryClient();
+export function useNewPhoneStart() {
   return useMutation({
-    mutationFn: async (policy: TwoStepPolicy) => (await apiClient.put('/two-step/policy', { policy })).data,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: STATUS_KEY }),
+    gcTime: 0,
+    mutationFn: async (input: ConfirmInput) =>
+      unwrap<{ key: string; qr_text: string; setup_token: string }>((await apiClient.post('/two-step/new-phone/start', input)).data),
+  });
+}
+
+export function useNewPhoneFinish() {
+  const qc = useQueryClient();
+  const applyToken = useNewToken();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async (input: { setup_token: string; code: string }) =>
+      (await apiClient.post('/two-step/new-phone/finish', input)).data,
+    onSuccess: (body) => {
+      applyToken(body);
+      void qc.invalidateQueries({ queryKey: STATUS_KEY });
+    },
   });
 }
 
@@ -160,4 +147,98 @@ export function useResetColleagueTwoStep() {
 export function recoveryCodesFrom(body: unknown): string[] {
   const codes = unwrap<{ recovery_codes?: unknown }>(body)?.recovery_codes;
   return Array.isArray(codes) ? codes.filter((c): c is string => typeof c === 'string') : [];
+}
+
+// ------------------------------------------------------------------ remember this computer
+// Kept per person (by email) in this browser, so two people on one computer
+// each have their own. Signing out keeps it. Old or refused ones are removed.
+
+const REMEMBER_PREFIX = 'av_remember_computer:';
+
+function rememberKey(email: string): string {
+  return REMEMBER_PREFIX + email.trim().toLowerCase();
+}
+
+export function saveRememberToken(email: string, token: string, until: string | null | undefined): void {
+  try {
+    window.localStorage.setItem(rememberKey(email), JSON.stringify({ token, until: until ?? null }));
+  } catch {
+    // storage blocked: the code is simply asked next time
+  }
+}
+
+export function readRememberToken(email: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(rememberKey(email));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { token?: unknown; until?: unknown };
+    const until = typeof value.until === 'string' ? Date.parse(value.until) : NaN;
+    if (typeof value.token !== 'string' || (!Number.isNaN(until) && until <= Date.now())) {
+      window.localStorage.removeItem(rememberKey(email));
+      return null;
+    }
+    return value.token;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetRememberToken(email: string): void {
+  try {
+    window.localStorage.removeItem(rememberKey(email));
+  } catch {
+    // nothing to do
+  }
+}
+
+/** remember_token / remember_until from a code answer (success or the clinic list). */
+export function rememberFromAnswer(body: unknown): { token: string; until: string | null } | null {
+  const b = body as { data?: Record<string, unknown>; detail?: Record<string, unknown> } & Record<string, unknown>;
+  const src = (b?.data ?? b?.detail ?? b) as Record<string, unknown> | undefined;
+  const token = src?.remember_token;
+  if (typeof token !== 'string' || !token) return null;
+  return { token, until: typeof src?.remember_until === 'string' ? (src.remember_until as string) : null };
+}
+
+// ------------------------------------------------------------------ reminder and recovery note
+
+const REMINDER_PREFIX = 'av_two_step_reminder:';
+const RECOVERY_NOTE_KEY = 'av_two_step_recovery_used';
+
+function todayInIndia(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+/** At most once a day per person in this browser. */
+export function reminderShownToday(personKey: string): boolean {
+  try {
+    return window.localStorage.getItem(REMINDER_PREFIX + personKey) === todayInIndia();
+  } catch {
+    return true; // storage blocked: do not nag
+  }
+}
+
+export function markReminderShown(personKey: string): void {
+  try {
+    window.localStorage.setItem(REMINDER_PREFIX + personKey, todayInIndia());
+  } catch {
+    // nothing to do
+  }
+}
+
+export function noteRecoveryCodeUsed(value: boolean): void {
+  try {
+    if (value) window.sessionStorage.setItem(RECOVERY_NOTE_KEY, '1');
+    else window.sessionStorage.removeItem(RECOVERY_NOTE_KEY);
+  } catch {
+    // nothing to do
+  }
+}
+
+export function recoveryCodeWasUsed(): boolean {
+  try {
+    return window.sessionStorage.getItem(RECOVERY_NOTE_KEY) === '1';
+  } catch {
+    return false;
+  }
 }

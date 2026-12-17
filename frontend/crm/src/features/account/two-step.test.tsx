@@ -8,7 +8,6 @@ import LoginPage from '../../app/login/page';
 import { AuthGuard } from '../../components/auth/AuthGuard';
 import { TwoStepSetup } from './TwoStepPieces';
 import { TwoStepCard } from './TwoStepCard';
-import { TwoStepPolicyCard } from './TwoStepPolicyCard';
 import { cleanCode, groupKey, loginStepFromError, recoveryCodesText } from './two-step';
 
 vi.mock('../../lib/api-client', () => ({
@@ -38,8 +37,7 @@ function apiError(detail: unknown, status = 400) {
 }
 
 const STATUS = {
-  on: false, on_since: null, recovery_codes_left: 0, available: true, required_here: false,
-  setup_required: false, clinic_policy: 'optional', can_change_policy: true,
+  on: false, on_since: null, recovery_codes_low: false, available: true, setup_required: false, reminder: false,
 };
 
 beforeEach(() => {
@@ -53,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  post.mockReset();
   window.localStorage.clear();
 });
 
@@ -90,7 +89,7 @@ describe('login with two-step sign-in', () => {
     expect(continueButton.disabled).toBe(true); // partial code
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: '123 456' } });
     fireEvent.click(continueButton);
-    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/auth/login/code', { challenge_token: 'chal', code: '123456' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/auth/login/code', { challenge_token: 'chal', code: '123456', remember: false }));
   });
 
   it('shows the calm message on a wrong code and lets the person retry', async () => {
@@ -185,33 +184,56 @@ describe('setup', () => {
     expect(useAuthStore.getState().token).toBeTruthy();
   });
 
-  it('My account shows the on state and hides Turn off when the clinic asks for it', async () => {
-    get.mockResolvedValue({ data: { data: { ...STATUS, on: true, on_since: '2026-12-17T05:00:00Z', recovery_codes_left: 6, required_here: true } } });
+  it('My account: On badge, recovery codes and phone rows, no turn off and no number', async () => {
+    get.mockResolvedValue({ data: { data: { ...STATUS, on: true, on_since: '2026-12-17T05:00:00Z' } } });
     wrap(<TwoStepCard />);
-    expect((await screen.findByTestId('two-step-on')).textContent).toContain('Recovery codes left: 6');
-    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
-    expect(screen.getByTestId('two-step-card').textContent).not.toMatch(BANNED);
+    const card = await screen.findByTestId('two-step-card');
+    await screen.findByRole('button', { name: 'Get new codes' });
+    expect(card.textContent).toContain('On');
+    expect(card.textContent).toContain('Use one if you do not have your phone.');
+    expect(screen.getByRole('button', { name: 'Set up on a new phone' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /turn off/i })).toBeNull();
+    expect(screen.queryByTestId('codes-low')).toBeNull();
+    expect(card.textContent).not.toMatch(/\d+ (recovery )?codes? left/i);
+    expect(card.textContent).not.toMatch(BANNED);
+  });
+
+  it('My account: low recovery codes line only when the server says so', async () => {
+    get.mockResolvedValue({ data: { data: { ...STATUS, on: true, recovery_codes_low: true } } });
+    wrap(<TwoStepCard />);
+    expect((await screen.findByTestId('codes-low')).textContent).toBe('You are running low on recovery codes. Get a new set.');
+  });
+
+  it('new phone: confirm, scan, first code, then new recovery codes', async () => {
+    get.mockResolvedValue({ data: { data: { ...STATUS, on: true } } });
+    post.mockImplementation(async (url: string) => {
+      if (url === '/two-step/new-phone/start')
+        return { data: { data: { key: 'NEWKEYNEWKEYNEWK', qr_text: 'otpauth://totp/new', setup_token: 'setup-tok' } } };
+      if (url === '/two-step/new-phone/finish')
+        return { data: { data: { access_token: fakeJwt(), recovery_codes: ['CCCCC-DDDDD'] } } };
+      throw new Error('unexpected');
+    });
+    wrap(<TwoStepCard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up on a new phone' }));
+    fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }));
+    fireEvent.change(screen.getByLabelText('Recovery code'), { target: { value: 'aaaaa-bbbbb' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/two-step/new-phone/start', { password: 'pw', recovery_code: 'AAAAA-BBBBB' }),
+    );
+    expect((await screen.findByTestId('qr')).getAttribute('data-value')).toBe('otpauth://totp/new');
+    expect(screen.getByTestId('new-phone-scan').textContent).toContain('Your current phone keeps working until this code is accepted.');
+    fireEvent.change(screen.getByLabelText('Code from the new phone'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this phone' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/two-step/new-phone/finish', { setup_token: 'setup-tok', code: '654321' }),
+    );
+    expect((await screen.findByTestId('recovery-codes')).textContent).toContain('CCCCC-DDDDD');
   });
 });
 
-describe('policy and forced setup', () => {
-  it('the policy card is only for admins', async () => {
-    get.mockResolvedValue({ data: { data: { ...STATUS, can_change_policy: false } } });
-    const { container } = wrap(<TwoStepPolicyCard />);
-    await waitFor(() => expect(get).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
-  });
-
-  it('the admin saves a policy', async () => {
-    get.mockResolvedValue({ data: { data: { ...STATUS, on: true } } });
-    vi.mocked(apiClient.put).mockResolvedValue({ data: { data: { clinic_policy: 'admins' } } });
-    wrap(<TwoStepPolicyCard />);
-    fireEvent.click(await screen.findByLabelText(/Admins must use it/));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(apiClient.put).toHaveBeenCalledWith('/two-step/policy', { policy: 'admins' }));
-    expect(screen.getByTestId('two-step-policy').textContent).not.toMatch(BANNED);
-  });
-
+describe('forced setup', () => {
   it('AuthGuard shows only the setup screen while the clinic asks for it', async () => {
     window.localStorage.setItem('token', fakeJwt());
     window.localStorage.setItem('access_token', fakeJwt());

@@ -48,7 +48,6 @@ import { LogoLetterheadField } from '../../../features/settings/components/LogoL
 import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
 import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
 import { ResetTwoStepSlideOver } from '../../../features/users/components/ResetTwoStepSlideOver';
-import { TwoStepPolicyCard } from '../../../features/account/TwoStepPolicyCard';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
 import { displayPhone, normalizePhone } from '../../../lib/phone';
 
@@ -528,11 +527,6 @@ function SettingsPageContent() {
               </div>
             </div>
           </form>
-        )}
-        {activeTab === 'clinic' && isAdmin && (
-          <div className="mt-6">
-            <TwoStepPolicyCard />
-          </div>
         )}
 
         {activeTab === 'account' && <MyAccountPanel />}
