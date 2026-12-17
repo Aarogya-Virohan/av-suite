@@ -230,6 +230,28 @@ describe('usePatientLanguage', () => {
     expect(result.current.lang).toBe('en');
   });
 
+  it('a language that has no file for one area still shows, with English for that area', async () => {
+    testing.reset();
+    testing.setRegistry([
+      { code: 'en', name: 'English', english_name: 'English', direction: 'ltr', date_locale: 'en-IN', live: true },
+      { code: 'ta', name: 'தமிழ்', english_name: 'Tamil', direction: 'ltr', date_locale: 'ta-IN', live: false },
+    ]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/ta/screener')
+          ? { ok: true, status: 200, json: async () => ({ 'lang.label': 'TEST-TA' }) }
+          : { ok: false, status: 404, json: async () => ({}) },
+      ),
+    );
+    const { result } = renderHook(() => usePatientLanguage());
+    act(() => result.current.choose('ta'));
+    await waitFor(() => expect(result.current.lang).toBe('ta'));
+    expect(t('ta', 'lang.label')).toBe('TEST-TA');
+    expect(t('ta', 'report.open')).toBe('Open my report'); // no report file: English
+    vi.unstubAllGlobals();
+  });
+
   it('when the texts cannot be loaded the page stays in English', async () => {
     testing.reset();
     testing.setRegistry([

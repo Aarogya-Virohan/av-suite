@@ -123,10 +123,16 @@ export function registryFinished(): boolean {
   return registryState === 'done' || registryState === 'failed';
 }
 
+class FetchError extends Error {
+  constructor(readonly status: number) {
+    super(String(status));
+  }
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8000) : undefined;
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) throw new FetchError(res.status);
   return (await res.json()) as T;
 }
 
@@ -150,8 +156,10 @@ export async function loadTexts(code: string, areas: readonly string[]): Promise
             changed();
             return true;
           })
-          .catch(() => {
-            requested.delete(id); // a later try may work
+          .catch((err: unknown) => {
+            // No file for this area in this language yet: English for the whole area, and that is fine.
+            if (err instanceof FetchError && err.status === 404) return true;
+            requested.delete(id); // a network problem: a later try may work
             return false;
           });
         requested.set(id, pending);
