@@ -23,6 +23,7 @@ from fastapi import HTTPException, status
 from app.models.clinic import Clinic
 from app.models.membership import Membership
 from app.models.user import User
+from app.services import two_step
 from app.enums.organization import OrganizationRole
 from app.models.organization import OrganizationMembership
 from app.enums.user import UserRole
@@ -180,6 +181,80 @@ async def register_user(db: AsyncSession, request: RegisterRequest) -> TokenResp
         )
 
 
+async def issue_login_token(
+    db: AsyncSession,
+    user: User,
+    clinic_id,
+    *,
+    verified_challenge: str | None = None,
+) -> TokenResponse:
+    """Workspace choice and access token, after the password (and the code when
+    two-step is on). verified_challenge goes with the workspace list so someone
+    in several workspaces does not type the code again."""
+    memberships = (
+        await db.scalars(
+            select(Membership)
+            .where(Membership.user_id == user.id)
+            .order_by(Membership.created_at, Membership.clinic_id)
+        )
+    ).all()
+    if not memberships:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This account has no workspace memberships",
+        )
+
+    active_membership = None
+    if clinic_id is not None:
+        active_membership = next(
+            (m for m in memberships if m.clinic_id == clinic_id), None
+        )
+        if active_membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not a member of the requested workspace",
+            )
+    elif len(memberships) == 1:
+        active_membership = memberships[0]
+    else:
+        workspaces = []
+        for membership in memberships:
+            clinic = await db.get(Clinic, membership.clinic_id)
+            if clinic:
+                workspaces.append({"clinic_id": str(clinic.id), "name": clinic.name, "role": membership.role.value})
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "WORKSPACE_SELECTION_REQUIRED",
+                "message": "Select a workspace to continue.",
+                "workspaces": workspaces,
+                **({"challenge_token": verified_challenge} if verified_challenge else {}),
+            },
+        )
+
+    await ensure_clinic_active(db, active_membership.clinic_id)
+
+    access_token = create_access_token(
+        subject=user.id,
+        clinic_id=str(active_membership.clinic_id),
+        role=active_membership.role.value,
+        token_version=user.token_version,
+    )
+
+    clinic = await db.get(Clinic, active_membership.clinic_id)
+    if clinic is not None:
+        await record_usage(db, clinic, user.id, "platform", "login")
+    logger.info(f"Successful login for user: {user.id}")
+    return TokenResponse(
+        access_token=access_token,
+        must_change_password=bool(user.must_change_password),
+        two_step_setup_required=bool(
+            clinic is not None and two_step.setup_required(user, clinic, active_membership.role)
+        ),
+    )
+
+
+
 async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
     """
     Function ka purpose: Existing user ko authenticate karna aur token issue karna
@@ -261,64 +336,29 @@ async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
                 detail="Incorrect email or password",  # Generic message - no specificity
             )
 
-        memberships = (
-            await db.scalars(
-                select(Membership)
-                .where(Membership.user_id == user.id)
-                .order_by(Membership.created_at, Membership.clinic_id)
-            )
-        ).all()
-        if not memberships:
+        # AUTH-b: a switched-off account stops here, before any second step.
+        if not user.is_active:
+            logger.warning(f"Login attempt for inactive account: {user.id}")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="This account has no workspace memberships",
+                detail="Incorrect email or password",
             )
 
-        active_membership = None
-        if request.clinic_id is not None:
-            active_membership = next(
-                (m for m in memberships if m.clinic_id == request.clinic_id), None
-            )
-            if active_membership is None:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You are not a member of the requested workspace",
-                )
-        elif len(memberships) == 1:
-            active_membership = memberships[0]
-        else:
-            workspaces = []
-            for membership in memberships:
-                clinic = await db.get(Clinic, membership.clinic_id)
-                if clinic:
-                    workspaces.append({"clinic_id": str(clinic.id), "name": clinic.name, "role": membership.role.value})
+        # AUTH-b: two-step on -> no access token yet and no workspace list, only a
+        # short challenge for the code step (POST /auth/login/code). 400 with a
+        # code and a calm message, like WORKSPACE_SELECTION_REQUIRED, so an older
+        # login page shows the message instead of breaking.
+        if user.mfa_enabled:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
-                    "code": "WORKSPACE_SELECTION_REQUIRED",
-                    "message": "Select a workspace to continue.",
-                    "workspaces": workspaces,
+                    "code": "TWO_STEP_CODE_REQUIRED",
+                    "message": "This account uses two-step sign-in. Please sign in from the AV Suite home page.",
+                    "challenge_token": two_step.make_challenge(user, two_step.STAGE_CODE),
                 },
             )
 
-        await ensure_clinic_active(db, active_membership.clinic_id)
-
-        access_token = create_access_token(
-            subject=user.id,
-            clinic_id=str(active_membership.clinic_id),
-            role=active_membership.role.value,
-            token_version=user.token_version,
-        )
-
-        clinic = await db.get(Clinic, active_membership.clinic_id)
-        if clinic is not None:
-            await record_usage(db, clinic, user.id, "platform", "login")
-        logger.info(f"Successful login for user: {user.id}")
-        return TokenResponse(
-            access_token=access_token,
-            must_change_password=bool(user.must_change_password),
-        )
-
+        return await issue_login_token(db, user, request.clinic_id)
     except HTTPException:
         # Already processed exceptions ko re-raise karte hain
         raise

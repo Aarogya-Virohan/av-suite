@@ -7,12 +7,15 @@ import { useAuthStore } from '../../store';
 import { Loader2 } from 'lucide-react';
 import { asset, redirectToHubLogin } from '../../lib/hub';
 import { ForcePasswordChange } from './ForcePasswordChange';
+import { ForceTwoStepSetup } from './ForceTwoStepSetup';
+import { apiClient } from '../../lib/api-client';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const setToken = useAuthStore((s) => s.setToken);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const mustChangePassword = useAuthStore((s) => s.mustChangePassword);
+  const twoStepSetupRequired = useAuthStore((s) => s.twoStepSetupRequired);
   const [isChecking, setIsChecking] = useState(true);
 
   const checkAuth = React.useCallback(async () => {
@@ -27,6 +30,16 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     setToken(token);
     await useAuthStore.getState().fetchMe();
+    // AUTH-b: after a reload the login answer is gone; ask whether the clinic needs setup first.
+    if (!useAuthStore.getState().mustChangePassword) {
+      try {
+        const res = await apiClient.get('/two-step');
+        const required = (res.data?.data ?? res.data)?.setup_required;
+        if (typeof required === 'boolean') useAuthStore.getState().setTwoStepSetupRequired(required);
+      } catch {
+        // An older backend has no such route: nothing to set up.
+      }
+    }
     setIsChecking(false);
     return true;
   }, [router, setToken]);
@@ -55,6 +68,8 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   // D-045: nothing else in the CRM is usable on a temporary password.
   if (mustChangePassword) return <ForcePasswordChange />;
+  // AUTH-b: the clinic asks for two-step sign-in; only its setup is usable until it is on.
+  if (twoStepSetupRequired) return <ForceTwoStepSetup />;
 
   return <>{children}</>;
 }

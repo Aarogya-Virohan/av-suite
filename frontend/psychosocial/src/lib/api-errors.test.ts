@@ -44,12 +44,21 @@ describe('handlePasswordChangeRequired', () => {
     expect(assign).toHaveBeenCalledWith('/crm');
   });
 
+  it('sends a 403 TWO_STEP_SETUP_REQUIRED to the CRM too', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign } });
+    const { handlePasswordChangeRequired } = await load();
+    expect(handlePasswordChangeRequired(403, 'TWO_STEP_SETUP_REQUIRED')).toBe(true);
+    expect(assign).toHaveBeenCalledWith('/crm');
+  });
+
   it('does nothing for other errors', async () => {
     const assign = vi.fn();
     vi.stubGlobal('window', { location: { assign } });
     const { handlePasswordChangeRequired } = await load();
     expect(handlePasswordChangeRequired(403, 'WORKSPACE_SUSPENDED')).toBe(false);
     expect(handlePasswordChangeRequired(401, 'PASSWORD_CHANGE_REQUIRED')).toBe(false);
+    expect(handlePasswordChangeRequired(401, 'TWO_STEP_SETUP_REQUIRED')).toBe(false);
     expect(assign).not.toHaveBeenCalled();
   });
 });
