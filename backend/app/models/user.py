@@ -1,6 +1,7 @@
 import uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Enum, ForeignKey, Boolean, Integer, CheckConstraint, text
+from datetime import datetime
+from sqlalchemy import String, Enum, ForeignKey, Boolean, Integer, CheckConstraint, DateTime, Text, text
 from app.enums.user import UserRole
 from app.models.base import Base, TimestampMixin
 
@@ -10,6 +11,10 @@ class User(Base, TimestampMixin):
     __table_args__ = (
         CheckConstraint(
             "name_prefix IN ('Dr.', 'Mr.', 'Ms.', 'Mrs.')", name="ck_users_name_prefix"
+        ),
+        CheckConstraint(
+            "mfa_enabled = false OR mfa_secret IS NOT NULL",
+            name="ck_users_mfa_enabled_needs_secret",
         ),
     )
 
@@ -48,6 +53,17 @@ class User(Base, TimestampMixin):
     token_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
+
+    # Two-step login (lane AUTH-a: columns only, nothing uses them yet). The
+    # secret is Fernet-encrypted text. NEVER return any mfa_* column in an API
+    # answer (tests/test_auth_a_migration.py checks the schemas and the routes).
+    mfa_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mfa_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Last authenticator step accepted, so a code cannot be used twice.
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     clinic = relationship("Clinic", back_populates="users", foreign_keys=[clinic_id])
     memberships = relationship(

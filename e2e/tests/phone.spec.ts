@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { RUN, T, apiToken, login, shot } from "./helpers";
+import { RUN, T, apiToken, shot } from "./helpers";
 
 // L-PHONE: the shared phone field (country code, +91 default, check mark, calm
 // message), numbers found in any format, wa.me with digits only.
@@ -13,12 +13,11 @@ const READABLE = "+91 98111 00123";
 
 test.describe.configure({ mode: "serial" });
 
-// One sign-in for the whole file (the sign-in form allows 8 tries in 5 minutes per account).
+// One page for the whole file, signed in by global-setup.ts (the sign-in form allows 8 tries in 5 minutes per account).
 let page: Page;
 test.beforeAll(async ({ browser }, info) => {
   const use = info.project.use;
-  page = await browser.newPage({ viewport: use.viewport ?? undefined, isMobile: use.isMobile, hasTouch: use.hasTouch, timezoneId: "Asia/Kolkata", locale: "en-IN" });
-  await login(page, T.crm);
+  page = await browser.newPage({ viewport: use.viewport ?? undefined, isMobile: use.isMobile, hasTouch: use.hasTouch, timezoneId: "Asia/Kolkata", locale: "en-IN", storageState: use.storageState as string });
 });
 test.afterAll(async () => {
   await page.close();
@@ -123,17 +122,17 @@ test("P3 lead: add a lead with an international number", async ({}, info) => {
 });
 
 test("P4 public booking: the same field, the number is checked before sending", async ({}, info) => {
+  // One page: the patient form (no service or date steps before it). Signed in or not, it is public.
   await page.goto(`${T.crm}/booking/av-demo-physio`);
-  await page.getByRole("button", { name: "Physiotherapy Consultation" }).click();
-  await page.locator('input[type="date"]').fill(new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10));
-  await page.getByRole("button", { name: /Next: Enter Details/i }).first().click();
-  await expect(page.locator("#bk-phone")).toBeVisible({ timeout: 30_000 });
+  const phone = page.locator("#public-patient-phone");
+  await expect(phone).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel("Country code")).toHaveValue("IN");
-  await page.locator("#bk-phone").fill("98111");
-  await page.locator("#bk-phone").blur();
+  await phone.fill("98111");
+  await phone.blur();
   await expect(page.getByText(INVALID)).toBeVisible();
-  await page.locator("#bk-phone").fill("09811100124");
+  await phone.fill("09811100124");
   await expect(page.getByTestId("phone-valid")).toBeVisible();
+  await phone.scrollIntoViewIfNeeded();
   await shot(page, info, "phone-booking", "Public booking form: phone field with check mark");
   const horizontal = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(horizontal).toBe(false);

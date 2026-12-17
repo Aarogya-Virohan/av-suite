@@ -321,7 +321,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                 <div className="flex items-center gap-2">
                   <input
                     {...register(`items.${idx}.description`)}
-                    placeholder="Item description (e.g. Physiotherapy session)"
+                    placeholder="Item description"
                     aria-label={`Item ${idx + 1} description`}
                     className={cn(smallInput, 'flex-1', itemErr?.description && 'border-danger')}
                   />

@@ -15,22 +15,26 @@ test.beforeAll(async () => {
   await ensureSharedPatient();
 });
 
-test("01 login: CRM sign-in and dashboard", async ({ page }, info) => {
-  await page.goto(`${T.crm}/login`);
-  await shot(page, info, "login", "CRM login page");
-  await page.locator('input[type="email"]').fill(T.email);
-  await page.locator('input[type="password"]').fill("wrong-password");
-  await page.locator('button[type="submit"]').click();
-  await expect(page.getByText(/invalid|incorrect|wrong/i).first()).toBeVisible();
-  await shot(page, info, "login", "Wrong password: error shown, no sign-in");
-  await login(page, T.crm);
-  await page.goto(`${T.crm}/dashboard`);
-  await expect(page.getByText("AV Demo Physio").first()).toBeVisible();
-  await shot(page, info, "login", "Dashboard after sign-in (demo clinic)");
+test.describe("not signed in", () => {
+  // The only test that signs in through the form: it starts with an empty session.
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("01 login: CRM sign-in and dashboard", async ({ page }, info) => {
+    await page.goto(`${T.crm}/login`);
+    await shot(page, info, "login", "CRM login page");
+    await page.locator('input[type="email"]').fill(T.email);
+    await page.locator('input[type="password"]').fill("wrong-password");
+    await page.locator('button[type="submit"]').click();
+    await expect(page.getByText(/invalid|incorrect|wrong/i).first()).toBeVisible();
+    await shot(page, info, "login", "Wrong password: error shown, no sign-in");
+    await login(page, T.crm);
+    await page.goto(`${T.crm}/dashboard`);
+    await expect(page.getByText("AV Demo Physio").first()).toBeVisible();
+    await shot(page, info, "login", "Dashboard after sign-in (demo clinic)");
+  });
 });
 
 test("02 lead: add a lead from the Leads page", async ({ page }, info) => {
-  await login(page, T.crm);
   await page.goto(`${T.crm}/leads`);
   await shot(page, info, "lead", "Leads list (seeded)");
   await page.locator("main button").filter({ has: page.locator("svg.lucide-plus") }).first().click();
@@ -44,7 +48,6 @@ test("02 lead: add a lead from the Leads page", async ({ page }, info) => {
 });
 
 test("03 patient: add a patient and open the record", async ({ page }, info) => {
-  await login(page, T.crm);
   await page.goto(`${T.crm}/patients`);
   await page.getByRole("button", { name: /add patient/i }).first().click();
   const form = page.locator("form").last();
@@ -67,7 +70,6 @@ test("03 patient: add a patient and open the record", async ({ page }, info) => 
 });
 
 test("04 invoice: create an invoice and open its PDF", async ({ page }, info) => {
-  await login(page, T.crm);
   await page.goto(`${T.crm}/billing`);
   await shot(page, info, "invoice", "Billing: seeded invoices (paid / partial / issued)");
   await page.getByRole("button", { name: /create invoice/i }).first().click();
@@ -94,7 +96,8 @@ test("04 invoice: create an invoice and open its PDF", async ({ page }, info) =>
 });
 
 test("05 rx: build a prescription and download the PDF", async ({ page }, info) => {
-  await login(page, T.el);
+  await page.goto(`${T.el}/`);
+  await page.waitForLoadState("networkidle");
   await shot(page, info, "rx", "Exercise Library after sign-in");
   await page.getByRole("button", { name: /^Add / }).nth(0).click();
   await page.getByRole("button", { name: /^Add / }).nth(2).click();
@@ -116,7 +119,7 @@ test("05 rx: build a prescription and download the PDF", async ({ page }, info) 
   await shot(page, info, "rx", `Rx PDF downloaded: ${file.suggestedFilename()}`);
 });
 
-test("06 posture: CRM patient -> report -> PDF -> open it again", async ({ page, context }, info) => {
+test("06 posture: CRM patient -> report -> PDF -> open it again", async ({ page }, info) => {
   // POS-2: a posture report belongs to a CRM patient. The patient is created
   // through the API with an age (a patient without one cannot be assessed).
   const token = await apiToken();
@@ -137,17 +140,16 @@ test("06 posture: CRM patient -> report -> PDF -> open it again", async ({ page,
   const patientId = (patient.data ?? patient).id as string;
   const fullName = `Posture Smoke ${RUN}`;
 
-  await login(page, T.crm);
   await page.goto(`${T.crm}/patients/${patientId}`);
-  await shot(page, info, "posture", "CRM patient page with the AI Posture Analysis button");
+  await shot(page, info, "posture", "CRM patient page with the Posture Analysis button");
 
-  const [tool] = await Promise.all([
-    context.waitForEvent("page"),
-    page.getByRole("link", { name: /AI Posture Analysis/i }).click(),
-  ]);
+  // The patient page opens its tools in the same window (not a new tab), with the patient in the address.
+  await page.locator("main").getByRole("link", { name: "Posture Analysis", exact: true }).click();
+  await page.waitForURL(/\/analyze\?patient_id=/);
+  const tool = page;
   await tool.locator('input[type="email"], [data-testid="patient-name"]').first().waitFor();
   if (await tool.locator('input[type="email"]').isVisible()) {
-    // The posture tool is its own origin outside hub mode: sign in once.
+    // Signed out (the session was not carried over): sign in here.
     await tool.locator('input[type="email"]').fill(T.email);
     await tool.locator('input[type="password"]').fill(T.password);
     await tool.locator('button[type="submit"]').click();
@@ -203,7 +205,6 @@ test("06 posture: CRM patient -> report -> PDF -> open it again", async ({ page,
 });
 
 test("06b posture: opened directly, a patient is picked, no free text", async ({ page }, info) => {
-  await login(page, T.posture);
   await page.goto(`${T.posture}/`);
   await expect(page.getByTestId("patient-search")).toBeVisible();
   await expect(page.getByLabel(/^name/i)).toHaveCount(0);
@@ -218,18 +219,26 @@ test("06b posture: opened directly, a patient is picked, no free text", async ({
 });
 
 test("07 screening: assign Tool 03 to a patient", async ({ page }, info) => {
-  await login(page, T.screening);
   await page.goto(`${T.screening}/patients`);
   await shot(page, info, "screening", "Screening: patients");
   await page.locator('input[type="search"], input[type="text"]').first().fill(SHARED);
-  await page.getByText(SHARED).first().click();
+  // The address and the list follow the box after a short pause (250 ms). Open the patient only after the
+  // list has narrowed to this one row: a click inside that pause is undone when the address changes.
+  await expect(page).toHaveURL(/[?&]q=/);
+  const patientLink = page.getByRole("link", { name: new RegExp(SHARED) });
+  await expect(patientLink).toHaveCount(1);
+  await patientLink.click();
   await expect(page).toHaveURL(/\/patients\//);
   await shot(page, info, "screening", "Patient page in Screening");
-  await page.getByRole("button", { name: "Send screener" }).click();
-  await page.getByText("PHQ-9").click();
-  await page.getByText("GAD-7").click();
+  // Two buttons carry this name on a patient with nothing sent yet: the one in the page header and the
+  // one in the empty History card. The header one comes first in the page.
+  await page.getByRole("button", { name: "Send screener", exact: true }).first().click();
+  // Inside the drawer only: the empty History card also says "PHQ-9" behind it.
+  const drawer = page.getByRole("dialog", { name: "Send a screener" });
+  await drawer.getByText("PHQ-9").click();
+  await drawer.getByText("GAD-7").click();
   await shot(page, info, "screening", "Send a screener: PHQ-9 + GAD-7 chosen, 7 days");
-  await page.getByRole("button", { name: "Create link" }).click();
+  await drawer.getByRole("button", { name: "Create link" }).click();
   await expect(page.getByText(/choose at least one/i)).toHaveCount(0);
   await expect(page.getByText(/copy|whatsapp|link (is )?ready|created/i).first()).toBeVisible();
   await shot(page, info, "screening", "Link created (token masked in this PDF)", [
