@@ -1,0 +1,14 @@
+{
+  "wa.hi": "¡Hola, {firstName}!",
+  "wa.there": "buen día",
+  "wa.link": "Abra este enlace: {url}",
+  "wa.screener.intro.one": "{clinic} le ha enviado unas preguntas breves sobre cómo se ha sentido últimamente. Se tarda {minutes} minuto, más o menos, y nos ayuda a planificar su tratamiento.",
+  "wa.screener.intro.other": "{clinic} le ha enviado unas preguntas breves sobre cómo se ha sentido últimamente. Se tarda unos {minutes} minutos y nos ayuda a planificar su tratamiento.",
+  "wa.screener.expiry": "El enlace funciona durante 24 horas, hasta el {expires}. Solo su fisioterapeuta verá sus respuestas.",
+  "wa.reconsent.intro": "Antes decidió no responder las preguntas breves de bienestar de {clinic}. Si quiere volver a participar, puede decirlo aquí. Si no, puede decir que no o simplemente ignorar este mensaje.",
+  "wa.expiry": "El enlace funciona hasta el {expires}.",
+  "wa.report.intro": "Su fisioterapeuta de {clinic} le ha enviado su informe reciente del cuestionario de bienestar y sus indicaciones. Para verlo, abra este enlace: {url}",
+  "wa.report.birthYear": "Para proteger su privacidad, la página le pedirá su año de nacimiento.",
+  "wa.reopened.intro": "El enlace de preguntas que le envió {clinic} vuelve a funcionar.",
+  "wa.reopened.body": "Abra el mismo enlace de nuestro mensaje anterior. Funciona hasta el {expires}."
+}
