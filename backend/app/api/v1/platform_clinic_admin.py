@@ -22,13 +22,11 @@ from app.core.client_ip import trusted_client_ip
 from app.core.dependencies import SessionDep
 from app.core.platform_rbac import require_platform_permission
 from app.core.security import get_password_hash_async
-from app.enums.organization import OrganizationRole
 from app.enums.product import EntitlementSource, EntitlementStatus
-from app.enums.user import UserRole
 from app.exceptions import BaseAppException
 from app.models.clinic import Clinic
 from app.models.membership import Membership
-from app.models.organization import Organization, OrganizationMembership
+from app.models.organization import Organization
 from app.models.platform import PlatformOperator
 from app.models.product import Product, WorkspaceProduct
 from app.models.user import User
@@ -36,6 +34,7 @@ from app.schemas.envelope import ResponseEnvelope
 from app.utils.phone import OptionalPhoneNumber
 from app.services.clinic_code import normalize_new_clinic_code
 from app.services.clinic_owner import clinic_owner_id
+from app.services.clinic_provisioning import create_clinic_with_admin
 from app.services.credentials import (
     NO_STORE,
     add_audit,
@@ -201,42 +200,24 @@ async def create_clinic_with_owner(
 
     temp_password = generate_temp_password()
     try:
-        clinic = Clinic(
-            name=body.name,
-            code=body.code,
-            client_type=body.type,
-            status="active",
-            **({"organization_id": organization.id} if organization is not None else {}),
-        )
-        db.add(clinic)
-        await db.flush()
-
-        owner = User(
-            clinic_id=clinic.id,
-            email=email,
-            password_hash=await get_password_hash_async(temp_password),
-            role=UserRole.ADMIN,
-            name_prefix=body.owner.name_prefix,
-            first_name=body.owner.first_name,
-            last_name=body.owner.last_name,
-            phone=body.owner.phone,
-            must_change_password=True,
-        )
-        db.add(owner)
-        await db.flush()
-        db.add_all(
-            [
-                Membership(user_id=owner.id, clinic_id=clinic.id, role=UserRole.ADMIN),
-                OrganizationMembership(
-                    user_id=owner.id,
-                    organization_id=clinic.organization_id,
-                    role=(
-                        OrganizationRole.ORG_OWNER
-                        if organization is None
-                        else OrganizationRole.ORG_ADMIN
-                    ),
-                ),
-            ]
+        clinic, owner = await create_clinic_with_admin(
+            db,
+            clinic_fields={
+                "name": body.name,
+                "code": body.code,
+                "client_type": body.type,
+                "status": "active",
+            },
+            owner_fields={
+                "email": email,
+                "password_hash": await get_password_hash_async(temp_password),
+                "name_prefix": body.owner.name_prefix,
+                "first_name": body.owner.first_name,
+                "last_name": body.owner.last_name,
+                "phone": body.owner.phone,
+                "must_change_password": True,
+            },
+            organization=organization,
         )
         await ensure_crm_entitlement(db, clinic.id)
         for tool in tools:
