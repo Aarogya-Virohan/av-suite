@@ -61,3 +61,8 @@ openapi.json
 openapi.yaml
 testsprite_tests/tmp/
 testsprite_tests/tmp/config.json
+
+# Patient page texts: the registry and one JSON file per language and area (a new language adds files here)
+!app/i18n/registry.json
+!app/i18n/locales/
+!app/i18n/locales/**/*.json

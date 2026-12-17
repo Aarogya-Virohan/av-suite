@@ -1,0 +1,154 @@
+{
+  "areas": [
+    "screener",
+    "booking",
+    "whatsapp",
+    "report"
+  ],
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "english_name": "English",
+      "direction": "ltr",
+      "date_locale": "en-IN",
+      "live": true
+    },
+    {
+      "code": "hi",
+      "name": "हिन्दी",
+      "english_name": "Hindi",
+      "direction": "ltr",
+      "date_locale": "hi-IN",
+      "live": true
+    },
+    {
+      "code": "bn",
+      "name": "বাংলা",
+      "english_name": "Bengali",
+      "direction": "ltr",
+      "date_locale": "bn-IN",
+      "live": false
+    },
+    {
+      "code": "mr",
+      "name": "मराठी",
+      "english_name": "Marathi",
+      "direction": "ltr",
+      "date_locale": "mr-IN",
+      "live": false
+    },
+    {
+      "code": "te",
+      "name": "తెలుగు",
+      "english_name": "Telugu",
+      "direction": "ltr",
+      "date_locale": "te-IN",
+      "live": false
+    },
+    {
+      "code": "ta",
+      "name": "தமிழ்",
+      "english_name": "Tamil",
+      "direction": "ltr",
+      "date_locale": "ta-IN",
+      "live": false
+    },
+    {
+      "code": "gu",
+      "name": "ગુજરાતી",
+      "english_name": "Gujarati",
+      "direction": "ltr",
+      "date_locale": "gu-IN",
+      "live": false
+    },
+    {
+      "code": "ur",
+      "name": "اردو",
+      "english_name": "Urdu",
+      "direction": "rtl",
+      "date_locale": "ur-IN",
+      "live": false
+    },
+    {
+      "code": "kn",
+      "name": "ಕನ್ನಡ",
+      "english_name": "Kannada",
+      "direction": "ltr",
+      "date_locale": "kn-IN",
+      "live": false
+    },
+    {
+      "code": "or",
+      "name": "ଓଡ଼ିଆ",
+      "english_name": "Odia",
+      "direction": "ltr",
+      "date_locale": "or-IN",
+      "live": false
+    },
+    {
+      "code": "ml",
+      "name": "മലയാളം",
+      "english_name": "Malayalam",
+      "direction": "ltr",
+      "date_locale": "ml-IN",
+      "live": false
+    },
+    {
+      "code": "pa",
+      "name": "ਪੰਜਾਬੀ",
+      "english_name": "Punjabi",
+      "direction": "ltr",
+      "date_locale": "pa-IN",
+      "live": false
+    },
+    {
+      "code": "as",
+      "name": "অসমীয়া",
+      "english_name": "Assamese",
+      "direction": "ltr",
+      "date_locale": "as-IN",
+      "live": false
+    },
+    {
+      "code": "ne",
+      "name": "नेपाली",
+      "english_name": "Nepali",
+      "direction": "ltr",
+      "date_locale": "ne-NP",
+      "live": false
+    },
+    {
+      "code": "ar",
+      "name": "العربية",
+      "english_name": "Arabic",
+      "direction": "rtl",
+      "date_locale": "ar",
+      "live": false
+    },
+    {
+      "code": "ru",
+      "name": "Русский",
+      "english_name": "Russian",
+      "direction": "ltr",
+      "date_locale": "ru-RU",
+      "live": false
+    },
+    {
+      "code": "es",
+      "name": "Español",
+      "english_name": "Spanish",
+      "direction": "ltr",
+      "date_locale": "es-ES",
+      "live": false
+    },
+    {
+      "code": "fr",
+      "name": "Français",
+      "english_name": "French",
+      "direction": "ltr",
+      "date_locale": "fr-FR",
+      "live": false
+    }
+  ]
+}
