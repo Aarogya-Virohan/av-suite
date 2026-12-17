@@ -27,7 +27,7 @@
       "name": "বাংলা",
       "english_name": "Bengali",
       "direction": "ltr",
-      "date_locale": "bn-IN",
+      "date_locale": "bn-IN-u-nu-latn",
       "live": false
     },
     {
@@ -35,7 +35,7 @@
       "name": "मराठी",
       "english_name": "Marathi",
       "direction": "ltr",
-      "date_locale": "mr-IN",
+      "date_locale": "mr-IN-u-nu-latn",
       "live": false
     },
     {
@@ -67,7 +67,7 @@
       "name": "اردو",
       "english_name": "Urdu",
       "direction": "rtl",
-      "date_locale": "ur-IN",
+      "date_locale": "ur-IN-u-nu-latn",
       "live": false
     },
     {
@@ -107,7 +107,7 @@
       "name": "অসমীয়া",
       "english_name": "Assamese",
       "direction": "ltr",
-      "date_locale": "as-IN",
+      "date_locale": "as-IN-u-nu-latn",
       "live": false
     },
     {
@@ -115,7 +115,7 @@
       "name": "नेपाली",
       "english_name": "Nepali",
       "direction": "ltr",
-      "date_locale": "ne-NP",
+      "date_locale": "ne-NP-u-nu-latn",
       "live": false
     },
     {

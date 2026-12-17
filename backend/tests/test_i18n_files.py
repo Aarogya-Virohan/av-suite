@@ -118,6 +118,13 @@ def test_the_live_files_check_names_language_and_file(tmp_path):
     assert problems == ["language ac is live but has no file booking.json"]
 
 
+def test_date_locales_use_latin_digits():
+    reg = json.loads((HERE / "registry.json").read_text(encoding="utf-8"))
+    for entry in reg["languages"]:
+        if entry["code"] in ("bn", "mr", "as", "ne", "ur"):
+            assert entry["date_locale"].endswith("-u-nu-latn"), entry["code"]
+
+
 def test_only_registry_languages_have_files():
     folders = {p.name for p in LOCALES.iterdir() if p.is_dir()}
     assert folders <= set(i18n.language_codes()), folders - set(i18n.language_codes())

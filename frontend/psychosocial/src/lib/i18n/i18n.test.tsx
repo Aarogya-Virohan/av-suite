@@ -5,8 +5,8 @@ import enScreener from './en/screener.json';
 import enReport from './en/report.json';
 import enWhatsapp from './en/whatsapp.json';
 import { around, dateText, supportedLang, t, tp } from './index';
-import { testing } from './runtime';
-import { installHindi, localeFile } from '@/tests/i18n-fixture';
+import { pluralCategory, testing } from './runtime';
+import { installHindi, localeFile, registryFile } from '@/tests/i18n-fixture';
 import { usePatientLanguage } from './use-language';
 import { errorCopy } from '@/components/screening/public';
 import { PATIENT_TITLES } from '@/lib/severity';
@@ -95,6 +95,23 @@ describe('dictionaries', () => {
     expect(dateText('en', '2026-12-09T10:00:00Z')).toMatch(/2026/);
     expect(dateText('hi', '')).toBe('');
     expect(dateText('hi', '2026-12-09T10:00:00Z')).toMatch(/2026|२०२६/);
+  });
+});
+
+describe('registry date locales', () => {
+  it('every language writes dates with the digits 0-9, like the other numbers on the pages', () => {
+    for (const language of registryFile.languages) {
+      const format = new Intl.DateTimeFormat(language.date_locale, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      expect(format.resolvedOptions().numberingSystem, language.code).toBe('latn');
+      expect(format.format(new Date('2026-12-09T10:05:00Z')), language.code).toMatch(/2026/);
+    }
+  });
+
+  it('plural rules still work with those locales', () => {
+    testing.setRegistry(registryFile.languages);
+    for (const language of registryFile.languages) {
+      expect(['zero', 'one', 'two', 'few', 'many', 'other'], language.code).toContain(pluralCategory(language.code, 3));
+    }
   });
 });
 
