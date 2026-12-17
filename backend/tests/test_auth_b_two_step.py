@@ -538,3 +538,38 @@ async def test_operator_login_still_ignores_the_clinic_key(client, db_session, m
     monkeypatch.delenv("CLINIC_MFA_KEY")
     r = await client.post(f"{API}/platform/auth/login", json={"email": "nobody@example.com", "password": "x" * 12})
     assert r.status_code == 401
+
+
+# ------------------------------------------------------------------ AV support never sees patients
+
+
+async def _operator_headers(db):
+    operator = PlatformOperator(email=f"op-{uuid.uuid4().hex[:8]}@example.com", password_hash="x",
+                                name="Support", role="owner", mfa_enabled=False)
+    db.add(operator)
+    await db.commit()
+    return bearer(create_platform_access_token(operator))
+
+
+async def test_av_support_list_and_reset_never_include_patients(client, db_session):
+    staff, clinic, _ = await make_person(db_session, on=True)
+    patient, _, _ = await make_person(db_session, role=UserRole.PATIENT, clinic=clinic, on=True)
+    headers = await _operator_headers(db_session)
+    listing = await client.get(f"{API}/platform/clinics/{clinic.id}/two-step", headers=headers)
+    assert listing.status_code == 200
+    ids = {p["id"] for p in listing.json()["data"]["people"]}
+    assert str(staff.id) in ids and str(patient.id) not in ids
+    assert patient.email not in listing.text
+    r = await client.post(f"{API}/platform/clinics/{clinic.id}/users/{patient.id}/two-step/reset",
+                          json={"reason": "Lost phone"}, headers=headers)
+    assert r.status_code == 404
+    assert (await fresh(db_session, patient)).mfa_enabled is True
+
+
+async def test_av_support_reason_of_spaces_is_refused(client, db_session):
+    user, clinic, _ = await make_person(db_session, on=True)
+    headers = await _operator_headers(db_session)
+    url = f"{API}/platform/clinics/{clinic.id}/users/{user.id}/two-step/reset"
+    for reason in ("     ", "  a  "):
+        assert (await client.post(url, json={"reason": reason}, headers=headers)).status_code == 422
+    assert (await fresh(db_session, user)).mfa_enabled is True

@@ -10,12 +10,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.core.client_ip import trusted_client_ip
 from app.core.dependencies import SessionDep
 from app.core.platform_rbac import require_platform_permission
+from app.enums.user import UserRole
 from app.exceptions import BaseAppException
 from app.models.clinic import Clinic
 from app.models.membership import Membership
@@ -32,6 +33,12 @@ router = APIRouter()
 class ResetBody(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        # A reason of spaces only must fail the length check (422).
+        return value.strip() if isinstance(value, str) else value
+
 
 @router.get("/clinics/{clinic_id}/two-step", response_model=ResponseEnvelope[dict[str, Any]])
 async def clinic_two_step_people(
@@ -47,7 +54,7 @@ async def clinic_two_step_people(
         await db.execute(
             select(User.id, User.email, User.first_name, User.last_name, Membership.role, User.mfa_enabled)
             .join(Membership, Membership.user_id == User.id)
-            .where(Membership.clinic_id == clinic.id)
+            .where(Membership.clinic_id == clinic.id, Membership.role != UserRole.PATIENT)
             .order_by(User.email)
         )
     ).all()
@@ -70,8 +77,13 @@ async def reset_two_step(
     clinic = await db.get(Clinic, clinic_id)
     if clinic is None:
         raise BaseAppException("Clinic not found", "NOT_FOUND", 404)
+    # Patients are never visible to AV support: a patient answers like a stranger.
     member = await db.scalar(
-        select(Membership.id).where(Membership.clinic_id == clinic.id, Membership.user_id == user_id)
+        select(Membership.id).where(
+            Membership.clinic_id == clinic.id,
+            Membership.user_id == user_id,
+            Membership.role != UserRole.PATIENT,
+        )
     )
     if member is None:
         raise BaseAppException("User not found", "NOT_FOUND", 404)
