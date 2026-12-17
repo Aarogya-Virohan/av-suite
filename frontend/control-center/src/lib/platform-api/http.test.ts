@@ -188,3 +188,14 @@ describe('http adapter: two-step routes (AUTH-b)', () => {
     expect(r.data.was_on).toBe(true);
   });
 });
+
+describe('http adapter: two-step mode (AUTH-b round 2)', () => {
+  it('puts the mode with its reason', async () => {
+    const { api } = make();
+    reply = () => ({ status: 200, body: { data: { clinic_policy: 'everyone', mode: 'required' }, meta: {} } });
+    const r = await api.setClinicTwoStepMode('c 1', { mode: 'everyone', reason: 'Clinic asked' });
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(['PUT /api/v1/platform/clinics/c%201/two-step']);
+    expect(JSON.parse(seen[0].body)).toEqual({ mode: 'everyone', reason: 'Clinic asked' });
+    expect(r.data.mode).toBe('required');
+  });
+});

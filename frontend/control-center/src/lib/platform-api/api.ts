@@ -1,5 +1,7 @@
 import type {
   ClinicTwoStep,
+  SetTwoStepModeRequest,
+  TwoStepMode,
   TwoStepResetResult,
   AuditLog,
   AuditLogParams,
@@ -82,6 +84,8 @@ export interface PlatformApi {
   getClinicTwoStep(clinicId: string): Promise<ItemResponse<ClinicTwoStep>>;
   /** AUTH-b: switch two-step sign-in off for a lost phone. Reason required. */
   resetUserTwoStep(clinicId: string, userId: string, body: StatusChangeRequest): Promise<ItemResponse<TwoStepResetResult>>;
+  /** AUTH-b round 2: Reminder ("optional") or Required ("everyone"). Reason required. */
+  setClinicTwoStepMode(clinicId: string, body: SetTwoStepModeRequest): Promise<ItemResponse<{ clinic_policy: string; mode: TwoStepMode }>>;
   /** Set or clear the owner's title. Needs no reason. */
   setOwnerTitle(clinicId: string, body: OwnerTitleChangeRequest): Promise<ItemResponse<OwnerTitleResult>>;
   /** D-047: refused (409) once the clinic has any document. */

@@ -161,6 +161,8 @@ export class MockPlatformBackend {
   private operators: SeedOperator[];
   private organizations: SeedOrganization[];
   private clinics: SeedClinic[];
+  /** AUTH-b round 2: two-step mode per clinic (mock only). */
+  private twoStepModes = new Map<string, 'optional' | 'everyone'>();
   private entitlements: SeedEntitlement[];
   private auditLogs: AuditLog[] = [];
   /**
@@ -366,7 +368,27 @@ export class MockPlatformBackend {
         const people = clinic.owner_email
           ? [{ id: `owner-${clinic.id}`, email: clinic.owner_email, name: 'Clinic owner', role: 'admin', on: false }]
           : [];
-        return item({ clinic_policy: 'optional' as const, people });
+        const policy = this.twoStepModes.get(clinic.id) ?? 'optional';
+        return item({
+          clinic_policy: policy,
+          mode: policy === 'everyone' ? ('required' as const) : ('reminder' as const),
+          done: people.filter((p) => p.on).length,
+          total: people.length,
+          available: true,
+          people,
+        });
+      },
+      setClinicTwoStepMode: async (clinicId, body) => {
+        const op = auth('platform.organizations.manage');
+        const clinic = this.findClinic(clinicId);
+        const reason = (body.reason ?? '').trim();
+        if (reason.length < 3) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Write a reason.');
+        if (body.mode !== 'optional' && body.mode !== 'everyone') fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Choose Reminder or Required.');
+        this.twoStepModes.set(clinic.id, body.mode);
+        this.audit(op, 'clinic.two_step_mode', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, reason, {
+          to: body.mode,
+        });
+        return item({ clinic_policy: body.mode, mode: body.mode === 'everyone' ? ('required' as const) : ('reminder' as const) });
       },
       resetUserTwoStep: async (clinicId, userId, body) => {
         const op = auth('platform.organizations.manage');

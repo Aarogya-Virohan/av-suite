@@ -7,12 +7,17 @@ import { ReasonActionSlideOver } from '@/components/forms/ReasonActionSlideOver'
 import { Badge, Card, CardHeader } from '@/components/ui/brand';
 import { errorMessage } from '@/lib/platform-api/errors';
 import type { ClinicTwoStepPerson } from '@/lib/platform-api/types';
-import { useClinicTwoStep, useResetUserTwoStep } from './hooks';
+import { useClinicTwoStep, useResetUserTwoStep, useSetClinicTwoStepMode } from './hooks';
 
-const POLICY_TEXT = {
-  optional: 'Each person decides',
-  admins: 'Admins must use it',
-  everyone: 'Everyone must use it',
+const MODE_TEXT = {
+  reminder: 'Reminder',
+  required: 'Required',
+  admins: 'Admins only (old setting)',
+} as const;
+
+const MODE_HINT = {
+  optional: 'Staff are offered setup after sign-in and can choose Later. Nothing is blocked.',
+  everyone: 'Every staff member must set it up before using the CRM or any tool.',
 } as const;
 
 const ROLE_TEXT: Record<string, string> = { admin: 'Admin', therapist: 'Therapist', front_desk: 'Front Desk' };
@@ -26,6 +31,8 @@ export function TwoStepPanel({ clinicId, clinicName }: { clinicId: string; clini
   const query = useClinicTwoStep(clinicId, true);
   const reset = useResetUserTwoStep(clinicId);
   const [target, setTarget] = useState<ClinicTwoStepPerson | null>(null);
+  const setMode = useSetClinicTwoStepMode(clinicId);
+  const [nextMode, setNextMode] = useState<'optional' | 'everyone' | null>(null);
   const data = query.data;
 
   return (
@@ -33,8 +40,46 @@ export function TwoStepPanel({ clinicId, clinicName }: { clinicId: string; clini
       <div className="p-5 pb-3">
         <CardHeader
           title="Two-step sign-in"
-          action={data ? <span className="text-xs text-muted">Clinic setting: {POLICY_TEXT[data.clinic_policy] ?? data.clinic_policy}</span> : null}
+          action={
+            data ? (
+              <span className="text-xs text-muted" data-testid="two-step-done">
+                {data.done} of {data.total} done
+              </span>
+            ) : null
+          }
         />
+        {data ? (
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-ink-2">Mode</span>
+              <div role="radiogroup" aria-label="Two-step mode" className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+                {(['optional', 'everyone'] as const).map((m) => {
+                  const active = (m === 'everyone' ? 'required' : 'reminder') === data.mode;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => (active ? undefined : setNextMode(m))}
+                      className={
+                        'min-h-10 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors ' +
+                        (active ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink')
+                      }
+                    >
+                      {m === 'everyone' ? 'Required' : 'Reminder'}
+                    </button>
+                  );
+                })}
+              </div>
+              {data.mode === 'admins' ? <Badge tone="neutral">{MODE_TEXT.admins}</Badge> : null}
+            </div>
+            <p className="text-xs text-muted">{MODE_HINT[data.mode === 'required' ? 'everyone' : 'optional']}</p>
+            {!data.available ? (
+              <p className="text-xs text-muted">Two-step sign-in is not switched on for clinics yet, so staff do not see this.</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       {query.isLoading ? (
         <div className="flex justify-center p-6">
@@ -69,6 +114,32 @@ export function TwoStepPanel({ clinicId, clinicName }: { clinicId: string; clini
           ))}
         </ul>
       )}
+
+      <ReasonActionSlideOver
+        isOpen={!!nextMode}
+        onClose={() => {
+          setNextMode(null);
+          setMode.reset();
+        }}
+        title={nextMode === 'everyone' ? 'Make two-step sign-in required' : 'Change two-step sign-in to a reminder'}
+        subtitle={clinicName}
+        description={nextMode ? MODE_HINT[nextMode] : ''}
+        confirmLabel={nextMode === 'everyone' ? 'Make required' : 'Use reminder'}
+        isPending={setMode.isPending}
+        serverError={setMode.isError ? errorMessage(setMode.error) : null}
+        onConfirm={(reason) => {
+          if (!nextMode) return;
+          setMode.mutate(
+            { mode: nextMode, reason: reason.trim() },
+            {
+              onSuccess: () => {
+                toast.success('Saved');
+                setNextMode(null);
+              },
+            },
+          );
+        }}
+      />
 
       <ReasonActionSlideOver
         isOpen={!!target}

@@ -30,6 +30,15 @@ export function useClinicTwoStep(clinicId: string, enabled: boolean) {
   });
 }
 
+export function useSetClinicTwoStepMode(clinicId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ mode, reason }: { mode: 'optional' | 'everyone'; reason: string }) =>
+      (await platformApi().setClinicTwoStepMode(clinicId, { mode, reason })).data,
+    onSuccess: () => refreshAfterWrite(queryClient, [['clinics', 'two-step', clinicId], ['audit-logs']]),
+  });
+}
+
 export function useResetUserTwoStep(clinicId: string) {
   const queryClient = useQueryClient();
   return useMutation({
