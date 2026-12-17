@@ -10,7 +10,7 @@ Answers never hold a mfa_* column, a stored secret or a hash. The new secret
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal, Optional
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -38,6 +38,8 @@ from fastapi import Depends
 
 router = APIRouter()
 
+LOW_RECOVERY_CODES = 2
+
 
 class PasswordBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
@@ -47,14 +49,15 @@ class CodeBody(BaseModel):
     code: str = Field(min_length=1, max_length=12)
 
 
+class NewPhoneFinishBody(BaseModel):
+    setup_token: str = Field(min_length=10, max_length=4096)
+    code: str = Field(min_length=1, max_length=12)
+
+
 class PasswordAndCodeBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     code: Optional[str] = Field(default=None, max_length=12)
     recovery_code: Optional[str] = Field(default=None, max_length=20)
-
-
-class PolicyBody(BaseModel):
-    policy: Literal["optional", "admins", "everyone"]
 
 
 def _fail(status_code: int, code: str, message: str) -> HTTPException:
@@ -101,17 +104,16 @@ def _fresh_token(user: User, auth_context) -> str:
 @router.get("", response_model=ResponseEnvelope[dict])
 async def two_step_status(auth_context: AuthenticatedContextDep, db: SessionDep):
     user, clinic, role = auth_context.user, auth_context.clinic, auth_context.membership.role
-    policy = getattr(clinic, "mfa_policy", "optional")
+    left = await two_step.recovery_codes_left(db, user.id) if user.mfa_enabled else 0
     return ResponseEnvelope(
         data={
             "on": bool(user.mfa_enabled),
             "on_since": user.mfa_enabled_at if user.mfa_enabled else None,
-            "recovery_codes_left": await two_step.recovery_codes_left(db, user.id) if user.mfa_enabled else 0,
+            # Only whether to suggest a new set, never the number.
+            "recovery_codes_low": bool(user.mfa_enabled) and left <= LOW_RECOVERY_CODES,
             "available": two_step.key_available(),
-            "required_here": two_step.policy_requires(policy, role),
             "setup_required": two_step.setup_required(user, clinic, role),
-            "clinic_policy": policy,
-            "can_change_policy": role == UserRole.ADMIN,
+            "reminder": two_step.reminder_due(user, clinic, role),
         }
     )
 
@@ -173,31 +175,6 @@ async def enable(
     return ResponseEnvelope(data={"access_token": _fresh_token(user, auth_context), "recovery_codes": codes})
 
 
-@router.post("/disable", response_model=ResponseEnvelope[dict])
-async def disable(
-    body: PasswordAndCodeBody, request: Request,
-    auth_context: AuthenticatedContextDep, db: SessionDep,
-):
-    """Password and a code (or a recovery code). Refused while a workspace of
-    this person asks for two-step. Every other session ends."""
-    await two_step.enforce_limit(auth_context.user.id, client_ip(request))
-    user = await _locked_self(db, auth_context)
-    if not user.mfa_enabled:
-        raise _fail(409, "TWO_STEP_ALREADY_OFF", "Two-step sign-in is already off.")
-    required_in = await two_step.required_in_any_workspace(db, user.id)
-    if required_in:
-        raise _fail(409, "TWO_STEP_REQUIRED_BY_CLINIC", f"{required_in} asks for two-step sign-in, so it stays on.")
-    if not two_step.key_available():
-        raise _fail(503, "TWO_STEP_UNAVAILABLE", two_step.UNAVAILABLE_MESSAGE)
-    await _check_password(user, body.password)
-    await _check_code_or_recovery(db, user, body.code, body.recovery_code)
-
-    await two_step.end_sessions_and_switch_off(db, user)
-    await two_step.audit_everywhere(db, user.id, "two_step_off", actor_id=user.id)
-    await db.commit()
-    return ResponseEnvelope(data={"access_token": _fresh_token(user, auth_context)})
-
-
 @router.post("/recovery-codes", response_model=ResponseEnvelope[dict])
 async def new_recovery_codes(
     body: PasswordAndCodeBody, request: Request, response: Response,
@@ -221,26 +198,63 @@ async def new_recovery_codes(
     return ResponseEnvelope(data={"recovery_codes": codes})
 
 
-@router.put("/policy", response_model=ResponseEnvelope[dict])
-async def set_policy(body: PolicyBody, auth_context: AuthenticatedContextDep, db: SessionDep):
-    """Clinic admin only. An admin cannot ask admins for two-step before turning
-    it on for their own account (no lock-out)."""
-    if auth_context.membership.role != UserRole.ADMIN:
-        raise _fail(403, "ADMIN_ONLY", "Only a clinic admin can change this setting.")
-    if body.policy != "optional" and not two_step.key_available():
-        raise _fail(503, "TWO_STEP_SETUP_OFF", two_step.SETUP_OFF_MESSAGE)
-    if two_step.policy_requires(body.policy, UserRole.ADMIN) and not auth_context.user.mfa_enabled:
-        raise _fail(409, "TURN_ON_FIRST", "Please turn on two-step sign-in for your own account first.")
+@router.post("/new-phone/start", response_model=ResponseEnvelope[dict])
+async def new_phone_start(
+    body: PasswordAndCodeBody, request: Request, response: Response,
+    auth_context: AuthenticatedContextDep, db: SessionDep,
+):
+    """Moving to a new phone, step 1: password plus a current code (or a
+    recovery code). Answers a new key and a 10 minute setup token that carries
+    it, encrypted. The old phone keeps working until step 2 accepts a code."""
+    await two_step.enforce_limit(auth_context.user.id, client_ip(request))
+    user = await _locked_self(db, auth_context)
+    if not user.mfa_enabled:
+        raise _fail(409, "TWO_STEP_OFF", "Two-step sign-in is not on for this account.")
+    if not two_step.key_available():
+        raise _fail(503, "TWO_STEP_UNAVAILABLE", two_step.UNAVAILABLE_MESSAGE)
+    await _check_password(user, body.password)
+    await _check_code_or_recovery(db, user, body.code, body.recovery_code)
+    await db.commit()  # the used code (or recovery code) stays used
 
-    clinic = auth_context.clinic
-    before = clinic.mfa_policy
-    clinic.mfa_policy = body.policy
-    add_audit(
-        db, clinic_id=clinic.id, user_id=auth_context.user.id, action="two_step_policy",
-        entity_id=clinic.id, entity_type="clinic", details={"from": before, "to": body.policy},
+    secret = two_step.new_secret()
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(
+        data={
+            "key": secret,
+            "qr_text": two_step.otpauth_uri(secret, user.email),
+            "setup_token": two_step.make_new_phone_token(user, two_step.encrypt_secret(secret)),
+        }
     )
+
+
+@router.post("/new-phone/finish", response_model=ResponseEnvelope[dict])
+async def new_phone_finish(
+    body: NewPhoneFinishBody, request: Request, response: Response,
+    auth_context: AuthenticatedContextDep, db: SessionDep,
+):
+    """Step 2: the first code from the new phone. Only now the new secret
+    replaces the old one. New recovery codes, every other session and every
+    remembered computer end (token_version and mfa_enabled_at change)."""
+    if not two_step.key_available():
+        raise _fail(503, "TWO_STEP_UNAVAILABLE", two_step.UNAVAILABLE_MESSAGE)
+    await two_step.enforce_limit(auth_context.user.id, client_ip(request))
+    user = await _locked_self(db, auth_context)
+    secret = two_step.read_new_phone_token(body.setup_token, user)
+    # Checked against the new secret alone: the old phone's last step does not apply.
+    step = two_step.matching_totp_step(secret, two_step.clean_code(body.code))
+    if step is None:
+        raise _fail(400, "TWO_STEP_CODE_INCORRECT", two_step.WRONG_CODE_MESSAGE)
+
+    user.mfa_secret = two_step.encrypt_secret(secret)
+    user.mfa_last_step = step
+    user.mfa_enabled_at = datetime.now(timezone.utc)
+    user.token_version = int(user.token_version or 0) + 1
+    codes = await two_step.replace_recovery_codes(db, user)
+    await two_step.audit_everywhere(db, user.id, "two_step_new_phone", actor_id=user.id)
     await db.commit()
-    return ResponseEnvelope(data={"clinic_policy": body.policy})
+
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(data={"access_token": _fresh_token(user, auth_context), "recovery_codes": codes})
 
 
 @router.post("/users/{user_id}/reset", response_model=ResponseEnvelope[dict])

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
@@ -30,6 +31,9 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
     clinic_id: UUID | None = None
+    # AUTH-b: "remember this computer". Only ever skips the code, never the
+    # password. Missing, wrong or old: the normal code step, never an error.
+    remember_token: Optional[str] = Field(default=None, max_length=2048)
 
 
 class WorkspaceSwitchRequest(BaseModel):
@@ -55,6 +59,9 @@ class TokenResponse(BaseModel):
     # AUTH-b: the clinic asks this person to set up two-step sign-in first; until
     # then only the setup routes answer (403 TWO_STEP_SETUP_REQUIRED elsewhere).
     two_step_setup_required: bool = False
+    # AUTH-b: set only on the answer to a code with remember=true.
+    remember_token: Optional[str] = None
+    remember_until: Optional[datetime] = None
 
 
 class LoginCodeRequest(BaseModel):
@@ -65,6 +72,7 @@ class LoginCodeRequest(BaseModel):
     code: Optional[str] = Field(default=None, max_length=12)
     recovery_code: Optional[str] = Field(default=None, max_length=20)
     clinic_id: Optional[UUID] = None
+    remember: bool = False
 
 
 from uuid import UUID
