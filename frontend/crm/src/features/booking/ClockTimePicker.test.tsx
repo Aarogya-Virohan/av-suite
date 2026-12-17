@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { dictionary } from '../../lib/i18n';
+import '../../lib/i18n/test-support';
 import { ClockTimePicker, angleToHour, angleToMinute, formatTime12, to24h } from './ClockTimePicker';
 
 const en = dictionary('en');

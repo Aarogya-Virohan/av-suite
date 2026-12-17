@@ -8,7 +8,7 @@ import { SlideOver } from '../../../components/ui/SlideOver';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { apiClient } from '../../../lib/api-client';
 import { displayPhone } from '../../../lib/phone';
-import { staffLanguageName } from '../../../lib/i18n';
+import { staffLanguageName, useStaffLanguageNames } from '../../../lib/i18n';
 import { clinicToday } from '../../../lib/datetime';
 import { canPerformAction, hasCapability } from '../../../config/permissions';
 import { categoryLabel, downloadName, formatFileSize } from '../../patients/documents';
@@ -49,6 +49,7 @@ export function RequestReviewSlideOver({
 }
 
 function Review({ requestId, onClose, onChanged }: { requestId: string; onClose: () => void; onChanged: () => void }) {
+  useStaffLanguageNames();
   const queryClient = useQueryClient();
   const [detail, setDetail] = useState<FormRequestDetail | null>(null);
   const [failed, setFailed] = useState(false);
