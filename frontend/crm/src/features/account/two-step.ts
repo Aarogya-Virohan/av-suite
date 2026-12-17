@@ -226,6 +226,26 @@ export function markReminderShown(personKey: string): void {
   }
 }
 
+const REMINDER_OPEN_KEY = 'av_two_step_reminder_open';
+
+/** The reminder stays up across a remount (a redirect inside the CRM) until the person chooses. */
+export function reminderOpen(): boolean {
+  try {
+    return window.sessionStorage.getItem(REMINDER_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setReminderOpen(value: boolean): void {
+  try {
+    if (value) window.sessionStorage.setItem(REMINDER_OPEN_KEY, '1');
+    else window.sessionStorage.removeItem(REMINDER_OPEN_KEY);
+  } catch {
+    // nothing to do
+  }
+}
+
 export function noteRecoveryCodeUsed(value: boolean): void {
   try {
     if (value) window.sessionStorage.setItem(RECOVERY_NOTE_KEY, '1');

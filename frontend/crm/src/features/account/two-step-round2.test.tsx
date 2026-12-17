@@ -168,6 +168,20 @@ describe('Reminder mode', () => {
     expect(screen.queryByTestId('two-step-reminder')).toBeNull();
   });
 
+  it('stays up across a remount inside the CRM until the person chooses', async () => {
+    status.reminder = true;
+    guard();
+    expect(await screen.findByTestId('two-step-reminder')).toBeTruthy();
+    cleanup(); // e.g. the dashboard sends the person on to Home
+    guard();
+    expect(await screen.findByTestId('two-step-reminder')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    cleanup();
+    guard();
+    expect(await screen.findByText('dashboard')).toBeTruthy();
+    expect(screen.queryByTestId('two-step-reminder')).toBeNull();
+  });
+
   it('is per person in this browser', async () => {
     status.reminder = true;
     window.localStorage.setItem('av_two_step_reminder:someone-else', new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));

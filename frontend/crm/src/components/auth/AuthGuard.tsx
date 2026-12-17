@@ -14,7 +14,9 @@ import {
   markReminderShown,
   noteRecoveryCodeUsed,
   recoveryCodeWasUsed,
+  reminderOpen,
   reminderShownToday,
+  setReminderOpen,
 } from '../../features/account/two-step';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -52,8 +54,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         const onTheWay = new URLSearchParams(window.location.search).has('next');
         if (status?.reminder === true && person && !onTheWay && !reminderShownToday(person)) {
           markReminderShown(person);
-          setShowReminder(true);
+          setReminderOpen(true);
         }
+        setShowReminder(status?.reminder === true && !onTheWay && reminderOpen());
       } catch {
         // An older backend has no such route: nothing to set up.
       }
@@ -89,7 +92,15 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   if (mustChangePassword) return <ForcePasswordChange />;
   // AUTH-b: the clinic asks for two-step sign-in; only its setup is usable until it is on.
   if (twoStepSetupRequired) return <ForceTwoStepSetup />;
-  if (showReminder) return <TwoStepReminder onClose={() => setShowReminder(false)} />;
+  if (showReminder)
+    return (
+      <TwoStepReminder
+        onClose={() => {
+          setReminderOpen(false);
+          setShowReminder(false);
+        }}
+      />
+    );
 
   return (
     <>
