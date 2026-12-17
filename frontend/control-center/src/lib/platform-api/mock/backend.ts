@@ -365,9 +365,12 @@ export class MockPlatformBackend {
       getClinicTwoStep: async (clinicId) => {
         auth('platform.organizations.manage');
         const clinic = this.findClinic(clinicId);
-        const people = clinic.owner_email
-          ? [{ id: `owner-${clinic.id}`, email: clinic.owner_email, name: 'Clinic owner', role: 'admin', on: false }]
-          : [];
+        // Mock staff (names and emails only, never patients).
+        const people = [
+          { id: `owner-${clinic.id}`, email: clinic.owner_email ?? `admin@${clinic.slug}.mock`, name: 'Clinic owner', role: 'admin', on: true },
+          { id: `therapist-${clinic.id}`, email: `therapist@${clinic.slug}.mock`, name: 'Asha Rao', role: 'therapist', on: false },
+          { id: `desk-${clinic.id}`, email: `desk@${clinic.slug}.mock`, name: 'Ravi Kumar', role: 'front_desk', on: false },
+        ];
         const policy = this.twoStepModes.get(clinic.id) ?? 'optional';
         return item({
           clinic_policy: policy,
@@ -395,7 +398,9 @@ export class MockPlatformBackend {
         const clinic = this.findClinic(clinicId);
         const reason = (body.reason ?? '').trim();
         if (reason.length < 3) fail(422, PLATFORM_ERROR_CODES.VALIDATION_ERROR, 'Write a reason.');
-        if (userId !== `owner-${clinic.id}`) fail(404, PLATFORM_ERROR_CODES.NOT_FOUND, 'User not found.');
+        if (![`owner-${clinic.id}`, `therapist-${clinic.id}`, `desk-${clinic.id}`].includes(userId)) {
+          fail(404, PLATFORM_ERROR_CODES.NOT_FOUND, 'User not found.');
+        }
         this.audit(op, 'clinic.user_two_step_reset', 'clinic', clinic.id, { organization_id: clinic.organization_id, clinic_id: clinic.id }, reason, {
           user_id: userId,
         });
