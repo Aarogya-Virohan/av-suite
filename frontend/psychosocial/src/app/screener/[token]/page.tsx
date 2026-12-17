@@ -6,7 +6,7 @@ import { Check, CheckCircle2, Clock, CloudOff, HeartHandshake, Loader2, Phone, S
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { PATIENT_TITLES } from '@/lib/severity';
-import { around, dateText, supportedLang, t, type Lang, type MessageKey } from '@/lib/i18n';
+import { around, dateText, supportedLang, t, tp, type Lang, type MessageKey } from '@/lib/i18n';
 import { usePatientLanguage } from '@/lib/i18n/use-language';
 import type { InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
@@ -488,7 +488,7 @@ export default function ScreenerPage() {
           <ul className="mt-5 space-y-2 text-[15px] text-ink-2">
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              {t(qLang, 'intro.questions', { count: scoredCount, minutes: title.minutes })}
+              {tp(qLang, 'intro.questions', scoredCount, { minutes: title.minutes })}
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
@@ -517,7 +517,7 @@ export default function ScreenerPage() {
     const nextLang: Lang = supportedLang(next.instrument.language) ?? 'en';
     const nt = titleOf(phase.next, nextLang);
     const [beforeTitle, afterTitle] = around(
-      t(nextLang, 'between.next', { count: next.instrument.items.filter((i) => i.scored).length, minutes: nt.minutes }),
+      tp(nextLang, 'between.next', next.instrument.items.filter((i) => i.scored).length, { minutes: nt.minutes }),
       'title',
     );
     return (

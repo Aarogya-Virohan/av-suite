@@ -1,4 +1,4 @@
-import { t, type Lang } from '@/lib/i18n';
+import { t, tp, type Lang } from '@/lib/i18n';
 
 /**
  * WhatsApp click-to-chat link (manual send, per the agreed flow). Phone
@@ -32,7 +32,7 @@ export function screenerMessage(opts: {
   const lang = opts.lang ?? 'en';
   return [
     t(lang, 'wa.hi', { firstName: opts.firstName }),
-    t(lang, 'wa.screener.intro', { clinic: opts.clinicName, minutes: opts.minutes }),
+    tp(lang, 'wa.screener.intro', opts.minutes, { clinic: opts.clinicName, minutes: opts.minutes }),
     t(lang, 'wa.link', { url: opts.url }),
     t(lang, 'wa.screener.expiry', { expires: opts.expires }),
   ].join('\n\n');

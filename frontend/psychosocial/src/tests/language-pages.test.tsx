@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calls, setRoutes, type Ctx } from './fake-api';
 import { nav } from './next-mock';
-import { hi } from '@/lib/i18n/hi';
+import { hi, installHindi } from './i18n-fixture';
 import ReportPage from '@/app/report/[token]/page';
 import ConsentPage from '@/app/consent/[token]/page';
 import ScreenerPage from '@/app/screener/[token]/page';
@@ -16,6 +16,7 @@ vi.mock('next/link', async () => (await import('./next-mock')).nextLinkMock);
 const setBrowser = (langs: string[]) => Object.defineProperty(window.navigator, 'languages', { value: langs, configurable: true });
 
 beforeEach(() => {
+  installHindi();
   window.localStorage.clear();
   nav.params = { token: 'tok' };
   setBrowser(['en-US']);
@@ -24,6 +25,12 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+/** The one language menu: open it, then pick a language by its own name. */
+async function openMenuPick(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('button', { name: /^(Language|भाषा)$/ }));
+  await user.click(await screen.findByRole('option', { name }));
+}
 
 const report = (language: string) => ({
   clinic_name: 'Sunrise Physio',
@@ -83,7 +90,7 @@ describe('the "I agree" tick follows the consent text on screen', () => {
     const box = await screen.findByRole('checkbox');
     await user.click(box);
     expect((box as HTMLInputElement).checked).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'हिन्दी' }));
+    await openMenuPick(user, 'हिन्दी');
     await screen.findByText('text hi');
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
     // and a tick given for the new text counts again
@@ -112,9 +119,9 @@ describe('the "I agree" tick follows the consent text on screen', () => {
     const box = await screen.findByRole('checkbox');
     await user.click(box);
     expect((box as HTMLInputElement).checked).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'हिन्दी' }));
+    await openMenuPick(user, 'हिन्दी');
     await screen.findByText('title hi');
     await waitFor(() => expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false));
-    expect((screen.getByRole('button', { name: hi['consent.continue'] as string }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: hi('consent.continue') }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
