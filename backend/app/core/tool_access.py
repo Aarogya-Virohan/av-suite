@@ -39,6 +39,7 @@ TOOL_LABELS: Mapping[str, str] = MappingProxyType(
         "psycho-social-screening": "Psychosocial Screening",
         "exercise-library": "Exercise Library",
         "posture-tool": "Posture Analysis",
+        "ai-assistant": "AI Assistant",
     }
 )
 
@@ -57,6 +58,7 @@ TOOL_PRODUCTS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "exercise-library": ("exercise-library", "exercise-prescription"),
         "posture-tool": ("posture-tool",),
         "psycho-social-screening": ("psycho-social-screening",),
+        "ai-assistant": ("crm",),
     }
 )
 
