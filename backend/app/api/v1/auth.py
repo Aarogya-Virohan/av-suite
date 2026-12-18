@@ -310,6 +310,7 @@ async def login_code(
     This path is public in clinic_gate: the challenge is its only credential.
     """
     claims = two_step.read_challenge(payload.challenge_token)
+    remember_token, remember_until = None, None
     user_id = UUID(str(claims["sub"]))
     await two_step.enforce_limit(user_id, client_ip(http_request))
 
@@ -346,6 +347,12 @@ async def login_code(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "TWO_STEP_CODE_INCORRECT", "message": two_step.WRONG_CODE_MESSAGE},
             )
+        if used == "code" and payload.remember:
+            remember_token, remember_until = two_step.make_remember_token(user)
+            await two_step.audit_everywhere(
+                db, user.id, "two_step_computer_remembered", actor_id=user.id,
+                details={"until": remember_until.isoformat()},
+            )
         if used == "recovery_code":
             await two_step.audit_everywhere(
                 db, user.id, "two_step_recovery_code_used", actor_id=user.id,
@@ -355,9 +362,15 @@ async def login_code(
         await db.commit()
 
     verified = two_step.make_challenge(user, two_step.STAGE_VERIFIED, step=user.mfa_last_step)
-    token_response = await auth_service.issue_login_token(
-        db, user, payload.clinic_id, verified_challenge=verified
+    remembered = (
+        {"remember_token": remember_token, "remember_until": remember_until.isoformat()} if remember_token else None
     )
+    token_response = await auth_service.issue_login_token(
+        db, user, payload.clinic_id, verified_challenge=verified, extra_detail=remembered
+    )
+    if remember_token:
+        token_response.remember_token = remember_token
+        token_response.remember_until = remember_until
     return ResponseEnvelope(data=token_response)
 
 

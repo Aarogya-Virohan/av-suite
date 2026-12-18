@@ -90,6 +90,7 @@ export function createHttpPlatformApi(
     onboardClinic: async (body) => asItem(await post<unknown>('/clinics', body)),
     resetOwnerPassword: async (clinicId) => asItem(await post<unknown>(`/clinics/${id(clinicId)}/owner/reset-password`)),
     getClinicTwoStep: (clinicId) => get(`/clinics/${id(clinicId)}/two-step`),
+    setClinicTwoStepMode: (clinicId, body) => put(`/clinics/${id(clinicId)}/two-step`, body),
     resetUserTwoStep: (clinicId, userId, body) => post(`/clinics/${id(clinicId)}/users/${id(userId)}/two-step/reset`, body),
     setOwnerTitle: (clinicId, body) => patch(`/clinics/${id(clinicId)}/owner`, body),
     changeClinicCode: (clinicId, body) => patch(`/clinics/${id(clinicId)}/code`, body),

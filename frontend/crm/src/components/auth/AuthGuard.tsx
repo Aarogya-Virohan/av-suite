@@ -9,6 +9,15 @@ import { asset, redirectToHubLogin } from '../../lib/hub';
 import { ForcePasswordChange } from './ForcePasswordChange';
 import { ForceTwoStepSetup } from './ForceTwoStepSetup';
 import { apiClient } from '../../lib/api-client';
+import { TwoStepReminder } from './TwoStepReminder';
+import {
+  markReminderShown,
+  noteRecoveryCodeUsed,
+  recoveryCodeWasUsed,
+  reminderOpen,
+  reminderShownToday,
+  setReminderOpen,
+} from '../../features/account/two-step';
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -17,6 +26,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const mustChangePassword = useAuthStore((s) => s.mustChangePassword);
   const twoStepSetupRequired = useAuthStore((s) => s.twoStepSetupRequired);
   const [isChecking, setIsChecking] = useState(true);
+  // AUTH-b round 2: Reminder mode screen, and the line after a recovery-code sign-in.
+  const [showReminder, setShowReminder] = useState(false);
+  const [recoveryNote, setRecoveryNote] = useState(false);
 
   const checkAuth = React.useCallback(async () => {
     const token = getStoredToken();
@@ -34,12 +46,22 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     if (!useAuthStore.getState().mustChangePassword) {
       try {
         const res = await apiClient.get('/two-step');
-        const required = (res.data?.data ?? res.data)?.setup_required;
+        const status = res.data?.data ?? res.data;
+        const required = status?.setup_required;
         if (typeof required === 'boolean') useAuthStore.getState().setTwoStepSetupRequired(required);
+        // Reminder: once a day per person here, never on the way to another tool (?next=).
+        const person = useAuthStore.getState().userId ?? useAuthStore.getState().email;
+        const onTheWay = new URLSearchParams(window.location.search).has('next');
+        if (status?.reminder === true && person && !onTheWay && !reminderShownToday(person)) {
+          markReminderShown(person);
+          setReminderOpen(true);
+        }
+        setShowReminder(status?.reminder === true && !onTheWay && reminderOpen());
       } catch {
         // An older backend has no such route: nothing to set up.
       }
     }
+    setRecoveryNote(recoveryCodeWasUsed());
     setIsChecking(false);
     return true;
   }, [router, setToken]);
@@ -70,6 +92,41 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   if (mustChangePassword) return <ForcePasswordChange />;
   // AUTH-b: the clinic asks for two-step sign-in; only its setup is usable until it is on.
   if (twoStepSetupRequired) return <ForceTwoStepSetup />;
+  if (showReminder)
+    return (
+      <TwoStepReminder
+        onClose={() => {
+          setReminderOpen(false);
+          setShowReminder(false);
+        }}
+      />
+    );
 
-  return <>{children}</>;
+  return (
+    <>
+      {recoveryNote ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-canvas px-4 py-2 text-xs text-ink-2"
+          data-testid="recovery-note"
+        >
+          <span>You signed in with a recovery code.</span>
+          <a href={asset('/settings?tab=account')} className="min-h-10 content-center font-semibold text-grove hover:text-grove-hover">
+            Set up on a new phone
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              noteRecoveryCodeUsed(false);
+              setRecoveryNote(false);
+            }}
+            className="ml-auto min-h-10 cursor-pointer font-semibold text-muted hover:text-ink"
+          >
+            Close
+          </button>
+        </div>
+      ) : null}
+      {children}
+    </>
+  );
 }

@@ -5,7 +5,7 @@ Separate from platform_clinic_admin.py on purpose.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -28,6 +28,21 @@ from app.services.credentials import add_audit
 from app.services.platform_audit import record_platform_audit
 
 router = APIRouter()
+
+
+MODE_NAMES = {"optional": "reminder", "everyone": "required", "admins": "admins"}
+
+
+class ModeBody(BaseModel):
+    """Reminder ("optional") or Required ("everyone"). "admins" is no longer set."""
+
+    mode: Literal["optional", "everyone"]
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class ResetBody(BaseModel):
@@ -62,7 +77,54 @@ async def clinic_two_step_people(
         {"id": r[0], "email": r[1], "name": " ".join(x for x in (r[2], r[3]) if x), "role": r[4].value, "on": bool(r[5])}
         for r in rows
     ]
-    return {"data": {"clinic_policy": clinic.mfa_policy, "people": jsonable_encoder(people)}, "meta": {}}
+    return {
+        "data": {
+            "clinic_policy": clinic.mfa_policy,
+            "mode": MODE_NAMES.get(clinic.mfa_policy, clinic.mfa_policy),
+            "done": sum(1 for p in people if p["on"]),
+            "total": len(people),
+            "available": two_step.key_available(),
+            "people": jsonable_encoder(people),
+        },
+        "meta": {},
+    }
+
+
+@router.put("/clinics/{clinic_id}/two-step", response_model=ResponseEnvelope[dict[str, Any]])
+async def set_clinic_two_step_mode(
+    clinic_id: UUID,
+    body: ModeBody,
+    request: Request,
+    db: SessionDep,
+    actor: PlatformOperator = Depends(require_platform_permission("platform.organizations.manage")),
+):
+    """AV only: Reminder or Required for one clinic. Reason, platform audit and clinic audit."""
+    clinic = await db.scalar(select(Clinic).where(Clinic.id == clinic_id).with_for_update())
+    if clinic is None:
+        raise BaseAppException("Clinic not found", "NOT_FOUND", 404)
+    before = clinic.mfa_policy
+    if before != body.mode:
+        clinic.mfa_policy = body.mode
+        details = {"from": MODE_NAMES.get(before, before), "to": MODE_NAMES[body.mode]}
+        record_platform_audit(
+            db,
+            operator_id=actor.id,
+            action="clinic.two_step_mode",
+            target_type="clinic",
+            target_id=clinic.id,
+            reason=body.reason,
+            ip=trusted_client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            details=details,
+            organization_id=clinic.organization_id,
+            clinic_id=clinic.id,
+        )
+        add_audit(
+            db, clinic_id=clinic.id, user_id=None, action="two_step_mode", entity_id=clinic.id,
+            entity_type="clinic", details={"by": "av_support", **details},
+        )
+        await db.flush()
+    return {"data": {"clinic_policy": clinic.mfa_policy, "mode": MODE_NAMES[clinic.mfa_policy]}, "meta": {}}
 
 
 @router.post("/clinics/{clinic_id}/users/{user_id}/two-step/reset", response_model=ResponseEnvelope[dict[str, Any]])

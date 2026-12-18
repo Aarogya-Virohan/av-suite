@@ -70,10 +70,13 @@ class Clinic(Base, TimestampMixin):
     logo_bg_mode: Mapped[str] = mapped_column(
         String(12), nullable=False, default="as_is", server_default="as_is"
     )
-    # Who must use two-step login in this clinic (lane AUTH-a: column only,
-    # nothing reads it yet): optional | admins | everyone.
+    # Two-step sign-in mode, set by AV only: optional = Reminder, everyone = Required.
+    # AUTH-b round 2: a clinic created from now on starts as Required
+    # ("everyone"). The database default stays "optional", so clinics that
+    # existed before keep the Reminder. Nothing is shown or enforced without
+    # CLINIC_MFA_KEY. "admins" stays valid but nothing sets it any more.
     mfa_policy: Mapped[str] = mapped_column(
-        String(10), nullable=False, default="optional", server_default="optional"
+        String(10), nullable=False, default="everyone", server_default="optional"
     )
     plan_tier: Mapped[ClinicPlanTier] = mapped_column(
         Enum(

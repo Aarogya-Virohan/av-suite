@@ -24,7 +24,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.platform_security import matching_totp_step, new_totp_secret
+from app.core.platform_security import matching_totp_step, new_totp_secret  # noqa: F401  (re-used by routes)
 from app.core.two_step_settings import clinic_mfa_key
 from app.enums.user import UserRole
 from app.exceptions import BaseAppException
@@ -210,28 +210,22 @@ def policy_requires(policy: str | None, role: UserRole | str | None) -> bool:
     return False
 
 
+def reminder_due(user: User, clinic: Clinic, role: UserRole | str | None) -> bool:
+    """Reminder mode: offer setup after sign-in, never block. Not when it is on,
+    not when this clinic requires it of this person, and never without a key."""
+    if user.mfa_enabled or role in (UserRole.PATIENT, UserRole.PATIENT.value):
+        return False
+    if policy_requires(getattr(clinic, "mfa_policy", "optional"), role):
+        return False
+    return key_available()
+
+
 def setup_required(user: User, clinic: Clinic, role: UserRole | str | None) -> bool:
     """True when this clinic asks for two-step and it is not on. Never enforced
     without a key: nobody could set it up then."""
     if user.mfa_enabled or not policy_requires(getattr(clinic, "mfa_policy", "optional"), role):
         return False
     return key_available()
-
-
-async def required_in_any_workspace(db: AsyncSession, user_id: uuid.UUID) -> str | None:
-    """Name of a workspace whose policy asks this person for two-step, else None."""
-    rows = (
-        await db.execute(
-            select(Clinic.name, Clinic.mfa_policy, Membership.role)
-            .join(Membership, Membership.clinic_id == Clinic.id)
-            .where(Membership.user_id == user_id)
-            .order_by(Clinic.name)
-        )
-    ).all()
-    for name, policy, role in rows:
-        if policy_requires(policy, role):
-            return name
-    return None
 
 
 # -------------------------------------------------------------- challenge token
@@ -341,3 +335,100 @@ async def record_failed_two_step(user_id: uuid.UUID, clinic_ids: list[uuid.UUID]
                 )
     except Exception:  # noqa: BLE001  never let auditing change the answer
         pass
+
+
+
+# -------------------------------------------------------------- remembered computer
+
+REMEMBER_AUDIENCE = "av-clinic-remember-computer"
+REMEMBER_TYPE = "remember_computer"
+REMEMBER_LIFETIME = timedelta(days=30)
+
+
+def _enabled_at_mark(user: User) -> str:
+    at = user.mfa_enabled_at
+    return at.astimezone(timezone.utc).isoformat() if at else ""
+
+
+def make_remember_token(user: User) -> tuple[str, datetime]:
+    """30 days, this person only. A password change (token_version), a reset or
+    a new phone (mfa_enabled_at) ends it."""
+    now = datetime.now(timezone.utc)
+    until = now + REMEMBER_LIFETIME
+    claims = {
+        "sub": str(user.id),
+        "aud": REMEMBER_AUDIENCE,
+        "typ": REMEMBER_TYPE,
+        "tv": int(user.token_version or 0),
+        "ea": _enabled_at_mark(user),
+        "iat": int(now.timestamp()),
+        "exp": int(until.timestamp()),
+        "jti": secrets.token_hex(8),
+    }
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM), until
+
+
+def remember_token_valid(token: str | None, user: User) -> bool:
+    """True only for this person's own, current token. Anything else is simply
+    False: the caller falls back to the code step, never an error."""
+    if not token or not user.mfa_enabled or not key_available():
+        return False
+    try:
+        claims = jwt.decode(
+            token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM], audience=REMEMBER_AUDIENCE
+        )
+    except jwt.PyJWTError:
+        return False
+    return (
+        claims.get("typ") == REMEMBER_TYPE
+        and str(claims.get("sub")) == str(user.id)
+        and claims.get("tv") == int(user.token_version or 0)
+        and bool(claims.get("ea"))
+        and claims.get("ea") == _enabled_at_mark(user)
+    )
+
+
+# -------------------------------------------------------------- new phone
+
+NEW_PHONE_AUDIENCE = "av-clinic-new-phone"
+NEW_PHONE_TYPE = "new_phone"
+NEW_PHONE_LIFETIME = timedelta(minutes=10)
+
+
+def make_new_phone_token(user: User, encrypted_secret: str) -> str:
+    """Carries the new (encrypted) secret until its first code is accepted; the
+    stored secret is not touched before that."""
+    now = datetime.now(timezone.utc)
+    claims = {
+        "sub": str(user.id),
+        "aud": NEW_PHONE_AUDIENCE,
+        "typ": NEW_PHONE_TYPE,
+        "tv": int(user.token_version or 0),
+        "ea": _enabled_at_mark(user),
+        "sec": encrypted_secret,
+        "iat": int(now.timestamp()),
+        "exp": int((now + NEW_PHONE_LIFETIME).timestamp()),
+        "jti": secrets.token_hex(8),
+    }
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def read_new_phone_token(token: str, user: User) -> str:
+    """The new secret (plain) when the token is this person's and still current."""
+    try:
+        claims = jwt.decode(
+            token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM], audience=NEW_PHONE_AUDIENCE
+        )
+        ok = (
+            claims.get("typ") == NEW_PHONE_TYPE
+            and str(claims.get("sub")) == str(user.id)
+            and claims.get("tv") == int(user.token_version or 0)
+            and claims.get("ea") == _enabled_at_mark(user)
+            and bool(user.mfa_enabled)
+            and isinstance(claims.get("sec"), str)
+        )
+    except jwt.PyJWTError:
+        ok = False
+    if not ok:
+        raise _fail(409, "NEW_PHONE_START_AGAIN", "Please start again.")
+    return decrypt_secret(claims["sec"])

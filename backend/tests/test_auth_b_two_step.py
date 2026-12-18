@@ -340,28 +340,12 @@ async def test_turning_on_ends_other_sessions_and_gives_eight_codes(client, db_s
     assert (await client.get(f"{API}/auth/me", headers=bearer(old_token))).status_code == 401
     assert (await client.get(f"{API}/auth/me", headers=bearer(data["access_token"]))).status_code == 200
     status = (await client.get(f"{API}/two-step", headers=bearer(data["access_token"]))).json()["data"]
-    assert status["on"] is True and status["recovery_codes_left"] == 8
+    assert status["on"] is True and status["recovery_codes_low"] is False
+    assert "recovery_codes_left" not in status  # never the number
     assert "two_step_on" in await actions(db_session, user.id)
     # the stored secret is encrypted
     stored = (await fresh(db_session, user)).mfa_secret
     assert key not in stored
-
-
-async def test_turning_off_needs_password_and_code_and_clears_everything(client, db_session):
-    user, clinic, _ = await make_person(db_session)
-    _, key, data = await _turn_on(client, user, clinic)
-    token = data["access_token"]
-    no_code = await client.post(f"{API}/two-step/disable", json={"password": PASSWORD}, headers=bearer(token))
-    assert no_code.status_code == 400
-    r = await client.post(f"{API}/two-step/disable",
-                          json={"password": PASSWORD, "code": code_at(key, now_step() + 1)}, headers=bearer(token))
-    assert r.status_code == 200, r.text
-    u = await fresh(db_session, user)
-    assert (u.mfa_enabled, u.mfa_secret, u.mfa_last_step, u.mfa_enabled_at) == (False, None, None, None)
-    assert await two_step.recovery_codes_left(db_session, user.id) == 0
-    assert (await client.get(f"{API}/auth/me", headers=bearer(token))).status_code == 401
-    assert (await client.get(f"{API}/auth/me", headers=bearer(r.json()["data"]["access_token"]))).status_code == 200
-    assert (await login(client, user)).status_code == 200
 
 
 async def test_new_recovery_codes_replace_the_old(client, db_session):
@@ -378,24 +362,6 @@ async def test_new_recovery_codes_replace_the_old(client, db_session):
 
 
 # ------------------------------------------------------------------ policy
-
-
-async def test_only_an_admin_changes_the_policy_and_cannot_lock_themself(client, db_session):
-    admin, clinic, _ = await make_person(db_session)
-    desk, _, _ = await make_person(db_session, role=UserRole.FRONT_DESK, clinic=clinic)
-    desk_token = token_for(desk, clinic, UserRole.FRONT_DESK)
-    r = await client.put(f"{API}/two-step/policy", json={"policy": "everyone"}, headers=bearer(desk_token))
-    assert r.status_code == 403
-    admin_token = token_for(admin, clinic)
-    r = await client.put(f"{API}/two-step/policy", json={"policy": "admins"}, headers=bearer(admin_token))
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "TURN_ON_FIRST"
-    r = await client.put(f"{API}/two-step/policy", json={"policy": "required"}, headers=bearer(admin_token))
-    assert r.status_code == 422
-    _, _, data = await _turn_on(client, admin, clinic)
-    r = await client.put(f"{API}/two-step/policy", json={"policy": "everyone"}, headers=bearer(data["access_token"]))
-    assert r.status_code == 200
-    await db_session.refresh(clinic)
-    assert clinic.mfa_policy == "everyone"
 
 
 async def test_required_but_not_on_only_reaches_setup(client, db_session):
@@ -425,17 +391,6 @@ async def test_switch_workspace_into_a_clinic_that_requires_it(client, db_sessio
     assert r.status_code == 200 and r.json()["data"]["two_step_setup_required"] is True
     new = r.json()["data"]["access_token"]
     assert (await client.get(f"{API}/patients", headers=bearer(new))).status_code == 403
-
-
-async def test_cannot_turn_off_while_a_clinic_requires_it(client, db_session):
-    user, clinic, _ = await make_person(db_session)
-    _, key, data = await _turn_on(client, user, clinic)
-    clinic.mfa_policy = "admins"
-    await db_session.commit()
-    r = await client.post(f"{API}/two-step/disable",
-                          json={"password": PASSWORD, "code": code_at(key, now_step() + 1)},
-                          headers=bearer(data["access_token"]))
-    assert r.status_code == 409
 
 
 # ------------------------------------------------------------------ resets
@@ -573,3 +528,389 @@ async def test_av_support_reason_of_spaces_is_refused(client, db_session):
     for reason in ("     ", "  a  "):
         assert (await client.post(url, json={"reason": reason}, headers=headers)).status_code == 422
     assert (await fresh(db_session, user)).mfa_enabled is True
+
+
+# ================================================================== round 2 (17 Dec rules)
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+async def _on_with_codes(db):
+    """A person with two-step on (with an enabled date) and fresh recovery codes."""
+    user, clinic, secret = await make_person(db, on=True)
+    user.mfa_enabled_at = datetime.now(timezone.utc) - timedelta(days=1)
+    codes = await two_step.replace_recovery_codes(db, user)
+    await db.commit()
+    return user, clinic, secret, codes
+
+
+async def _remember(client, user, secret, step_offset=0, **extra):
+    r = await send_code(client, await challenge_for(client, user), code=code_at(secret, now_step() + step_offset),
+                        remember=True, **extra)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["remember_token"] and data["remember_until"]
+    return data["remember_token"]
+
+
+async def _login_with(client, user, token, **extra):
+    return await client.post(f"{API}/auth/login",
+                             json={"email": user.email, "password": PASSWORD, "remember_token": token, **extra})
+
+
+def _is_code_step(r) -> bool:
+    return r.status_code == 400 and r.json()["detail"]["code"] == "TWO_STEP_CODE_REQUIRED"
+
+
+async def test_removed_clinic_routes_are_gone(client, db_session):
+    user, clinic, _, _ = await _on_with_codes(db_session)
+    token = token_for(user, clinic)
+    assert (await client.post(f"{API}/two-step/disable", json={"password": PASSWORD}, headers=bearer(token))).status_code in (404, 405)
+    assert (await client.put(f"{API}/two-step/policy", json={"policy": "optional"}, headers=bearer(token))).status_code in (404, 405)
+
+
+async def test_new_clinics_start_as_required_old_rows_stay_reminder(client, db_session):
+    clinic = Clinic(name=f"New {uuid.uuid4().hex[:6]}")
+    db_session.add(clinic)
+    await db_session.flush()
+    assert clinic.mfa_policy == "everyone"
+    # The database default (old rows, raw inserts) is still the Reminder.
+    default = await db_session.scalar(text(
+        "SELECT column_default FROM information_schema.columns "
+        "WHERE table_name = 'clinics' AND column_name = 'mfa_policy'"))
+    assert "optional" in default
+    await db_session.rollback()
+
+
+async def test_av_created_clinic_is_required(client, db_session):
+    headers = await _operator_headers(db_session)
+    org = (await client.post(f"{API}/platform/organizations", json={"name": f"Org {uuid.uuid4().hex[:6]}", "slug": f"org-{uuid.uuid4().hex[:8]}",
+                                   "type": "clinic", "reason": "test clinic"},
+                             headers=headers))
+    assert org.status_code in (200, 201), org.text
+    org_id = org.json()["data"]["id"]
+    r = await client.post(f"{API}/platform/organizations/{org_id}/clinics",
+                          json={"name": "Fresh Clinic", "slug": f"fresh-{uuid.uuid4().hex[:8]}", "type": "clinic",
+                                "reason": "test clinic"},
+                          headers=headers)
+    assert r.status_code in (200, 201), r.text
+    cid = r.json()["data"]["id"]
+    assert await db_session.scalar(text("SELECT mfa_policy FROM clinics WHERE id = :i"), {"i": cid}) == "everyone"
+
+
+# ------------------------------------------------------------------ status: reminder, low codes
+
+
+async def test_status_reminder_and_required(client, db_session, monkeypatch):
+    reminder_user, reminder_clinic, _ = await make_person(db_session, role=UserRole.FRONT_DESK, policy="optional")
+    required_user, required_clinic, _ = await make_person(db_session, role=UserRole.FRONT_DESK, policy="everyone")
+    r = (await client.get(f"{API}/two-step", headers=bearer(token_for(reminder_user, reminder_clinic, UserRole.FRONT_DESK)))).json()["data"]
+    assert (r["reminder"], r["setup_required"]) == (True, False)
+    r = (await client.get(f"{API}/two-step", headers=bearer(token_for(required_user, required_clinic, UserRole.FRONT_DESK)))).json()["data"]
+    assert (r["reminder"], r["setup_required"]) == (False, True)
+    on_user, on_clinic, _, _ = await _on_with_codes(db_session)
+    r = (await client.get(f"{API}/two-step", headers=bearer(token_for(on_user, on_clinic)))).json()["data"]
+    assert (r["reminder"], r["setup_required"]) == (False, False)
+    monkeypatch.delenv("CLINIC_MFA_KEY")
+    r = (await client.get(f"{API}/two-step", headers=bearer(token_for(reminder_user, reminder_clinic, UserRole.FRONT_DESK)))).json()["data"]
+    assert (r["reminder"], r["setup_required"], r["available"]) == (False, False, False)
+
+
+async def test_low_recovery_codes_is_a_yes_no_never_a_number(client, db_session):
+    user, clinic, _, codes = await _on_with_codes(db_session)
+    url, headers = f"{API}/two-step", bearer(token_for(user, clinic))
+    assert (await client.get(url, headers=headers)).json()["data"]["recovery_codes_low"] is False
+    for code in codes[:5]:
+        assert await two_step.use_recovery_code(db_session, user, code)
+    await db_session.commit()
+    body = (await client.get(url, headers=headers)).json()["data"]
+    assert body["recovery_codes_low"] is False  # 3 left
+    assert await two_step.use_recovery_code(db_session, user, codes[5])
+    await db_session.commit()
+    body = (await client.get(url, headers=headers)).json()["data"]
+    assert body["recovery_codes_low"] is True  # 2 left
+    assert not any(isinstance(v, int) and not isinstance(v, bool) for v in body.values())
+
+
+async def test_person_in_two_clinics_with_different_modes(client, db_session):
+    required = await make_clinic(db_session, "everyone")
+    user, reminder_clinic, _ = await make_person(db_session, role=UserRole.THERAPIST, policy="optional", extra_clinics=[required])
+    token = token_for(user, reminder_clinic, UserRole.THERAPIST)
+    assert (await client.get(f"{API}/two-step", headers=bearer(token))).json()["data"]["reminder"] is True
+    assert "TWO_STEP_SETUP_REQUIRED" not in (await client.get(f"{API}/patients", headers=bearer(token))).text
+    r = await client.post(f"{API}/auth/switch-workspace", json={"clinic_id": str(required.id)}, headers=bearer(token))
+    assert r.json()["data"]["two_step_setup_required"] is True
+    assert "TWO_STEP_SETUP_REQUIRED" in (await client.get(f"{API}/patients", headers=bearer(r.json()["data"]["access_token"]))).text
+
+
+# ------------------------------------------------------------------ remember this computer
+
+
+async def test_remembered_computer_skips_only_the_code(client, db_session):
+    user, _, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    r = await _login_with(client, user, token)
+    assert r.status_code == 200 and r.json()["data"]["access_token"]
+    assert r.json()["data"].get("remember_token") is None  # nothing new is handed out here
+    # the password is always asked
+    wrong = await client.post(f"{API}/auth/login", json={"email": user.email, "password": "wrong-password-9", "remember_token": token})
+    assert wrong.status_code == 401
+    assert "two_step_computer_remembered" in await actions(db_session, user.id)
+
+
+async def test_not_ticked_gives_no_remember_token(client, db_session):
+    user, _, secret, _ = await _on_with_codes(db_session)
+    r = await send_code(client, await challenge_for(client, user), code=code_at(secret, now_step()))
+    assert r.status_code == 200 and r.json()["data"].get("remember_token") is None
+
+
+async def test_recovery_code_never_remembers(client, db_session):
+    user, _, _, codes = await _on_with_codes(db_session)
+    r = await send_code(client, await challenge_for(client, user), recovery_code=codes[0], remember=True)
+    assert r.status_code == 200 and r.json()["data"].get("remember_token") is None
+
+
+async def test_another_persons_or_broken_or_old_token_means_the_code_step(client, db_session):
+    alice, _, alice_secret, _ = await _on_with_codes(db_session)
+    bob, _, _, _ = await _on_with_codes(db_session)
+    alice_token = await _remember(client, alice, alice_secret)
+    assert _is_code_step(await _login_with(client, bob, alice_token))
+    head, body, sig = alice_token.split(".")
+    tampered = f"{head}.{body}.{sig[:-2]}{'AA' if sig[-2:] != 'AA' else 'BB'}"
+    assert _is_code_step(await _login_with(client, alice, tampered))
+    assert _is_code_step(await _login_with(client, alice, "not-a-token"))
+    # 30 days and one second later
+    old = jwt.encode(
+        {**jwt.decode(alice_token, options={"verify_signature": False}),
+         "exp": int((datetime.now(timezone.utc) - timedelta(seconds=1)).timestamp())},
+        settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM,
+    )
+    assert _is_code_step(await _login_with(client, alice, old))
+    # the right claims under another audience (an access token or a challenge) never count
+    challenge = await challenge_for(client, alice)
+    assert _is_code_step(await _login_with(client, alice, challenge))
+    access = (await send_code(client, challenge, code=code_at(alice_secret, now_step() + 1))).json()["data"]["access_token"]
+    assert _is_code_step(await _login_with(client, alice, access))
+
+
+async def test_remember_token_is_not_an_access_or_challenge_token(client, db_session):
+    user, _, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    assert (await client.get(f"{API}/auth/me", headers=bearer(token))).status_code == 401
+    assert (await client.get(f"{API}/two-step", headers=bearer(token))).status_code == 401
+    assert (await send_code(client, token, code=code_at(secret, now_step() + 1))).status_code == 401
+
+
+async def test_password_change_ends_remembered_computers(client, db_session):
+    user, clinic, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    access = token_for(user, clinic)
+    r = await client.post(f"{API}/auth/change-password",
+                          json={"current_password": PASSWORD, "new_password": PASSWORD + "x"}, headers=bearer(access))
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{API}/auth/login", json={"email": user.email, "password": PASSWORD + "x", "remember_token": token})
+    assert _is_code_step(r)
+
+
+async def test_reset_ends_remembered_computers_even_after_turning_on_again(client, db_session):
+    admin, clinic, _ = await make_person(db_session)
+    user, _, secret, _ = await _on_with_codes(db_session)
+    db_session.add(Membership(user_id=user.id, clinic_id=clinic.id, role=UserRole.THERAPIST))
+    await db_session.execute(text("DELETE FROM memberships WHERE user_id = :u AND clinic_id != :c"), {"u": user.id, "c": clinic.id})
+    await db_session.commit()
+    token = await _remember(client, user, secret)
+    assert (await client.post(f"{API}/two-step/users/{user.id}/reset", headers=bearer(token_for(admin, clinic)))).status_code == 200
+    # turned on again with a new phone and a new date: the old remember token is still refused
+    await db_session.refresh(user)
+    user.mfa_enabled, user.mfa_secret = True, two_step.encrypt_secret(secret)
+    user.mfa_enabled_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    assert _is_code_step(await _login_with(client, user, token))
+
+
+async def test_without_a_key_the_remember_token_is_ignored(client, db_session, monkeypatch):
+    user, _, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    monkeypatch.delenv("CLINIC_MFA_KEY")
+    r = await _login_with(client, user, token)
+    assert _is_code_step(r)
+
+
+async def test_remember_with_several_clinics(client, db_session):
+    other = await make_clinic(db_session)
+    user, clinic, secret = await make_person(db_session, on=True, extra_clinics=[other])
+    user.mfa_enabled_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    r = await send_code(client, await challenge_for(client, user), code=code_at(secret, now_step()), remember=True)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "WORKSPACE_SELECTION_REQUIRED"
+    token = r.json()["detail"]["remember_token"]
+    picked = await _login_with(client, user, token, clinic_id=str(other.id))
+    assert picked.status_code == 200, picked.text
+
+
+async def test_remember_token_does_not_help_inactive_people_or_suspended_clinics(client, db_session):
+    user, clinic, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    clinic.status = "suspended"
+    await db_session.commit()
+    r = await _login_with(client, user, token)
+    assert r.status_code >= 400 and "access_token" not in r.text
+    clinic.status = "active"
+    user.is_active = False
+    await db_session.commit()
+    r = await _login_with(client, user, token)
+    assert r.status_code == 401 and "access_token" not in r.text
+
+
+async def test_remember_token_never_in_logs(client, db_session, caplog):
+    caplog.set_level(logging.DEBUG)
+    user, _, secret, _ = await _on_with_codes(db_session)
+    token = await _remember(client, user, secret)
+    await _login_with(client, user, token)
+    assert token not in caplog.text
+
+
+# ------------------------------------------------------------------ new phone
+
+
+async def _start_new_phone(client, token, **proof):
+    r = await client.post(f"{API}/two-step/new-phone/start", json={"password": PASSWORD, **proof}, headers=bearer(token))
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    return r.json()["data"]
+
+
+async def test_new_phone_old_phone_works_until_the_new_code(client, db_session):
+    user, clinic, old_secret, old_codes = await _on_with_codes(db_session)
+    access = token_for(user, clinic)
+    remembered = await _remember(client, user, old_secret)
+    stored_before = (await fresh(db_session, user)).mfa_secret
+
+    no_proof = await client.post(f"{API}/two-step/new-phone/start", json={"password": PASSWORD}, headers=bearer(access))
+    assert no_proof.status_code == 400
+    data = await _start_new_phone(client, access, code=code_at(old_secret, now_step() + 1))
+    new_key, setup = data["key"], data["setup_token"]
+    assert new_key not in setup  # only the encrypted secret travels
+    assert (await fresh(db_session, user)).mfa_secret == stored_before
+
+    wrong = "000000" if code_at(new_key, now_step()) != "000000" else "999999"
+    r = await client.post(f"{API}/two-step/new-phone/finish", json={"setup_token": setup, "code": wrong}, headers=bearer(access))
+    assert r.status_code == 400
+    assert (await fresh(db_session, user)).mfa_secret == stored_before
+    # The old phone keeps working: its secret is still the stored one (checked above).
+
+    # The new phone's first code. Its step may be lower than the old phone's last step: still accepted.
+    r = await client.post(f"{API}/two-step/new-phone/finish",
+                          json={"setup_token": setup, "code": code_at(new_key, now_step() - 1)}, headers=bearer(access))
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    finished = r.json()["data"]
+    assert len(finished["recovery_codes"]) == 8
+    assert (await client.get(f"{API}/auth/me", headers=bearer(access))).status_code == 401  # other sessions end
+    assert (await client.get(f"{API}/auth/me", headers=bearer(finished["access_token"]))).status_code == 200
+    assert _is_code_step(await _login_with(client, user, remembered))  # remembered computers end
+    old = await send_code(client, await challenge_for(client, user), code=code_at(old_secret, now_step() + 1))
+    assert old.status_code == 400  # the old phone stops
+    assert (await send_code(client, await challenge_for(client, user), recovery_code=old_codes[0])).status_code == 400
+    new = await send_code(client, await challenge_for(client, user), code=code_at(new_key, now_step() + 1))
+    assert new.status_code == 200
+    assert "two_step_new_phone" in await actions(db_session, user.id)
+
+
+async def test_new_phone_with_a_recovery_code(client, db_session):
+    user, clinic, _, codes = await _on_with_codes(db_session)
+    data = await _start_new_phone(client, token_for(user, clinic), recovery_code=codes[0])
+    assert data["key"] and data["setup_token"]
+
+
+async def test_setup_token_twice_other_person_or_after_reset(client, db_session):
+    admin, clinic, _ = await make_person(db_session)
+    user, _, secret, _ = await _on_with_codes(db_session)
+    db_session.add(Membership(user_id=user.id, clinic_id=clinic.id, role=UserRole.THERAPIST))
+    await db_session.commit()
+    other, other_clinic, other_secret, _ = await _on_with_codes(db_session)
+    access = token_for(user, clinic, UserRole.THERAPIST)
+
+    data = await _start_new_phone(client, access, code=code_at(secret, now_step()))
+    finish = {"setup_token": data["setup_token"], "code": code_at(data["key"], now_step())}
+    # another person cannot use it
+    r = await client.post(f"{API}/two-step/new-phone/finish", json=finish, headers=bearer(token_for(other, other_clinic)))
+    assert r.status_code == 409
+    first = await client.post(f"{API}/two-step/new-phone/finish", json=finish, headers=bearer(access))
+    assert first.status_code == 200
+    new_access = first.json()["data"]["access_token"]
+    again = await client.post(f"{API}/two-step/new-phone/finish", json=finish, headers=bearer(new_access))
+    assert again.status_code == 409  # used once already
+
+    data = await _start_new_phone(client, new_access, code=code_at(data["key"], now_step() + 1))
+    await db_session.execute(text("DELETE FROM memberships WHERE user_id = :u AND clinic_id != :c"), {"u": user.id, "c": clinic.id})
+    await db_session.commit()
+    assert (await client.post(f"{API}/two-step/users/{user.id}/reset", headers=bearer(token_for(admin, clinic)))).status_code == 200
+    await db_session.refresh(user)
+    late = await client.post(f"{API}/two-step/new-phone/finish",
+                             json={"setup_token": data["setup_token"], "code": code_at(data["key"], now_step())},
+                             headers=bearer(token_for(user, clinic, UserRole.THERAPIST)))
+    assert late.status_code in (401, 409)
+    assert (await fresh(db_session, user)).mfa_enabled is False
+
+
+async def test_two_finishes_at_once_only_one_wins(client, db_session):
+    user, clinic, secret, _ = await _on_with_codes(db_session)
+    access = token_for(user, clinic)
+    data = await _start_new_phone(client, access, code=code_at(secret, now_step()))
+    body = {"setup_token": data["setup_token"], "code": code_at(data["key"], now_step())}
+    saved = app.dependency_overrides.pop(get_db)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as real:
+            results = await asyncio.gather(*(real.post(f"{API}/two-step/new-phone/finish", json=body, headers=bearer(access))
+                                             for _ in range(2)))
+    finally:
+        app.dependency_overrides[get_db] = saved
+    assert sorted(r.status_code for r in results)[0] == 200
+    assert sorted(r.status_code for r in results)[1] in (401, 409)
+
+
+async def test_setup_token_with_a_changed_signature_or_old(client, db_session):
+    user, clinic, secret, _ = await _on_with_codes(db_session)
+    access = token_for(user, clinic)
+    data = await _start_new_phone(client, access, code=code_at(secret, now_step()))
+    claims = jwt.decode(data["setup_token"], options={"verify_signature": False})
+    forged = jwt.encode(claims, "another-key-another-key-another-key-123", algorithm=settings.JWT_ALGORITHM)
+    expired = jwt.encode({**claims, "exp": int(time.time()) - 1}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    for bad in (forged, expired):
+        r = await client.post(f"{API}/two-step/new-phone/finish",
+                              json={"setup_token": bad, "code": code_at(data["key"], now_step())}, headers=bearer(access))
+        assert r.status_code == 409
+    # and it is not an access token or a challenge
+    assert (await client.get(f"{API}/auth/me", headers=bearer(data["setup_token"]))).status_code == 401
+    assert (await send_code(client, data["setup_token"], code=code_at(secret, now_step() + 1))).status_code == 401
+
+
+# ------------------------------------------------------------------ AV sets the mode
+
+
+async def test_av_sets_reminder_or_required_with_a_reason(client, db_session):
+    user, clinic, _, _ = await _on_with_codes(db_session)
+    await make_person(db_session, role=UserRole.FRONT_DESK, clinic=clinic)
+    await make_person(db_session, role=UserRole.PATIENT, clinic=clinic)
+    headers = await _operator_headers(db_session)
+    url = f"{API}/platform/clinics/{clinic.id}/two-step"
+    listing = (await client.get(url, headers=headers)).json()["data"]
+    assert (listing["mode"], listing["done"], listing["total"]) == ("reminder", 1, 2)
+    assert (await client.put(url, json={"mode": "everyone", "reason": "   "}, headers=headers)).status_code == 422
+    assert (await client.put(url, json={"mode": "admins", "reason": "clinic asked"}, headers=headers)).status_code == 422
+    assert (await client.put(url, json={"mode": "everyone", "reason": "x"}, headers=bearer(token_for(user, clinic)))).status_code in (401, 403)
+    r = await client.put(url, json={"mode": "everyone", "reason": "Clinic asked on the call"}, headers=headers)
+    assert r.status_code == 200 and r.json()["data"]["mode"] == "required"
+    await db_session.refresh(clinic)
+    assert clinic.mfa_policy == "everyone"
+    rows = (await db_session.scalars(select(PlatformAuditLog).where(PlatformAuditLog.action == "clinic.two_step_mode",
+                                                                    PlatformAuditLog.clinic_id == clinic.id))).all()
+    assert rows and rows[0].reason == "Clinic asked on the call"
+    clinic_rows = (await db_session.scalars(select(AuditLog.action).where(AuditLog.clinic_id == clinic.id,
+                                                                          AuditLog.action == "two_step_mode"))).all()
+    assert clinic_rows
+    other = await make_clinic(db_session)
+    missing = f"{API}/platform/clinics/{uuid.uuid4()}/two-step"
+    assert (await client.put(missing, json={"mode": "everyone", "reason": "abc"}, headers=headers)).status_code == 404
+    assert other.mfa_policy == "optional"

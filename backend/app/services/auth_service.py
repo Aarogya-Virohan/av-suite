@@ -187,6 +187,7 @@ async def issue_login_token(
     clinic_id,
     *,
     verified_challenge: str | None = None,
+    extra_detail: dict | None = None,
 ) -> TokenResponse:
     """Workspace choice and access token, after the password (and the code when
     two-step is on). verified_challenge goes with the workspace list so someone
@@ -229,6 +230,7 @@ async def issue_login_token(
                 "message": "Select a workspace to continue.",
                 "workspaces": workspaces,
                 **({"challenge_token": verified_challenge} if verified_challenge else {}),
+                **(extra_detail or {}),
             },
         )
 
@@ -348,6 +350,12 @@ async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
         # short challenge for the code step (POST /auth/login/code). 400 with a
         # code and a calm message, like WORKSPACE_SELECTION_REQUIRED, so an older
         # login page shows the message instead of breaking.
+        # AUTH-b: this computer was remembered by this same person (30 days,
+        # ended by a password change, a reset or a new phone): the code is
+        # skipped. The password above was still checked.
+        if user.mfa_enabled and two_step.remember_token_valid(request.remember_token, user):
+            return await issue_login_token(db, user, request.clinic_id)
+
         if user.mfa_enabled:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
