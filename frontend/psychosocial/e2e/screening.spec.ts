@@ -101,7 +101,9 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   expect(patientProblems).toEqual([]);
   await p.goto(url);
   await expect(p.getByRole('heading', { name: 'Your answers have been received. Thank you.' })).toBeVisible();
-  await expect(p.getByRole('button')).toHaveCount(0);
+  // The language menu is the only button on this page (no way to answer again).
+  await expect(p.getByRole('button')).toHaveCount(1);
+  await expect(p.getByRole('button', { name: 'Language' })).toHaveCount(1);
   await patientCtx.close();
 
   // --- physio: Priority review pins the risk until it is opened -----------
