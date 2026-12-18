@@ -89,9 +89,9 @@ def test_screening_answers_follow_the_role_with_the_switch_on():
 
 
 def test_admin_default_matches_the_checkbox():
-    """Before D3 a default admin showed Psychosocial unticked while its keys worked."""
+    """Legacy admin tools match the template; assistant requires explicit opt-in."""
     state = tools_state(UserRole.ADMIN, {})
-    assert state == {t: True for t in TOOL_KEYS}
+    assert state == {**{t: True for t in TOOL_KEYS if t != "ai-assistant"}, "ai-assistant": False}
 
 
 # --- through the API ------------------------------------------------------------

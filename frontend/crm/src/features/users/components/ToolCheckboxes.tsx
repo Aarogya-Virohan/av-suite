@@ -13,7 +13,7 @@ interface Props {
   disabled?: boolean;
 }
 
-/** The 3 tool checkboxes (BE-1). Order is fixed: Psychosocial, Exercise Library, Posture. */
+/** Tool checkboxes (BE-1). PR-B adds the AI Assistant as an explicit opt-in. */
 export function ToolCheckboxes({ value, onChange, available, role, disabled }: Props) {
   return (
     <fieldset className="space-y-2" disabled={disabled}>

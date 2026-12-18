@@ -159,8 +159,10 @@ def test_revision_sits_on_the_payments_revision_and_there_is_one_head():
     script = ScriptDirectory.from_config(AlembicConfig(str(BACKEND_DIR / "alembic.ini")))
     assert script.get_revision(REVISION).down_revision == PARENT
     # Later revisions chain on top (owneracc20261220); there is still one head.
-    assert len(script.get_heads()) == 1
     assert script.get_revision("owneracc20261220").down_revision == REVISION
+    assert script.get_revision("aether20261218").down_revision == "elnew20261223"
+    assert len(script.get_heads()) == 1
+    assert script.get_heads() == ["aether20261218"]
 
 
 @pytest.mark.asyncio
@@ -395,7 +397,7 @@ async def test_every_constraint_and_index_has_a_given_name(mfadb):
         names = {
             r[0]
             for r in await conn.fetch(
-                "SELECT conname FROM pg_constraint WHERE conrelid = ANY($1::regclass[])",
+                "SELECT conname FROM pg_constraint WHERE conrelid = ANY($1::regclass[]) AND contype <> 'n'",
                 list(NEW_TABLES),
             )
         }

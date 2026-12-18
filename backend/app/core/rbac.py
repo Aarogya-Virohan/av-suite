@@ -43,6 +43,7 @@ _NOA = frozenset({CapabilityScope.NONE, CapabilityScope.OWN, CapabilityScope.ALL
 CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
     {
         # --- patients -----------------------------------------------------
+        "assistant.use": CapabilityDefinition("assistant.use", _NA),
         "patients.view": CapabilityDefinition("patients.view", _NOA),
         "patients.create": CapabilityDefinition("patients.create", _NA),
         "patients.edit": CapabilityDefinition("patients.edit", _NOA),
@@ -159,11 +160,11 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilityDefinition] = MappingProxyType(
     }
 )
 
-# Capabilities an admin does not get by default. S-D-044 (19 Dec 2026): a
-# patient's screening answers. The clinic owner holds them anyway
-# (services/clinic_owner.add_owner_defaults); another admin only when the owner
+# The assistant requires explicit per-user opt-in, even for clinic admins.
+# Screening visibility stays outside ordinary admin defaults (S-D-044, 19 Dec
+# 2026). The clinic owner holds it anyway; another admin only when the owner
 # switches "See screening answers" on for them.
-ADMIN_TEMPLATE_EXCLUDED: frozenset[str] = frozenset({"screening.view", "screening.refer"})
+ADMIN_TEMPLATE_EXCLUDED: frozenset[str] = frozenset({"assistant.use", "screening.view", "screening.refer"})
 
 
 _ALL = CapabilityScope.ALL

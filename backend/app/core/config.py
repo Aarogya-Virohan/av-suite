@@ -177,6 +177,19 @@ class Settings(BaseSettings):
     # Default: localhost:6379 (local development ke liye)
     # Production mein proper Redis instance use karo
     REDIS_URL: str = "redis://localhost:6379"
+
+    # Aether is disabled by its database control row. These remain empty until
+    # an operator configures a compatible OpenAI API and validated tokenizer.
+    AETHER_API_BASE_URL: str = ""
+    AETHER_API_KEY: str = ""
+    AETHER_MODEL: str = ""
+    AETHER_TOKENIZER: str = ""
+    AETHER_INPUT_TOKEN_LIMIT: int = 8192
+    AETHER_OUTPUT_TOKEN_LIMIT: int = 1024
+    AETHER_PROVIDER_TIMEOUT_SECONDS: int = 60
+    AETHER_USER_RATE_LIMIT: int = 10
+    AETHER_USER_RATE_WINDOW_SECONDS: int = 60
+    AETHER_MAX_MODEL_CALLS_PER_TURN: int = 3
     
     # Supabase Configuration
     SUPABASE_URL: str
