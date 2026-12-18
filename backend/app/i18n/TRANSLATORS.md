@@ -34,6 +34,8 @@ Texts marked **Sensitive** need a trained reviewer, not only a translator:
   the whole consent block in English with a notice.
 * **PHQ-9 / GAD-7 questions and answers**: use only the official published translation.
   Without it the whole questionnaire is shown in English with a notice.
+* Hindi (`hi`) has both: the approved consent text and the official PHQ-9 / GAD-7
+  translation (docs/screening/Decisions.md, S-D-042), so a Hindi patient sees no notice.
 * **score**: the sentence a patient reads about a score band. No diagnosis, no judgement.
 
 ## Length limits
