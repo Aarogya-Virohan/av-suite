@@ -43,7 +43,7 @@ class Band:
 
 @dataclass(frozen=True, slots=True)
 class Scale:
-    """A scored total (PHQ-9 total) or subscale (DASS-21 Depression)."""
+    """A scored total (PHQ-9 total) or subscale (one part of a questionnaire with several scales)."""
 
     id: str
     label: str

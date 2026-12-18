@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { bandCount, deltaWords, toneFor } from './severity';
 import { whatsappLink } from './whatsapp';
+import type { InstrumentId } from './types';
 
 describe('severity presentation', () => {
   it('uses the published band counts', () => {
     expect(bandCount('phq9', 'total')).toBe(5);
     expect(bandCount('gad7', 'total')).toBe(4);
-    expect(bandCount('dass21', 'stress')).toBe(5);
+    // A scale of a questionnaire with several scales ('tstmulti' is made up, tests only).
+    expect(bandCount('tstmulti' as InstrumentId, 'alpha')).toBe(5);
   });
 
   it('marks referral-level results as danger whatever the band', () => {

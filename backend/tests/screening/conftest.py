@@ -16,6 +16,7 @@ from app.models.user import User
 from app.models.user_permission import UserPermission
 from app.services.platform_rate_limit import clear_all_limits
 from app.services.product_entitlements import ensure_canonical_products
+from tests.screening.made_up_instrument import made_up, made_up_retired  # noqa: F401 (fixtures)
 
 API = settings.API_V1_PREFIX
 PRODUCT = "psycho-social-screening"

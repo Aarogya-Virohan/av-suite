@@ -297,3 +297,21 @@ A one-line index of every decision, and the points to review before deploy, duri
 - Audit, 10 Nov: `npm audit --omit=dev` shows 0 findings on 16.4.5. The same audit on the old 16.4.4 lockfile also showed 0 findings: npm's advisory data lists the latest `next` advisories for 16.0.0 to 16.4.0 only. So this is a patch update that keeps Tool 03 on the same `next` as the CRM, not a fix for a finding npm reports today.
 - Verified: tsc, eslint, 26 unit tests, `next build`. Playwright not run for this change (version only).
 - Decided by: Onkar, 10 Nov 2026.
+
+## S-D-041 DASS-21 fully removed (17 Dec 2026)
+- Context: DASS-21 was retired for new links on 7 Nov 2026 (S-D-031) but stayed registered so past results could still render. It was still visible in Clinic stats (the screener filter and "All screeners").
+- Checked on 17 Dec 2026: production and staging have 0 rows with `instrument_id` 'dass21' in `psychosocial_sessions`, `psychosocial_schedules` and `psychosocial_clinic_settings`. No past result needs the DASS-21 code.
+- Choice: DASS-21 is removed from the product: the instrument definition, its registry entry, threshold source, trend order, the `InstrumentId` type (backend schema, psychosocial frontend, CRM API types), its English patient texts, the screener footer, the Clinic stats filter option, and its section of the scoring validation report. Sending "dass21" to the assign or settings routes is now a 422 validation error and creates nothing. An assign request holds at most 2 screeners.
+- Kept: the general retired mechanism (`RETIRED` is now empty; `is_sendable`, `INSTRUMENT_RETIRED` and the "retired" schedule state stay) and the general support for a questionnaire with several scales (scoring, trend, aggregates, PDF, pages). Tests cover both with a made-up questionnaire that exists only in the tests. PHQ-9 and GAD-7 are unchanged: items, scores, bands, referral rules, the question 9 flag, versions and wording; their output was compared before and after.
+- Not changed: S-D-004, S-D-007 and S-D-031 stay as history. No migration.
+- How to bring it back: `git revert` the merge of branch `feat/dass-out`. That restores the definition, the tests and this report section together; it would come back retired (S-D-031) unless that is changed too.
+- Decided by: founders (S-D-031), removal planned by the Coordinator, 17 Dec 2026.
+
+## S-D-042 Hindi screener: official PHQ-9 / GAD-7 texts and approved consent (18 Dec 2026)
+- Context: a patient who picks Hindi saw the consent, PHQ-9 and GAD-7 in English with the "shown in English" notice; only the buttons were Hindi.
+- Questionnaires: the official "Hindi for India" PHQ-9 and GAD-7 from https://www.phqscreeners.com (read 18 Dec 2026), copied word for word into `app/screening/instruments/translations.py` for version 1.0.0, Unicode NFC, with the publisher's Hindi licence line.
+- One typo of the published GAD-7 file is corrected: item 4 "मे" -> "में".
+- The official Hindi GAD-7 has no difficulty question. `gad7_difficulty` uses the official Hindi PHQ-9 difficulty question and its options, as the English GAD-7 uses the same question as the English PHQ-9.
+- Consent: the Hindi text in `app/screening/consent.py`, approved by the founders and confirmed by Onkar on 18 Dec 2026. It is stored as version `2026-12-09.pilot2-hi`. `CONSENT_TEXT_VERSION` and the English text are unchanged, so nobody is asked again.
+- Not changed: scoring, ids, values, bands, the question 9 flag, the staff result page and the PDF (English). No migration.
+- Decided by: founders (consent wording), Onkar (18 Dec 2026). Texts: publisher.

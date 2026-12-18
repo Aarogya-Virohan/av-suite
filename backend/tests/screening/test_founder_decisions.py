@@ -1,6 +1,6 @@
 """Founders' answers of 7 Nov 2026 (S-D-031 to S-D-035).
 
-- DASS-21 retired for new links, past results kept (F1 follow-up).
+- A retired screener is not sent, past results kept (F1 follow-up).
 - Pilot consent text in force (F6 = 6B).
 - Sent links tracker with status only (F3 = enhanced 3A).
 - Priority review until a provider opens the risk result (F4 = 4A).
@@ -44,25 +44,32 @@ async def count(db, model, *where) -> int:
 
 
 # ---------------------------------------------------------------------------
-# DASS-21 retired (S-D-031)
+# Retired screeners (S-D-031). None is retired today: the tests retire GAD-7
+# for one test, or use a made-up questionnaire that exists only in the tests.
 # ---------------------------------------------------------------------------
-async def test_dass21_cannot_be_sent_and_is_not_offered(client, db_session, env, therapist_auth_headers, auth_headers):
+async def test_retired_screener_cannot_be_sent_and_is_not_offered(
+    client, db_session, env, therapist_auth_headers, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(registry, "RETIRED", frozenset({"gad7"}))
     patient = await make_patient(db_session, env["clinic"].id)
-    for instruments in (["dass21"], ["phq9", "dass21"]):
+    for instruments in (["gad7"], ["phq9", "gad7"]):
         res = await assign(client, therapist_auth_headers, patient.id, instruments)
         assert res.status_code == 422, res.text
         assert code_of(res) == "INSTRUMENT_RETIRED"
     assert await count(db_session, PsychosocialAssignment, PsychosocialAssignment.patient_id == patient.id) == 0
 
     listed = await client.get(f"{API}/psychosocial/instruments", headers=therapist_auth_headers)
-    assert [i["id"] for i in listed.json()["data"]] == ["phq9", "gad7"]
+    assert [i["id"] for i in listed.json()["data"]] == ["phq9"]
 
     res = await client.put(
-        f"{API}/psychosocial/settings/dass21", json={"default_repeat_weeks": 4}, headers=auth_headers
+        f"{API}/psychosocial/settings/gad7", json={"default_repeat_weeks": 4}, headers=auth_headers
     )
     assert res.status_code == 422 and code_of(res) == "INSTRUMENT_RETIRED"
+    settings_rows = (await client.get(f"{API}/psychosocial/settings", headers=auth_headers)).json()["data"]
+    assert [i["instrument_id"] for i in settings_rows["instruments"]] == ["phq9"]
 
-    # PHQ-9 + GAD-7 still go out.
+    # Not retired: PHQ-9 + GAD-7 go out.
+    monkeypatch.setattr(registry, "RETIRED", frozenset())
     ok = await assign(client, therapist_auth_headers, patient.id, ["phq9", "gad7"])
     assert ok.status_code == 201, ok.text
 
@@ -76,8 +83,8 @@ def test_retired_schedule_is_never_due():
     assert schedule_state(**common, consent_withdrawn=False)[0] == "due"
 
 
-async def test_old_dass21_repeat_shows_retired_and_leaves_the_due_list(
-    client, db_session, env, therapist_auth_headers, monkeypatch
+async def test_old_repeat_of_retired_screener_shows_retired_and_leaves_the_due_list(
+    client, db_session, env, therapist_auth_headers, monkeypatch, made_up_retired
 ):
     patient = await make_patient(db_session, env["clinic"].id)
     db_session.add(
@@ -85,7 +92,7 @@ async def test_old_dass21_repeat_shows_retired_and_leaves_the_due_list(
             id=uuid.uuid4(),
             clinic_id=env["clinic"].id,
             patient_id=patient.id,
-            instrument_id="dass21",
+            instrument_id=made_up_retired.id,
             interval_days=28,
             created_by=env["therapist"].id,
         )
@@ -97,7 +104,7 @@ async def test_old_dass21_repeat_shows_retired_and_leaves_the_due_list(
     due = await client.get(f"{API}/psychosocial/due", headers=therapist_auth_headers)
     assert str(patient.id) not in {d["patient_id"] for d in due.json()["data"]}
 
-    # Same row is due when DASS-21 is not retired: the filter is the retirement.
+    # Same row is due when the screener is not retired: the filter is the retirement.
     monkeypatch.setattr(registry, "RETIRED", frozenset())
     due = await client.get(f"{API}/psychosocial/due", headers=therapist_auth_headers)
     assert str(patient.id) in {d["patient_id"] for d in due.json()["data"]}
