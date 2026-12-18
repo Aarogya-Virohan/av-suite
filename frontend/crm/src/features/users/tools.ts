@@ -7,7 +7,7 @@ import { TOOLS } from '../hub/tools';
  * Tool checkboxes per user (CRM-6, BE-1 contract in tracks/crm.md).
  * Keys and order are fixed by the API; labels come from the API when it sends them.
  */
-export const TOOL_KEYS = ['psycho-social-screening', 'exercise-library', 'posture-tool'] as const;
+export const TOOL_KEYS = ['psycho-social-screening', 'exercise-library', 'posture-tool', 'ai-assistant'] as const;
 export type ToolKey = (typeof TOOL_KEYS)[number];
 export type ToolState = Partial<Record<ToolKey, boolean>>;
 
@@ -15,6 +15,7 @@ export type ToolState = Partial<Record<ToolKey, boolean>>;
 export const DEFAULT_TOOL_LABELS = Object.fromEntries(
   TOOLS.map((t) => [t.product, t.label]),
 ) as Record<ToolKey, string>;
+DEFAULT_TOOL_LABELS['ai-assistant'] = 'AI Assistant';
 
 /** One line under each checkbox. Front desk gets Psychosocial as assign only (S-D-036). */
 export function toolHint(key: ToolKey, role: string | null | undefined): string {
@@ -24,6 +25,7 @@ export function toolHint(key: ToolKey, role: string | null | undefined): string 
     return 'Send questionnaires and see results of patients in this clinic.';
   }
   if (key === 'exercise-library') return 'Browse and manage exercises and write prescriptions.';
+  if (key === 'ai-assistant') return 'Use the clinic assistant for navigation, evidence search and permitted appointment lookup.';
   return 'Run posture assessments and view reports.';
 }
 

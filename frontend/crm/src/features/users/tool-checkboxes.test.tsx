@@ -7,12 +7,12 @@ const box = (key: string) => document.getElementById(`tool-${key}`) as HTMLInput
 
 describe('ToolCheckboxes (CRM-6)', () => {
   afterEach(cleanup);
-  it('shows the 3 tools in contract order and toggles one', () => {
+  it('shows the 4 tools in contract order and toggles one', () => {
     const onChange = vi.fn();
     render(<ToolCheckboxes value={['posture-tool']} onChange={onChange} role="therapist" />);
     const boxes = screen.getAllByRole('checkbox');
-    expect(boxes).toHaveLength(3);
-    expect(boxes.map((b) => b.id)).toEqual(['tool-psycho-social-screening', 'tool-exercise-library', 'tool-posture-tool']);
+    expect(boxes).toHaveLength(4);
+    expect(boxes.map((b) => b.id)).toEqual(['tool-psycho-social-screening', 'tool-exercise-library', 'tool-posture-tool', 'tool-ai-assistant']);
     expect(box('psycho-social-screening').checked).toBe(false);
     expect(box('posture-tool').checked).toBe(true);
     fireEvent.click(box('exercise-library'));
@@ -21,7 +21,7 @@ describe('ToolCheckboxes (CRM-6)', () => {
   it('hides a tool that is not in the plan, nothing about plans is shown (D5/D6)', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="therapist" available={{ 'posture-tool': false }} />);
     expect(box('posture-tool')).toBeNull();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(screen.queryByText(/plan/i)).toBeNull();
   });
   it('uses the one set of tool names (D1)', () => {
@@ -29,7 +29,7 @@ describe('ToolCheckboxes (CRM-6)', () => {
     expect(screen.getByText('Psychosocial Screening')).toBeTruthy();
     expect(screen.getByText('Exercise Library')).toBeTruthy();
     expect(screen.getByText('Posture Analysis')).toBeTruthy();
-    expect(screen.queryByText(/\bAI\b/)).toBeNull();
+    expect(screen.getByText('AI Assistant')).toBeTruthy();
   });
   it('marks Psychosocial as assign only for front desk', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="front_desk" />);

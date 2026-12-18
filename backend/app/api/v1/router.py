@@ -30,6 +30,7 @@ from app.api.v1 import (
     psychosocial,
     screener,
     posture,
+    aether,
     # memory,
 )
 import logging
@@ -40,6 +41,8 @@ api_router = APIRouter()
 api_router.include_router(platform_api.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_clinic_admin.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_auth.router, prefix="/platform", tags=["Platform authentication"])
+api_router.include_router(aether.router, prefix="/aether", tags=["AI Assistant"])
+api_router.include_router(aether.platform_router, prefix="/platform", tags=["Platform API"])
 
 # --- Existing routers (unchanged) ---
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
