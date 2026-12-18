@@ -6,9 +6,11 @@ import { SUSPENDED_CODE, reportSuspended } from './suspended';
 
 /** D-045: the account still has a temporary password; every endpoint but change-password answers 403 with this code. */
 export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
+export const TWO_STEP_SETUP_REQUIRED_CODE = 'TWO_STEP_SETUP_REQUIRED';
 
 /** A wrong current password must not end the session, so change-password is exempt from the 401 sign-out. */
-const NO_SIGNOUT_PATHS = ['/auth/change-password'];
+// A 401 on these is a wrong password or an old sign-in step, not an ended session.
+const NO_SIGNOUT_PATHS = ['/auth/change-password', '/auth/login/code'];
 
 const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
@@ -115,6 +117,11 @@ apiClient.interceptors.response.use(
       useAuthStore.getState().setMustChangePassword(true);
     }
 
+    // AUTH-b: the clinic asks for two-step sign-in. Keep the session; the setup screen takes over.
+    if (error.response?.status === 403 && error.apiErrorCode === TWO_STEP_SETUP_REQUIRED_CODE) {
+      useAuthStore.getState().setTwoStepSetupRequired(true);
+    }
+
     // On 401 Unauthorized: clear tokens, reset auth state, and redirect to login
     if (error.response?.status === 401 && !NO_SIGNOUT_PATHS.some((p) => (error.config?.url ?? '').endsWith(p))) {
       clearStoredTokens();
@@ -128,7 +135,7 @@ apiClient.interceptors.response.use(
     // A 403 is an expected, handled outcome (the page shows a restricted or
     // "not enabled" state), so it is a warning, not an error. console.error
     // made the Next.js dev overlay report every one as an "Issue".
-    if (error.response?.status === 403 && error.apiErrorCode !== SUSPENDED_CODE && error.apiErrorCode !== PASSWORD_CHANGE_REQUIRED_CODE) {
+    if (error.response?.status === 403 && error.apiErrorCode !== SUSPENDED_CODE && error.apiErrorCode !== PASSWORD_CHANGE_REQUIRED_CODE && error.apiErrorCode !== TWO_STEP_SETUP_REQUIRED_CODE) {
       console.warn('Permission denied (403):', detailMessage || error.response.data);
     }
 

@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -29,6 +31,9 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
     clinic_id: UUID | None = None
+    # AUTH-b: "remember this computer". Only ever skips the code, never the
+    # password. Missing, wrong or old: the normal code step, never an error.
+    remember_token: Optional[str] = Field(default=None, max_length=2048)
 
 
 class WorkspaceSwitchRequest(BaseModel):
@@ -51,6 +56,23 @@ class TokenResponse(BaseModel):
     # D-045: true while the account still has a temporary password; the CRM then
     # shows the forced change screen and every other route answers 403.
     must_change_password: bool = False
+    # AUTH-b: the clinic asks this person to set up two-step sign-in first; until
+    # then only the setup routes answer (403 TWO_STEP_SETUP_REQUIRED elsewhere).
+    two_step_setup_required: bool = False
+    # AUTH-b: set only on the answer to a code with remember=true.
+    remember_token: Optional[str] = None
+    remember_until: Optional[datetime] = None
+
+
+class LoginCodeRequest(BaseModel):
+    """Second step of sign-in: the code from the authenticator app, or one
+    recovery code, and (for someone in several workspaces) the chosen one."""
+
+    challenge_token: str = Field(min_length=10, max_length=2048)
+    code: Optional[str] = Field(default=None, max_length=12)
+    recovery_code: Optional[str] = Field(default=None, max_length=20)
+    clinic_id: Optional[UUID] = None
+    remember: bool = False
 
 
 from uuid import UUID

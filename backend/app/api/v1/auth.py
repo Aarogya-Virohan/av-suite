@@ -29,6 +29,7 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     WorkspaceSwitchRequest,
     TokenResponse,
+    LoginCodeRequest,
     AuthMeResponse,
     UserInfoResponse,
     ClinicInfoResponse,
@@ -46,6 +47,10 @@ from app.services.credentials import add_audit, check_not_same_password, check_p
 from app.core.security import get_password_hash_async, verify_password_async
 from app.models.user import User
 from app.models.membership import Membership
+from app.models.clinic import Clinic
+from app.services import two_step
+from app.services.two_step import record_failed_two_step
+from uuid import UUID
 import logging
 from app.core.config import settings
 
@@ -285,8 +290,88 @@ async def login(
     except Exception as e:
         # Exceptions service layer se propagate hote hain
         # FastAPI automatically error responses generate karta hai
-        logger.error(f"Login failed: {str(e)}")
+        # Status only: a 400 detail can hold a sign-in challenge (AUTH-b).
+        logger.error(f"Login failed: {type(e).__name__} {getattr(e, 'status_code', '')}")
         raise
+
+
+@router.post("/login/code", response_model=ResponseEnvelope[TokenResponse], tags=["Authentication"])
+async def login_code(
+    payload: LoginCodeRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """AUTH-b: second step of sign-in for someone with two-step on.
+
+    Takes the challenge from /auth/login and either the 6-digit code or one
+    recovery code. A code is accepted once (users.mfa_last_step, under a row
+    lock). Someone in several workspaces gets WORKSPACE_SELECTION_REQUIRED with
+    a new challenge that needs no code, and posts it again with clinic_id.
+    This path is public in clinic_gate: the challenge is its only credential.
+    """
+    claims = two_step.read_challenge(payload.challenge_token)
+    remember_token, remember_until = None, None
+    user_id = UUID(str(claims["sub"]))
+    await two_step.enforce_limit(user_id, client_ip(http_request))
+
+    user = await db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if not two_step.challenge_still_valid(claims, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "SIGN_IN_AGAIN", "message": two_step.START_AGAIN_MESSAGE},
+        )
+
+    if claims["stage"] == two_step.STAGE_CODE:
+        if not two_step.key_available():
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "TWO_STEP_UNAVAILABLE", "message": two_step.UNAVAILABLE_MESSAGE},
+            )
+        used = None
+        if payload.code:
+            step = two_step.accept_code(user, payload.code)
+            if step is not None:
+                user.mfa_last_step = step
+                used = "code"
+        elif payload.recovery_code:
+            if await two_step.use_recovery_code(db, user, payload.recovery_code):
+                used = "recovery_code"
+        if used is None:
+            await record_failed_two_step(user.id, await two_step.member_clinic_ids(db, user.id))
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "TWO_STEP_CODE_INCORRECT", "message": two_step.WRONG_CODE_MESSAGE},
+            )
+        if used == "code" and payload.remember:
+            remember_token, remember_until = two_step.make_remember_token(user)
+            await two_step.audit_everywhere(
+                db, user.id, "two_step_computer_remembered", actor_id=user.id,
+                details={"until": remember_until.isoformat()},
+            )
+        if used == "recovery_code":
+            await two_step.audit_everywhere(
+                db, user.id, "two_step_recovery_code_used", actor_id=user.id,
+                details={"codes_left": await two_step.recovery_codes_left(db, user.id)},
+            )
+        # Kept even if the next step asks for a workspace (that answer is an error).
+        await db.commit()
+
+    verified = two_step.make_challenge(user, two_step.STAGE_VERIFIED, step=user.mfa_last_step)
+    remembered = (
+        {"remember_token": remember_token, "remember_until": remember_until.isoformat()} if remember_token else None
+    )
+    token_response = await auth_service.issue_login_token(
+        db, user, payload.clinic_id, verified_challenge=verified, extra_detail=remembered
+    )
+    if remember_token:
+        token_response.remember_token = remember_token
+        token_response.remember_until = remember_until
+    return ResponseEnvelope(data=token_response)
 
 
 @router.post("/switch-workspace", response_model=ResponseEnvelope[TokenResponse])
@@ -315,7 +400,16 @@ async def switch_workspace(
         role=membership.role.value,
         token_version=auth_context.user.token_version,
     )
-    return ResponseEnvelope(data=TokenResponse(access_token=token))
+    clinic = await db.get(Clinic, membership.clinic_id)
+    return ResponseEnvelope(
+        data=TokenResponse(
+            access_token=token,
+            must_change_password=bool(auth_context.user.must_change_password),
+            two_step_setup_required=bool(
+                clinic is not None and two_step.setup_required(auth_context.user, clinic, membership.role)
+            ),
+        )
+    )
 
 
 @router.post(
@@ -390,5 +484,11 @@ async def change_password(
         token_version=user.token_version,
     )
     return ResponseEnvelope(
-        data=TokenResponse(access_token=token, must_change_password=False)
+        data=TokenResponse(
+            access_token=token,
+            must_change_password=False,
+            two_step_setup_required=two_step.setup_required(
+                user, auth_context.clinic, auth_context.membership.role
+            ),
+        )
     )

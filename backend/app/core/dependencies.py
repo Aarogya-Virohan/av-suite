@@ -143,6 +143,23 @@ def _password_change_allowed(path: str) -> bool:
     return path.rstrip("/") in PASSWORD_CHANGE_ALLOWED_PATHS
 
 
+# AUTH-b: while the clinic asks for two-step sign-in and it is not on yet, only
+# these routes answer; everything else is 403 TWO_STEP_SETUP_REQUIRED.
+TWO_STEP_SETUP_ALLOWED_PATHS = PASSWORD_CHANGE_ALLOWED_PATHS | frozenset(
+    f"{_API}{suffix}"
+    for suffix in (
+        "/auth/switch-workspace",
+        "/two-step",
+        "/two-step/setup",
+        "/two-step/enable",
+    )
+)
+
+
+def _two_step_setup_allowed(path: str) -> bool:
+    return path.rstrip("/") in TWO_STEP_SETUP_ALLOWED_PATHS
+
+
 async def get_authenticated_context(
     token: TokenDep, session: SessionDep, request: Request = None  # type: ignore[assignment]
 ) -> AuthenticatedContext:
@@ -223,6 +240,12 @@ async def get_authenticated_context(
     path = request.url.path if request is not None else ""
     if user.must_change_password and not _password_change_allowed(path):
         raise PasswordChangeRequiredError()
+
+    # Imported here: app.services.two_step imports from app.services, which import this module.
+    from app.services.two_step import TwoStepSetupRequiredError, setup_required
+
+    if setup_required(user, clinic, membership.role) and not _two_step_setup_allowed(path):
+        raise TwoStepSetupRequiredError()
 
     return AuthenticatedContext(user=user, clinic=clinic, membership=membership)
 

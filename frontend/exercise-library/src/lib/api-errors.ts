@@ -7,6 +7,9 @@ import { toolUrl } from './hub';
 /** D-045: the account still has a temporary password; the CRM shows the forced screen. */
 export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
 
+/** AUTH-b: the clinic asks for two-step sign-in and it is not on yet; the CRM shows the setup screen. */
+export const TWO_STEP_SETUP_REQUIRED_CODE = 'TWO_STEP_SETUP_REQUIRED';
+
 export const PERMISSION_DENIED_MESSAGE = 'You do not have permission for this action.';
 
 /** 403 PRODUCT_NOT_ENTITLED: only AV can switch a tool on (Control Center), so a clinic admin cannot fix it. */
@@ -28,9 +31,12 @@ export function permissionSafeMessage(status: number, message: string | undefine
   return message;
 }
 
-/** 403 PASSWORD_CHANGE_REQUIRED: send the user to the CRM, which holds the change-password screen. */
+/**
+ * 403 PASSWORD_CHANGE_REQUIRED or 403 TWO_STEP_SETUP_REQUIRED: send the user to
+ * the CRM, which holds the change-password and two-step setup screens.
+ */
 export function handlePasswordChangeRequired(status: number, code: string | null | undefined): boolean {
-  if (status !== 403 || code !== PASSWORD_CHANGE_REQUIRED_CODE) return false;
+  if (status !== 403 || (code !== PASSWORD_CHANGE_REQUIRED_CODE && code !== TWO_STEP_SETUP_REQUIRED_CODE)) return false;
   const crm = toolUrl('crm');
   // A full page load on purpose: the CRM is another app of the hub.
   if (crm && typeof window !== 'undefined') window.location.assign(crm);

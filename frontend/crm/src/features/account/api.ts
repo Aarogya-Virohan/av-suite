@@ -31,6 +31,10 @@ export function useChangePassword() {
     gcTime: 0,
     mutationFn: async (input: ChangePasswordInput) => {
       const res = await apiClient.post('/auth/change-password', input);
+      // AUTH-b: the answer also says whether the clinic asks for two-step setup next.
+      const body = res.data as { two_step_setup_required?: unknown; data?: { two_step_setup_required?: unknown } } | undefined;
+      const twoStep = body?.data?.two_step_setup_required ?? body?.two_step_setup_required;
+      if (typeof twoStep === 'boolean') useAuthStore.getState().setTwoStepSetupRequired(twoStep);
       return tokenFromAnswer(res.data);
     },
     onSuccess: (token) => {
@@ -42,7 +46,8 @@ export function useChangePassword() {
         store.setToken(token);
         // A new staff member who came for a tool (Posture, Psychosocial) goes on to it, patient and
         // way back included. Done here, not in the form: the guard removes the form at once.
-        if (wasForced && typeof window !== 'undefined') {
+        // AUTH-b: two-step setup still due: the kept address waits until that is done too.
+        if (wasForced && !store.twoStepSetupRequired && typeof window !== 'undefined') {
           const next = takeDestination();
           if (next) window.location.replace(next);
         }
