@@ -1,0 +1,14 @@
+{
+  "wa.hi": "Bonjour {firstName},",
+  "wa.there": "à vous",
+  "wa.link": "Ouvrez ce lien : {url}",
+  "wa.screener.intro.one": "{clinic} vous envoie quelques questions courtes sur ce que vous ressentez ces derniers temps. Cela prend environ {minutes} minute et nous aide à organiser vos soins.",
+  "wa.screener.intro.other": "{clinic} vous envoie quelques questions courtes sur ce que vous ressentez ces derniers temps. Cela prend environ {minutes} minutes et nous aide à organiser vos soins.",
+  "wa.screener.expiry": "Le lien fonctionne 24 heures, jusqu'au {expires}. Seul votre kinésithérapeute voit vos réponses.",
+  "wa.reconsent.intro": "Vous aviez choisi de ne pas répondre aux questions courtes de {clinic} sur votre bien-être. Si vous souhaitez participer à nouveau, vous pouvez le dire ici. Sinon, vous pouvez répondre non, ou simplement ignorer ce message.",
+  "wa.expiry": "Le lien fonctionne jusqu'au {expires}.",
+  "wa.report.intro": "Votre kinésithérapeute de {clinic} vous a envoyé votre dernier bilan de bien-être et ses conseils. Pour le voir, ouvrez ce lien : {url}",
+  "wa.report.birthYear": "Pour protéger votre vie privée, la page vous demandera votre année de naissance.",
+  "wa.reopened.intro": "Le lien de questions que {clinic} vous a envoyé fonctionne de nouveau.",
+  "wa.reopened.body": "Ouvrez le même lien que dans notre message précédent. Il fonctionne jusqu'au {expires}."
+}

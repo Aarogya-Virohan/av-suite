@@ -77,7 +77,7 @@ CONSENT_PARAGRAPHS_HI = (
     "आपके फ़िज़ियोथेरेपिस्ट ने आपसे कुछ छोटे सवालों के जवाब माँगे हैं। ये सवाल इस बारे में हैं कि इन दिनों आपको कैसा लग रहा है। तनाव, चिंता और उदासी का असर शरीर की सेहत और ठीक होने पर भी पड़ सकता है। आपके जवाबों से उन्हें आपके इलाज की बेहतर योजना बनाने में मदद मिलेगी।",
     "हम क्या जानकारी लेते हैं: इन सवालों के आपके जवाब और जवाब देने की तारीख।",
     "इसका इस्तेमाल कैसे होता है: आपके जवाबों का स्कोर अपने आप बनता है और सुरक्षित तरीके से आपके फ़िज़ियोथेरेपिस्ट को आपके इलाज के रिकॉर्ड में दिखता है। यह सिर्फ़ शुरुआती जाँच है, जिससे इलाज में मदद मिलती है। इससे किसी बीमारी का पता नहीं चलता।",
-    "इसे कौन देख सकता है: सिर्फ़ आपका इलाज करने वाले फ़िज़ियोथेरेपिस्ट और आप। फ्रंट डेस्क का स्टाफ आपके जवाब या स्कोर नहीं देख सकता। आपकी साफ़ अनुमति के बिना यह जानकारी क्लिनिक से बाहर किसी को नहीं दी जाती।",
+    "इसे कौन देख सकता है: आपके जवाब, स्कोर और रिपोर्ट सिर्फ़ आप और आपके क्लिनिक की अधिकृत टीम देख सकते हैं। कोई और इन्हें नहीं देख सकता। आपकी साफ़ अनुमति के बिना यह जानकारी क्लिनिक से बाहर किसी को नहीं दी जाती।",
     "आपकी मर्ज़ी: जवाब देना पूरी तरह आपकी मर्ज़ी है। आप कभी भी रुक सकते हैं और इसी पेज से अपनी सहमति वापस ले सकते हैं। सहमति वापस लेने पर आपको नए सवाल नहीं भेजे जाएँगे। आप अपने फ़िज़ियोथेरेपिस्ट से अपने पुराने जवाब हटाने के लिए भी कभी भी कह सकते हैं।",
 )
 
@@ -108,7 +108,8 @@ async def test_hindi_is_complete_and_served_as_hi():
         assert all(DEVANAGARI.search(o.label) for o in shown.options)
     assert consent_mod.CONSENT_TEXTS["hi"].is_complete()
     assert consent_for("hi") == ("hi", HI_VERSION, consent_mod.CONSENT_TEXTS["hi"])
-    assert allowed_versions() == {CONSENT_TEXT_VERSION, HI_VERSION}
+    # S-D-043: every registry language has a complete text, so each version is allowed.
+    assert {CONSENT_TEXT_VERSION, HI_VERSION} <= allowed_versions()
 
 
 async def test_the_screener_page_is_all_hindi(client, db_session, env, therapist_auth_headers):
@@ -230,10 +231,10 @@ async def test_three_answers_in_hindi_then_english_keeps_answers_and_scores_righ
 # English and the staff side stay as they were
 # ---------------------------------------------------------------------------
 async def test_english_output_is_unchanged():
-    assert CONSENT_TEXT_VERSION == "2026-12-09.pilot2" and CONSENT_TITLE == "Before you start"
+    assert CONSENT_TEXT_VERSION == "2026-12-19.pilot3" and CONSENT_TITLE == "Before you start"
     assert consent_for("en") == ("en", CONSENT_TEXT_VERSION, consent_mod.CONSENT_TEXTS["en"])
     assert consent_mod.CONSENT_TEXTS["en"].paragraphs == CONSENT_PARAGRAPHS
-    assert consent_for(None)[:2] == consent_for("bn")[:2] == ("en", CONSENT_TEXT_VERSION)
+    assert consent_for(None)[:2] == consent_for("xx")[:2] == ("en", CONSENT_TEXT_VERSION)
     for instrument_id in ("phq9", "gad7"):
         instrument = get_instrument(instrument_id, "1.0.0")
         assert localized(instrument, "en") == (instrument, "en")

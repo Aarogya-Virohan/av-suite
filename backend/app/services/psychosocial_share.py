@@ -87,8 +87,11 @@ async def create_share(
     resource_keys: list[str],
     custom_links: list[tuple[str, str]],
     expires_in_days: int,
+    explained: bool = False,
 ) -> tuple[PsychosocialSharedReport, str]:
     assignment = await _visible_assignment(db, clinic_id, assignment_id, scope, user_id)
+    if not explained:
+        raise svc.error(422, "EXPLAIN_FIRST", "Please confirm that you explained this result to the patient.")
     patient = await svc.get_patient(db, clinic_id, assignment.patient_id)
     if not _shareable_sessions(assignment):
         raise svc.error(
@@ -146,6 +149,7 @@ async def create_share(
             "assignment_id": str(assignment.id),
             "resources": len(report.resource_keys) + len(links),
             "has_advice": advice is not None,
+            "explained": True,
         },
     )
     return report, token

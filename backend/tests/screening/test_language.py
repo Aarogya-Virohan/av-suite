@@ -38,6 +38,13 @@ from tests.screening.test_share import GAD7_6, PHQ9_18, completed, open_report, 
 pytestmark = pytest.mark.asyncio
 
 HI_VERSION = f"{CONSENT_TEXT_VERSION}-hi"
+# S-D-043: every registry language has a complete consent text. The fallback
+# tests empty one entry (Bengali) to play a language without a text.
+EMPTY = ConsentText("", ())
+
+
+def all_versions() -> set[str]:
+    return {version_for(code) for code in consent_mod.CONSENT_TEXTS}
 
 
 def fake_hi_consent() -> ConsentText:
@@ -113,17 +120,19 @@ async def test_hindi_only_has_keys_english_has_and_english_is_unchanged():
 # ---------------------------------------------------------------------------
 # consent versions
 # ---------------------------------------------------------------------------
-async def test_english_consent_version_and_text_are_exactly_today_s():
-    assert CONSENT_TEXT_VERSION == "2026-12-09.pilot2"
+async def test_english_consent_version_and_text_are_exactly_today_s(monkeypatch):
+    assert CONSENT_TEXT_VERSION == "2026-12-19.pilot3"
     assert CONSENT_TITLE == "Before you start"
     assert len(CONSENT_PARAGRAPHS) == 5
     assert consent_for(None)[:2] == ("en", CONSENT_TEXT_VERSION)
     assert consent_for("en")[2].paragraphs == CONSENT_PARAGRAPHS
-    # LANG-HI: Hindi is approved, so its version is allowed too and Hindi is served in Hindi.
-    assert allowed_versions() == {CONSENT_TEXT_VERSION, HI_VERSION}
+    # Every language is approved (S-D-043), so every version is allowed and Hindi is served in Hindi.
+    assert allowed_versions() == all_versions()
     assert consent_for("hi")[:2] == ("hi", HI_VERSION)
-    # A language without an approved text: asked in Bengali, served English.
+    # A language without a text (an emptied entry): asked in Bengali, served English.
+    monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "bn", EMPTY)
     assert consent_for("bn")[:2] == ("en", CONSENT_TEXT_VERSION)
+    assert version_for("bn") not in allowed_versions()
 
 
 async def test_consent_versions_fit_the_column_and_follow_the_language(monkeypatch):
@@ -131,7 +140,7 @@ async def test_consent_versions_fit_the_column_and_follow_the_language(monkeypat
     assert version_for("hi") == HI_VERSION
     assert all(len(version_for(code)) <= 32 for code in language_codes())
     monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "hi", fake_hi_consent())
-    assert allowed_versions() == {CONSENT_TEXT_VERSION, HI_VERSION}
+    assert allowed_versions() == all_versions()
     assert consent_for("hi")[0] == "hi" and consent_for("hi")[1] == HI_VERSION
 
 
@@ -140,12 +149,15 @@ async def test_a_half_filled_language_counts_as_empty(monkeypatch):
     one_blank = ConsentText("HI-TEST title", ("HI-TEST a",) * 4 + ("  ",))
     for text in (only_title, one_blank, ConsentText("", fake_hi_consent().paragraphs)):
         monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "hi", text)
-        assert allowed_versions() == {CONSENT_TEXT_VERSION}
+        assert allowed_versions() == all_versions() - {HI_VERSION}
         assert consent_for("hi")[0] == "en"
 
 
-async def test_empty_language_version_is_refused_and_english_still_works(client, db_session, env, therapist_auth_headers):
-    # LANG-HI: Hindi now has an approved text; Bengali has none, so it plays the empty language.
+async def test_empty_language_version_is_refused_and_english_still_works(
+    client, db_session, env, therapist_auth_headers, monkeypatch
+):
+    # S-D-043: every language has a text now; an emptied Bengali entry plays the empty language.
+    monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "bn", EMPTY)
     patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
     refused = await client.post(f"{API}/screener/{token}/consent", json={"text_version": version_for("bn")})
     assert refused.status_code == 409 and code_of(refused) == "CONSENT_TEXT_CHANGED"
@@ -218,7 +230,11 @@ async def test_old_links_open_in_english_word_for_word(client, db_session, env, 
 async def test_public_response_adds_only_a_language_code(client, db_session, env, therapist_auth_headers):
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="HI-in")
     data = (await client.get(f"{API}/screener/{token}")).json()["data"]
-    assert set(data) == {"clinic_name", "expires_at", "consent", "questionnaires", "current_instrument_id", "preferred_language"}
+    assert set(data) == {
+        "clinic_name", "expires_at", "consent", "questionnaires", "current_instrument_id", "preferred_language",
+        # S-D-043: the clinic's phone and one boolean for the support card, nothing about the patient
+        "clinic_phone", "show_support_contacts",
+    }
     assert data["preferred_language"] == "hi"
     assert set(data["consent"]) == {"required", "text_version", "title", "paragraphs", "language"}
     assert set(data["questionnaires"][0]["instrument"]) == {
@@ -227,9 +243,10 @@ async def test_public_response_adds_only_a_language_code(client, db_session, env
 
 
 async def test_unapproved_language_shows_english_text_and_says_which_language_it_is(
-    client, db_session, env, therapist_auth_headers
+    client, db_session, env, therapist_auth_headers, monkeypatch
 ):
-    # LANG-HI: Hindi is approved now; Bengali has no approved texts.
+    # Bengali has no official questionnaire texts; its consent entry is emptied for this test (S-D-043).
+    monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "bn", EMPTY)
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
     for query in ("", "?lang=bn", "?lang=bn-IN", "?lang=zz9", "?lang=en"):
         data = (await client.get(f"{API}/screener/{token}{query}")).json()["data"]
@@ -239,8 +256,9 @@ async def test_unapproved_language_shows_english_text_and_says_which_language_it
 
 
 async def test_a_language_without_a_dictionary_is_remembered_but_served_in_english(
-    client, db_session, env, therapist_auth_headers
+    client, db_session, env, therapist_auth_headers, monkeypatch
 ):
+    monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "bn", EMPTY)
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
     data = (await client.get(f"{API}/screener/{token}")).json()["data"]
     assert data["preferred_language"] == "bn" and data["consent"]["language"] == "en"

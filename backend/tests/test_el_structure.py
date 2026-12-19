@@ -283,9 +283,15 @@ async def test_pdf_side_caregiver_and_stop_pain_line() -> None:
     assert out.count("Caregiver-assisted") == 1
     note = safety_note(doc.patient_name)
     assert note.startswith(f"Prepared for {doc.patient_name} only; please do not share.")
-    assert "For chest pain or breathlessness, call 112." in note
+    assert (
+        "For chest pain or breathlessness, stop exercising and go to the nearest emergency department, "
+        "or call 112." in note
+    )
     # One bullet per point (issue 3).
-    assert out.count("<li>Prepared for") == 1 and "<li>For chest pain or breathlessness, call 112.</li>" in out
+    assert out.count("<li>Prepared for") == 1 and (
+        "<li>For chest pain or breathlessness, stop exercising and go to the nearest emergency "
+        "department, or call 112.</li>"
+    ) in out
     # Only the brief description prints.
     assert out.count("Sit on the bed.") == 3
 
