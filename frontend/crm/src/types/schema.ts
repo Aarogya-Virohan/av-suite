@@ -3821,7 +3821,7 @@ export interface components {
              * Instrument Id
              * @enum {string}
              */
-            instrument_id: "phq9" | "gad7" | "dass21";
+            instrument_id: "phq9" | "gad7";
             /** Item Id */
             item_id: string;
             /** Value */
@@ -4158,7 +4158,7 @@ export interface components {
         /** AssignRequest */
         AssignRequest: {
             /** Instruments */
-            instruments: ("phq9" | "gad7" | "dass21")[];
+            instruments: ("phq9" | "gad7")[];
             /**
              * Expires In Days
              * @deprecated
@@ -8506,7 +8506,7 @@ export interface components {
              * Instrument Id
              * @enum {string}
              */
-            instrument_id: "phq9" | "gad7" | "dass21";
+            instrument_id: "phq9" | "gad7";
         };
         /** TemplateIn */
         TemplateIn: {
@@ -15271,7 +15271,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                instrument_id: "phq9" | "gad7" | "dass21";
+                instrument_id: "phq9" | "gad7";
             };
             cookie?: never;
         };
@@ -15306,7 +15306,7 @@ export interface operations {
             query?: {
                 from?: string | null;
                 to?: string | null;
-                instrument?: ("phq9" | "gad7" | "dass21") | null;
+                instrument?: ("phq9" | "gad7") | null;
             };
             header?: never;
             path?: never;
@@ -15339,7 +15339,7 @@ export interface operations {
             query?: {
                 from?: string | null;
                 to?: string | null;
-                instrument?: ("phq9" | "gad7" | "dass21") | null;
+                instrument?: ("phq9" | "gad7") | null;
             };
             header?: never;
             path?: never;

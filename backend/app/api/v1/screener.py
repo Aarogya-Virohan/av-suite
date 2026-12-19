@@ -8,9 +8,10 @@ any score.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.dependencies import SessionDep
+from app.i18n import normalize_language
 from app.schemas.envelope import ResponseEnvelope
 from app.schemas.psychosocial import (
     AnswerOut,
@@ -33,22 +34,33 @@ from app.schemas.psychosocial import (
     SubmitOut,
     SubmitRequest,
 )
-from app.screening.consent import CONSENT_PARAGRAPHS, CONSENT_TEXT_VERSION, CONSENT_TITLE
+from app.screening.consent import consent_for
 from app.screening.rate_limit import enforce_screener_rate_limit
+from app.screening.instruments.translations import localized
 from app.screening.registry import get_instrument
 from app.screening.types import Instrument
 from app.services import psychosocial as svc
 from app.services import psychosocial_link_requests as link_requests
 from app.services import psychosocial_share as sharing
-from app.screening.share import RESOURCES_BY_KEY, link_domain
+from app.screening.share import RESOURCES_BY_KEY, link_domain, resource_texts
 
 router = APIRouter(prefix="/screener", dependencies=[Depends(enforce_screener_rate_limit)])
 
 TokenPath = Path(min_length=20, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
+# The language the patient picked on the page. Without it the patient's saved
+# language is used, and without that, English. Only changes wording.
+LangQuery = Query(default=None, max_length=10)
 
-def instrument_out(instrument: Instrument) -> InstrumentOut:
+
+def wanted_language(lang: str | None, preferred: str | None) -> str:
+    return normalize_language(lang) or normalize_language(preferred) or "en"
+
+
+def instrument_out(instrument: Instrument, lang: str | None = None) -> InstrumentOut:
+    instrument, served = localized(instrument, lang)
     return InstrumentOut(
+        language=served,
         id=instrument.id,
         version=instrument.version,
         short_name=instrument.short_name,
@@ -73,39 +85,47 @@ def instrument_out(instrument: Instrument) -> InstrumentOut:
     )
 
 
-def consent_out(required: bool) -> ConsentOut:
+def consent_out(required: bool, lang: str | None = None) -> ConsentOut:
+    served, version, text = consent_for(lang)
     return ConsentOut(
         required=required,
-        text_version=CONSENT_TEXT_VERSION,
-        title=CONSENT_TITLE,
-        paragraphs=list(CONSENT_PARAGRAPHS),
+        text_version=version,
+        title=text.title,
+        paragraphs=list(text.paragraphs),
+        language=served,
     )
 
 
 # Re-consent link (Q7 = 7B, S-D-037). Two path segments, so it never clashes
 # with GET /{token}.
 @router.get("/reconsent/{token}", response_model=ResponseEnvelope[ReconsentOut])
-async def open_reconsent(db: SessionDep, token: str = TokenPath):
+async def open_reconsent(db: SessionDep, token: str = TokenPath, lang: str | None = LangQuery):
     request = await svc.resolve_consent_request(db, token)
+    preferred = await svc.patient_language(db, request.clinic_id, request.patient_id)
     return ResponseEnvelope(
         data=ReconsentOut(
             clinic_name=await svc.clinic_name(db, request.clinic_id),
             state=svc.consent_request_state(request),
             expires_at=request.expires_at,
-            consent=consent_out(True),
+            consent=consent_out(True, wanted_language(lang, preferred)),
+            preferred_language=preferred,
         )
     )
 
 
 @router.post("/reconsent/{token}/answer", response_model=ResponseEnvelope[ReconsentOut])
-async def answer_reconsent(payload: ReconsentAnswer, db: SessionDep, token: str = TokenPath):
+async def answer_reconsent(
+    payload: ReconsentAnswer, db: SessionDep, token: str = TokenPath, lang: str | None = LangQuery
+):
     request = await svc.answer_consent_request(db, token, accept=payload.accept, text_version=payload.text_version)
+    preferred = await svc.patient_language(db, request.clinic_id, request.patient_id)
     return ResponseEnvelope(
         data=ReconsentOut(
             clinic_name=await svc.clinic_name(db, request.clinic_id),
             state=svc.consent_request_state(request),
             expires_at=request.expires_at,
-            consent=consent_out(True),
+            consent=consent_out(True, wanted_language(lang, preferred)),
+            preferred_language=preferred,
         )
     )
 
@@ -115,23 +135,36 @@ async def answer_reconsent(payload: ReconsentAnswer, db: SessionDep, token: str 
 async def report_gate(db: SessionDep, token: str = TokenPath):
     row = await sharing.resolve_share(db, token)
     return ResponseEnvelope(
-        data=ReportGateOut(clinic_name=await svc.clinic_name(db, row.clinic_id), needs_birth_year=row.birth_year_check)
+        data=ReportGateOut(
+            clinic_name=await svc.clinic_name(db, row.clinic_id),
+            needs_birth_year=row.birth_year_check,
+            preferred_language=await svc.patient_language(db, row.clinic_id, row.patient_id),
+        )
     )
 
 
 @router.post("/report/{token}/open", response_model=ResponseEnvelope[ReportOut])
-async def report_open(payload: ReportOpen, db: SessionDep, token: str = TokenPath):
-    opened = await sharing.open_share(db, token, payload.birth_year)
+async def report_open(
+    payload: ReportOpen,
+    db: SessionDep,
+    token: str = TokenPath,
+    lang: str | None = LangQuery,
+    again: bool = False,
+):
+    # again=true: the open page asks for its texts in another language; not counted as a new open.
+    opened = await sharing.open_share(db, token, payload.birth_year, lang, recount=not again)
     row = opened.report
+    chosen = opened.language
     links = [
         ReportLinkOut(
-            title=r.title,
-            description=r.description,
+            title=texts[0],
+            description=texts[1],
             url=r.url,
             domain=link_domain(r.url) if r.url else None,
             phones=[{"label": label, "tel": tel} for label, tel in r.phones],
         )
         for r in (RESOURCES_BY_KEY[k] for k in row.resource_keys if k in RESOURCES_BY_KEY)
+        for texts in (resource_texts(r, chosen),)
     ] + [
         ReportLinkOut(title=link["title"], description=None, url=link["url"], domain=link_domain(link["url"]), phones=[])
         for link in row.custom_links
@@ -152,23 +185,21 @@ async def report_open(payload: ReportOpen, db: SessionDep, token: str = TokenPat
 
 
 @router.get("/{token}", response_model=ResponseEnvelope[ScreenerOut])
-async def open_screener(db: SessionDep, token: str = TokenPath):
+async def open_screener(db: SessionDep, token: str = TokenPath, lang: str | None = LangQuery):
     assignment = await svc.resolve_token(db, token)
     consent = await svc.latest_consent(db, assignment.clinic_id, assignment.patient_id)
     current = svc.current_session(assignment)
+    preferred = await svc.patient_language(db, assignment.clinic_id, assignment.patient_id)
+    chosen = wanted_language(lang, preferred)
     return ResponseEnvelope(
         data=ScreenerOut(
             clinic_name=await svc.clinic_name(db, assignment.clinic_id),
             expires_at=assignment.expires_at,
-            consent=ConsentOut(
-                required=not svc.consent_satisfied(consent),
-                text_version=CONSENT_TEXT_VERSION,
-                title=CONSENT_TITLE,
-                paragraphs=list(CONSENT_PARAGRAPHS),
-            ),
+            consent=consent_out(not svc.consent_satisfied(consent), chosen),
+            preferred_language=preferred,
             questionnaires=[
                 ScreenerInstrumentOut(
-                    instrument=instrument_out(get_instrument(s.instrument_id, s.instrument_version)),
+                    instrument=instrument_out(get_instrument(s.instrument_id, s.instrument_version), chosen),
                     status=s.status,
                     answers=dict(s.responses or {}),
                 )

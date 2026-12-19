@@ -120,12 +120,16 @@ def test_summary_wording(instrument, values, phrase):
         assert word not in line.phrase.lower()
 
 
-def test_retired_instrument_is_not_shareable():
+def test_retired_instrument_is_not_shareable(monkeypatch):
+    from app.screening import share
     from app.screening.registry import LATEST
 
-    inst = LATEST["dass21"]
+    inst = LATEST["gad7"]
+    responses = {item.id: 0 for item in inst.scored_items}
+    assert summary_line("gad7", inst.version, responses).score == 0
+    monkeypatch.setattr(share, "RETIRED", frozenset({"gad7"}))
     with pytest.raises(ValueError):
-        summary_line("dass21", inst.version, {item.id: 0 for item in inst.items})
+        summary_line("gad7", inst.version, responses)
 
 
 @pytest.mark.parametrize(
@@ -220,7 +224,12 @@ async def test_provider_shares_and_patient_reads_a_sanitised_report(client, db_s
 
     gate = await client.get(f"{API}/screener/report/{token}")
     assert gate.status_code == 200
-    assert gate.json()["data"] == {"clinic_name": gate.json()["data"]["clinic_name"], "needs_birth_year": True}
+    # Only the clinic name, the birth-year flag and the patient's language code (or null).
+    assert gate.json()["data"] == {
+        "clinic_name": gate.json()["data"]["clinic_name"],
+        "needs_birth_year": True,
+        "preferred_language": None,
+    }
 
     wrong = await open_report(client, token, 1990)
     assert wrong.status_code == 403 and code_of(wrong) == "WRONG_BIRTH_YEAR"

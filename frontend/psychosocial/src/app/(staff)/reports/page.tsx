@@ -16,7 +16,6 @@ const SCREENERS = [
   { value: '', label: 'All screeners' },
   { value: 'phq9', label: 'PHQ-9' },
   { value: 'gad7', label: 'GAD-7' },
-  { value: 'dass21', label: 'DASS-21' },
 ];
 
 export default function ReportsPage() {

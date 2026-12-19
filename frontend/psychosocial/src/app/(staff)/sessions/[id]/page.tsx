@@ -26,7 +26,7 @@ import {
 } from '@/components/screening/indicators';
 import { ShareWithPatient } from '@/components/screening/ShareReport';
 
-// PHQ-9 and GAD-7 have patient-friendly wording; DASS-21 is retired (S-D-031).
+// PHQ-9 and GAD-7 have patient-friendly wording.
 const SHAREABLE = new Set(['phq9', 'gad7']);
 
 function Delta({ delta }: { delta: number | null }) {

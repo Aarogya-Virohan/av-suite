@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { Check, Loader2, MessageCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
+import { dateText } from '@/lib/i18n';
+import { useMessageLanguage } from '@/lib/i18n/use-message-language';
 import type { LinkRequest, LinkRequestDecision } from '@/lib/types';
 import { linkReopenedMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, Button, Card } from '@/components/ui/brand';
@@ -27,12 +29,14 @@ export function useLinkRequests() {
 
 function Approved({ decision }: { decision: LinkRequestDecision }) {
   const me = useMe();
+  const { lang: patientLang, ready: langReady } = useMessageLanguage(decision.patient_language);
   const message = linkReopenedMessage({
     firstName: decision.patient_first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
-    expires: formatDateTime(decision.expires_at),
+    expires: dateText(patientLang, decision.expires_at, true),
+    lang: patientLang,
   });
-  const wa = whatsappLink(decision.patient_phone, message);
+  const wa = langReady ? whatsappLink(decision.patient_phone, message) : null;
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3 rounded-2xl bg-grove-wash p-4 text-ok">
@@ -58,9 +62,9 @@ function Approved({ decision }: { decision: LinkRequestDecision }) {
           <MessageCircle className="h-4 w-4" aria-hidden="true" />
           Tell them on WhatsApp
         </a>
-      ) : (
+      ) : langReady ? (
         <InfoNote>No mobile number on file. Please let the patient know yourself.</InfoNote>
-      )}
+      ) : null}
       <div className="rounded-xl border border-line-soft bg-canvas/60 p-3 text-sm">
         <p className="font-semibold text-ink-2">Message</p>
         <p className="mt-2 whitespace-pre-line text-ink-2">{message}</p>

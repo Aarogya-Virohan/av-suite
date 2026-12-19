@@ -44,7 +44,7 @@ function ResultCell({ row }: { row: WorklistRow }) {
     <span className="flex flex-col gap-1">
       {s.scales.map((scale) => (
         <span key={scale.scale_id} className="flex items-center gap-2">
-          {s.scales.length > 1 ? <span className="w-20 text-xs text-muted">{scale.label.replace('DASS-21 ', '')}</span> : null}
+          {s.scales.length > 1 ? <span className="w-20 text-xs text-muted">{scale.label}</span> : null}
           <SeverityIndicator instrumentId={s.instrument_id} scale={scale} size="sm" />
         </span>
       ))}

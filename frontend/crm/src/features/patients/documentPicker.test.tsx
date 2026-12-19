@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { dictionary } from '../../lib/i18n';
+import '../../lib/i18n/test-support';
 import { DocumentPicker, type PendingDocument } from './components/NewPatientDocuments';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));

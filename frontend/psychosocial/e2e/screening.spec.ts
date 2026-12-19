@@ -22,7 +22,7 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   const drawer = page.getByRole('dialog', { name: 'Send a screener' });
   await drawer.getByText('PHQ-9').click();
   await drawer.getByText('GAD-7').click();
-  await expect(drawer.getByText(/DASS-21/)).toHaveCount(0); // retired, S-D-031
+  await expect(drawer.getByRole('checkbox')).toHaveCount(2); // PHQ-9 and GAD-7 only
   await shot(page, '02-assign-drawer');
   await drawer.getByRole('button', { name: 'Create link' }).click();
   const ready = page.getByRole('dialog', { name: 'Send the link' });
@@ -101,7 +101,9 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   expect(patientProblems).toEqual([]);
   await p.goto(url);
   await expect(p.getByRole('heading', { name: 'Your answers have been received. Thank you.' })).toBeVisible();
-  await expect(p.getByRole('button')).toHaveCount(0);
+  // The language menu is the only button on this page (no way to answer again).
+  await expect(p.getByRole('button')).toHaveCount(1);
+  await expect(p.getByRole('button', { name: 'Language' })).toHaveCount(1);
   await patientCtx.close();
 
   // --- physio: Priority review pins the risk until it is opened -----------
@@ -306,8 +308,8 @@ test('admin sets a default repeat that prefills the send form and never override
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(page.getByText('PHQ-9: referral from Moderate (10 or more, out of 27)')).toBeVisible();
-  // DASS-21 is retired (S-D-031): not configurable, not offered.
-  await expect(page.getByText(/DASS-21/)).toHaveCount(0);
+  // PHQ-9 and GAD-7 only.
+  await expect(page.getByText(/: referral from /)).toHaveCount(2);
   await expect(page.getByText(/Question 9:/)).toBeVisible();
   await expect(page.getByText('Fixed', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save defaults' })).toBeDisabled();

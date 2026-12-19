@@ -32,7 +32,7 @@ Last full run, 9 Nov 2026 (delivery 16), on this branch: screening backend tests
 | Not built | 0 |
 | Total | 30 |
 
-The founders answered on 7 Nov 2026 (Decisions.md S-D-031 to S-D-035). DASS-21 is no longer sent; its rows below stay Done because past DASS-21 results are still scored and shown.
+The founders answered on 7 Nov 2026 (Decisions.md S-D-031 to S-D-035). DASS-21 was retired on 7 Nov and removed from the product on 17 Dec 2026 (S-D-041): it is no longer sent, scored or shown. The rows below cover PHQ-9 and GAD-7.
 
 ## 4.1 Physiotherapist
 
@@ -40,7 +40,7 @@ The founders answered on 7 Nov 2026 (Decisions.md S-D-031 to S-D-035). DASS-21 i
 
 | # | Requirement | Status | Evidence and notes |
 |---|---|---|---|
-| 1 | Assign one or more screeners (PHQ-9, GAD-7, DASS-21) to a patient from the patient's profile | Done | API test `test_full_flow_phq9_then_gad7` (PHQ-9 and GAD-7 on one link), `test_validation_of_assign_payload`. E2E 1: "Send screener" on the patient page, two screeners on one link, DASS-21 not offered. The founders dropped DASS-21 for new links (S-D-031): `test_dass21_cannot_be_sent_and_is_not_offered`. |
+| 1 | Assign one or more screeners (PHQ-9, GAD-7) to a patient from the patient's profile | Done | API test `test_full_flow_phq9_then_gad7` (PHQ-9 and GAD-7 on one link), `test_validation_of_assign_payload`. E2E 1: "Send screener" on the patient page, two screeners on one link, only PHQ-9 and GAD-7 offered. DASS-21 was dropped (S-D-031) and removed (S-D-041): `test_removed_instrument_is_refused_and_creates_nothing`; the retired mechanism stays: `test_retired_screener_cannot_be_sent_and_is_not_offered`. |
 | 2 | One-time or recurring assessment at a defined interval | Done | "Repeat" in the send drawer: just once, or every 2, 4, 6, 8 or 12 weeks (S-D-026). A repeat never sends by itself: when it is due again the patient shows in "Due again" and on their page, and the physio sends it with one click. API tests in `test_schedules.py` (`test_schedule_state`, `test_due_after_interval_and_upcoming_before`, `test_cancelled_or_expired_link_makes_it_due_and_a_new_link_waits`, `test_withdrawn_and_removed_patients_are_never_due`, `test_stop_schedule`). E2E 6. |
 | 3 | View all pending, in-progress and completed sessions per patient | Done | API test `test_full_flow_phq9_then_gad7` (patient list with status per session). UI, not in E2E: patient page history. Clinic-wide worklist with status filter in E2E 1. |
 | 4 | Cancel a pending session the patient has not started | Done | API test `test_cancel_only_before_start` (refused once an answer exists). UI, not in E2E: "Cancel screener" on the patient page. |
@@ -58,7 +58,7 @@ The founders answered on 7 Nov 2026 (Decisions.md S-D-031 to S-D-035). DASS-21 i
 
 | # | Requirement | Status | Evidence and notes |
 |---|---|---|---|
-| 1 | Automatic referral at PHQ-9 >= 10, GAD-7 >= 10, any DASS-21 subscale Severe or above | Done | Report: every possible score on all three instruments. API tests `test_full_flow_phq9_then_gad7`, `test_dass21_severe_subscale_refers`. Extra rule: PHQ-9 item 9 above 0 also refers (S-D-005, founders F1 = 1A). Risk results stay in Priority review until a provider opens them (S-D-033): `test_risk_result_stays_pinned_until_a_provider_opens_it`, `test_unsubmitted_risk_answer_is_pinned_and_again_after_submit`, `test_risk_answer_then_withdrawal_is_still_pinned`, E2E 1. |
+| 1 | Automatic referral at PHQ-9 >= 10, GAD-7 >= 10 | Done | Report: every possible score on both instruments. API test `test_full_flow_phq9_then_gad7`. DASS-21 removed (S-D-041); referral on any scale of a questionnaire with several scales: `test_several_scales_score_separately_and_any_scale_refers`. Extra rule: PHQ-9 item 9 above 0 also refers (S-D-005, founders F1 = 1A). Risk results stay in Priority review until a provider opens them (S-D-033): `test_risk_result_stays_pinned_until_a_provider_opens_it`, `test_unsubmitted_risk_answer_is_pinned_and_again_after_submit`, `test_risk_answer_then_withdrawal_is_still_pinned`, E2E 1. |
 | 2 | Document the referral action taken | Done | API test `test_full_flow_phq9_then_gad7` (action saved, refused on an unflagged session). E2E 1: "Referred to psychologist" with a note. |
 | 3 | History of all referral flags and documented actions for a patient | Done | API test `test_full_flow_phq9_then_gad7` (referral action history). UI, not in E2E: flags on each session and a "Referral history" list on the patient page. |
 

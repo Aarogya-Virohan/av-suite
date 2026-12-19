@@ -87,7 +87,8 @@ async def test_patient_opts_back_in_and_screeners_can_go_again(client, db_sessio
     opened = await client.get(f"{API}/screener/reconsent/{token}")
     assert opened.status_code == 200, opened.text
     data = opened.json()["data"]
-    assert set(data) == {"clinic_name", "state", "expires_at", "consent"}  # no patient identity
+    # No patient identity: only the clinic, the state, the dates, the consent text and a language code.
+    assert set(data) == {"clinic_name", "state", "expires_at", "consent", "preferred_language"}
     assert data["state"] == "pending" and data["consent"]["text_version"] == CONSENT_TEXT_VERSION
 
     stale = await answer(client, token, True, version="2026-10-20.draft1")

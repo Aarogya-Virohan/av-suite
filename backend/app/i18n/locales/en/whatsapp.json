@@ -1,0 +1,13 @@
+{
+  "wa.hi": "Hi {firstName},",
+  "wa.there": "there",
+  "wa.link": "Please open this link: {url}",
+  "wa.screener.intro.other": "{clinic} has shared a few short questions about how you have been feeling lately. It takes about {minutes} minutes and helps us plan your care.",
+  "wa.screener.expiry": "The link works for 24 hours, until {expires}. Your answers are seen only by your healthcare provider.",
+  "wa.reconsent.intro": "Earlier you chose not to answer {clinic}'s short wellbeing questions. If you would like to take part again, you can say so here. If not, you can say no, or simply ignore this message.",
+  "wa.expiry": "The link works until {expires}.",
+  "wa.report.intro": "Your healthcare provider at {clinic} has shared your recent wellness screening report and care notes. Please click here to view it: {url}",
+  "wa.report.birthYear": "For your privacy, the page will ask for your year of birth.",
+  "wa.reopened.intro": "The link {clinic} sent you for your questions is working again.",
+  "wa.reopened.body": "Please open the same link from our earlier message. It works until {expires}."
+}
