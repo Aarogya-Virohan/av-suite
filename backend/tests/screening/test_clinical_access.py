@@ -114,7 +114,10 @@ async def test_admin_can_give_themselves_results_back(client, db_session, env, a
     await set_overrides(db_session, env["clinic"].id, admin.id, {})
 
 
-async def test_second_admin_can_give_an_admin_results(client, db_session, env):
+async def test_only_the_owner_gives_an_admin_results(client, db_session, env, auth_headers):
+    """S-D-044 (19 Dec 2026): the seeded admin is the clinic owner (oldest admin).
+    A second admin can neither give results (403 OWNER_ONLY) nor change the
+    owner (403 OWNER_PROTECTED); the owner gives them."""
     clinic_id, admin = env["clinic"].id, env["admin"]
     second = User(
         id=uuid.uuid4(),
@@ -135,8 +138,12 @@ async def test_second_admin_can_give_an_admin_results(client, db_session, env):
         )
         headers = {"Authorization": f"Bearer {login.json()['data']['access_token']}"}
         res = await put(client, headers, admin.id, {"screening.view": "own"})
+        assert res.status_code == 403 and res.json()["detail"]["code"] == "OWNER_PROTECTED", res.text
+        res = await put(client, headers, second.id, {"screening.view": "own"})
+        assert res.status_code == 403 and res.json()["detail"]["code"] == "OWNER_ONLY", res.text
+        res = await put(client, auth_headers, second.id, {"screening.view": "own"})
         assert res.status_code == 200, res.text
-        assert (await overrides(db_session, clinic_id, admin.id))["screening.view"] == "own"
+        assert (await overrides(db_session, clinic_id, second.id))["screening.view"] == "own"
     finally:
         await set_overrides(db_session, clinic_id, admin.id, {})
         await db_session.execute(delete(UserPermission).where(UserPermission.user_id == second.id))
