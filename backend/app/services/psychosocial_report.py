@@ -83,7 +83,7 @@ DISCLAIMER_INSTRUMENTS = (
     "Instruments: PHQ-9 and GAD-7, about the last two weeks. Do not start, change or stop "
     "any prescribed medicine based on this summary."
 )
-# S-D: the same approved support message the patient sees after the form and
+# S-D-043: the same approved support message the patient sees after the form and
 # on the report page (English). A2 when the clinic has no usable phone.
 SUPPORT_LINE = (
     "Support is always available to you. For any question, or if you do not feel well, "
