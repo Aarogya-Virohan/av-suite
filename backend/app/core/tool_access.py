@@ -104,10 +104,19 @@ async def overrides_by_user(
 ) -> dict[UUID, dict[str, CapabilityScope]]:
     stmt = select(UserPermission).where(UserPermission.clinic_id == clinic_id)
     if user_ids is not None:
-        stmt = stmt.where(UserPermission.user_id.in_(list(user_ids)))
+        user_ids = list(user_ids)
+        stmt = stmt.where(UserPermission.user_id.in_(user_ids))
     out: dict[UUID, dict[str, CapabilityScope]] = {}
     for row in (await db.scalars(stmt)).all():
         out.setdefault(row.user_id, {})[row.capability_key] = CapabilityScope(row.scope)
+    # The clinic owner holds screening answers unless a row says otherwise
+    # (same helper as get_permission_context).
+    from app.models.clinic import Clinic
+    from app.services.clinic_owner import add_owner_defaults
+
+    clinic = await db.get(Clinic, clinic_id)
+    if clinic is not None:
+        await add_owner_defaults(db, clinic, out, None if user_ids is None else set(user_ids))
     return out
 
 
@@ -172,6 +181,14 @@ async def apply_tools(
             if before[tool]:
                 continue  # already on: the resolver gives the whole bundle
             desired.update(bundle_for(tool, role))
+            if tool == "psycho-social-screening" and role == UserRole.ADMIN:
+                # S-D-044: only the clinic owner gets a patient's answers back.
+                from app.services.clinic_owner import OWNER_SCREENING_KEYS, clinic_owner_id
+                from app.models.clinic import Clinic
+
+                clinic = await db.get(Clinic, clinic_id)
+                if clinic is not None and await clinic_owner_id(db, clinic) == target_id:
+                    desired.update({k: CapabilityScope.ALL for k in OWNER_SCREENING_KEYS})
         elif before[tool]:
             # off = none for every key of the tool, including an admin's answer keys
             desired.update(

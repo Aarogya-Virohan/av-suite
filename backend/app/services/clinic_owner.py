@@ -56,3 +56,44 @@ async def clinic_owner_prefix(db: AsyncSession, clinic: Any) -> str | None:
     if owner_id is None:
         return None
     return await db.scalar(select(User.name_prefix).where(User.id == owner_id))
+
+
+# The owner sees screening answers while the Psychosocial Screening tool is on
+# and no stored row says otherwise (lane OWNER-ACCESS). The admin template does
+# not hold these keys, so another admin has them only when the owner gives them.
+OWNER_SCREENING_KEYS: tuple[str, ...] = ("screening.view", "screening.refer")
+
+OWNER_PROTECTED = {
+    "code": "OWNER_PROTECTED",
+    "message": "Only the clinic owner can change this account.",
+}
+
+
+async def add_owner_defaults(
+    db: AsyncSession, clinic: Any, by_user: dict, user_ids: Any = None
+) -> UUID | None:
+    """Give the clinic owner, among `user_ids` (None = everyone), the owner keys
+    where no row is stored in `by_user` (user id -> stored rows). One query. The
+    only place that adds them, for both loaders (get_permission_context and
+    overrides_by_user). Returns the owner id."""
+
+    from app.enums.permission import CapabilityScope
+
+    owner_id = await clinic_owner_id(db, clinic)
+    if owner_id is None or (user_ids is not None and owner_id not in user_ids):
+        return owner_id
+    rows = by_user.setdefault(owner_id, {})
+    for key in OWNER_SCREENING_KEYS:
+        rows.setdefault(key, CapabilityScope.ALL)
+    return owner_id
+
+
+async def refuse_if_owner(db: AsyncSession, clinic: Any, actor_id: UUID, target_id: UUID) -> None:
+    """403 OWNER_PROTECTED when someone other than the owner changes the owner's account."""
+
+    from fastapi import HTTPException
+
+    if actor_id == target_id:
+        return
+    if await clinic_owner_id(db, clinic) == target_id:
+        raise HTTPException(status_code=403, detail=dict(OWNER_PROTECTED))

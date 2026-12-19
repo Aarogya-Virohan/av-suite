@@ -69,11 +69,14 @@ def test_every_enforced_key_is_in_the_registry():
 
 
 def test_screening_answers_follow_the_role_with_the_switch_on():
-    """Admin holds them by default (9 Dec decision); front desk never."""
+    """S-D-044: the admin template does not hold them (the clinic owner gets
+    them from services/clinic_owner, another admin from a stored row the owner
+    writes); front desk never."""
     gate = {"screening.assign": "all"}
     for key in ("screening.view", "screening.refer"):
-        assert resolve_capability_scope(UserRole.ADMIN, key, {}) == CapabilityScope.ALL
-        assert resolve_capability_scope(UserRole.ADMIN, key, gate) == CapabilityScope.ALL
+        assert resolve_capability_scope(UserRole.ADMIN, key, {}) == NONE
+        assert resolve_capability_scope(UserRole.ADMIN, key, gate) == NONE
+        assert resolve_capability_scope(UserRole.ADMIN, key, {**gate, key: "all"}) == CapabilityScope.ALL
         assert resolve_capability_scope(UserRole.FRONT_DESK, key, gate) == NONE
     # The switch off means none of it, a stored "none" switches the answers off for that admin.
     off = {"screening.assign": "none", "screening.view": "all"}

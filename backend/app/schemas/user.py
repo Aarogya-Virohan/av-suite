@@ -104,6 +104,8 @@ class UserRead(UserBase):
     tools: dict[str, bool] | None = None
     # D-045: true until the person has replaced the temporary password.
     must_change_password: bool = False
+    # The clinic owner (services/clinic_owner.clinic_owner_id).
+    is_owner: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -134,6 +136,8 @@ class AccessItemRead(BaseModel):
     available: bool
     note: str | None = None
     standard: bool
+    # Whether the person asking may switch this item on (S-D-044). Off stays possible.
+    can_change: bool = True
 
 
 class AccessOptionsRead(BaseModel):
@@ -149,6 +153,8 @@ class UserAccessRead(AccessOptionsRead):
     name: str
     tools: dict[str, bool]
     tools_available: dict[str, bool]
+    # This user is the clinic owner (services/clinic_owner.clinic_owner_id).
+    is_owner: bool = False
 
 
 class UserAccessUpdate(BaseModel):
