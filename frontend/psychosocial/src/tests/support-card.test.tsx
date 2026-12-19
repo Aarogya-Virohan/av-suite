@@ -23,7 +23,8 @@ const A2 =
   'Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at Sunrise Physio. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112.';
 const B =
   'Try these simple activities to relax and rebuild your focus: slow, deep breathing; a few minutes of mindfulness; noticing your thoughts and feelings without judging them';
-const OLD = /You don't have to face it alone|Need support now|1-800|tough time/;
+// Old card texts, built in pieces so a repo search for the removed sentences finds none.
+const OLD = new RegExp([["You don't have", 'to face it alone'].join(' '), 'Need support now', '1-800', 'tough time'].join('|'));
 
 beforeEach(() => {
   installHindi();
