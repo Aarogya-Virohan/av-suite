@@ -39,6 +39,8 @@ function ShareForm({
   const [picked, setPicked] = useState<string[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
   const [days, setDays] = useState<number>(30);
+  // Never ticked in advance: the provider confirms each time (S-D-043).
+  const [explained, setExplained] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
@@ -48,6 +50,7 @@ function ShareForm({
         resources: picked,
         custom_links: links.filter((l) => l.title.trim() || l.url.trim()),
         expires_in_days: days,
+        explained,
       }),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['shares', patientId] });
@@ -73,6 +76,7 @@ function ShareForm({
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!explained) return;
         setError(null);
         create.mutate();
       }}
@@ -184,12 +188,22 @@ function ShareForm({
         </select>
       </div>
 
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 hover:bg-canvas">
+        <input
+          type="checkbox"
+          checked={explained}
+          onChange={(e) => setExplained(e.target.checked)}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-[#1c7a54]"
+        />
+        <span className="text-sm font-semibold text-ink">I have explained this result to the patient</span>
+      </label>
+
       {error ? (
         <p role="alert" className="rounded-[10px] bg-danger-wash px-3 py-2 text-sm text-danger">
           {error}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={create.isPending}>
+      <Button type="submit" className="w-full" disabled={!explained || create.isPending}>
         {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
         Create patient link
       </Button>

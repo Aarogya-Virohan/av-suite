@@ -181,6 +181,7 @@ async def completed(client, db, env, headers, *, dob: date | None = date(1985, 4
 async def share(client, headers, assignment_id, **body):
     body.setdefault("advice", "We discussed this today. Keep a sleep diary for 2 weeks.")
     body.setdefault("resources", ["pain_stress", "tele_manas"])
+    body.setdefault("explained", True)
     return await client.post(f"{API}/psychosocial/assignments/{assignment_id}/share", json=body, headers=headers)
 
 
