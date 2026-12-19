@@ -167,6 +167,18 @@ export default function ScreenerPage() {
     headingRef.current?.focus();
   }, [phase.kind, itemIndex, qi]);
 
+  // On the optional question right after the scored ones, the support card sits
+  // above the question so a phone shows it without scrolling. The flag arrives
+  // after the answer is saved, so scroll to the top once when it first appears
+  // there. Other questions keep their normal focus and scroll.
+  const cardAbove = phase.kind === 'question' && flags.support && item !== null && !item.scored;
+  const scrolledForCard = useRef(false);
+  useEffect(() => {
+    if (!cardAbove || scrolledForCard.current) return;
+    scrolledForCard.current = true;
+    window.scrollTo({ top: 0 });
+  }, [cardAbove]);
+
   // Sequential, retried auto-save. The patient moves on at once; answers
   // are sent in order in the background (SRS 3.4 and 3.5).
   const drain = useCallback(async () => {
@@ -598,6 +610,8 @@ export default function ScreenerPage() {
           </div>
         </div>
 
+        {cardAbove ? <div className="mb-4">{support}</div> : null}
+
         <div key={item.id} className="animate-rise rounded-2xl border border-line bg-card p-5 shadow-card sm:p-7">
           {item.scored ? <p className="text-sm text-muted">{q.instrument.instructions}</p> : null}
           <h1
@@ -662,14 +676,14 @@ export default function ScreenerPage() {
                   ? t(qLang, 'save.done')
                   : ''}
           </p>
-          {q.instrument.licence_note ? (
-            <p data-testid="licence-note" className="mt-1 text-center text-[11px] leading-snug text-muted">
-              {q.instrument.licence_note}
-            </p>
-          ) : null}
         </div>
-        {/* Below the sticky buttons, so they never cover it. */}
-        {flags.support ? <div className="mt-4">{support}</div> : null}
+        {q.instrument.licence_note ? (
+          <p data-testid="licence-note" className="mt-2 text-center text-[11px] leading-snug text-muted">
+            {q.instrument.licence_note}
+          </p>
+        ) : null}
+        {/* Scored questions: below the sticky buttons, so they never cover it. */}
+        {flags.support && !cardAbove ? <div className="mt-4">{support}</div> : null}
       </div>
       {withdrawDialog}
     </Shell>

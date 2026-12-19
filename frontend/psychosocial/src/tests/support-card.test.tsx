@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calls, setRoutes, type Ctx } from './fake-api';
 import { nav } from './next-mock';
-import { installHindi } from './i18n-fixture';
+import { installHindi, localeFile, registryFile } from './i18n-fixture';
+import { testing } from '@/lib/i18n/runtime';
 import { CAPS, renderAs } from './harness';
 import ReportPage from '@/app/report/[token]/page';
 import ScreenerPage from '@/app/screener/[token]/page';
@@ -17,7 +18,7 @@ vi.mock('next/navigation', async () => (await import('./next-mock')).nextNavigat
 vi.mock('next/link', async () => (await import('./next-mock')).nextLinkMock);
 
 const A =
-  'Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at Sunrise Physio, +919876543210. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112.';
+  'Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at Sunrise Physio, +91 98765 43210. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112.';
 const A2 =
   'Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at Sunrise Physio. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112.';
 const B =
@@ -39,7 +40,7 @@ const hrefs = (root: HTMLElement) => within(root).getAllByRole('link').map((a) =
 
 describe('support card', () => {
   it('phone present: message A, clinic first, helpline second, 112 last', () => {
-    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+919876543210" />);
+    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+91 98765 43210" />);
     const card = screen.getByTestId('support-card');
     expect(card).toHaveTextContent(A);
     expect(hrefs(card)).toEqual(['tel:+919876543210', 'tel:14416', 'tel:112']);
@@ -68,16 +69,44 @@ describe('support card', () => {
     expect(telNumber('1234567890123456')).toBeNull();
   });
 
+  it('spaced phone: shown with spaces on one line, the tel: link has digits only', () => {
+    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+91 98765 43210" />);
+    const number = screen.getByTestId('support-phone');
+    expect(number.textContent).toBe('+91 98765 43210');
+    expect(number).toHaveClass('whitespace-nowrap');
+    expect(screen.getByRole('link', { name: 'Call your clinic' })).toHaveAttribute('href', 'tel:+919876543210');
+  });
+
+  it('left to right languages get no isolation characters', () => {
+    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+91 98765 43210" />);
+    expect(screen.getByTestId('support-card').textContent).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it.each(['ur', 'ar'])('right to left (%s): the number and the clinic name are isolated', (code) => {
+    const info = registryFile.languages.filter((l) => l.code === code);
+    installHindi(info);
+    for (const area of ['screener', 'report']) testing.setTexts(code, area, localeFile(code, area));
+    render(<SupportCard lang={code} clinic="Sunrise Physio" phone="+91 98765 43210" />);
+    expect(screen.getByTestId('support-phone').textContent).toBe('\u2066+91 98765 43210\u2069');
+    const text = screen.getByTestId('support-card').textContent!;
+    expect(text).toContain('\u2068Sunrise Physio\u2069');
+    expect(text).toContain('14416');
+    expect(screen.getByRole('link', { name: localeFile(code, 'screener')['support.callClinic'] })).toHaveAttribute(
+      'href',
+      'tel:+919876543210',
+    );
+  });
+
   it('button labels are at most 24 characters', () => {
-    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+919876543210" />);
+    render(<SupportCard lang="en" clinic="Sunrise Physio" phone="+91 98765 43210" />);
     for (const a of screen.getAllByRole('link')) expect(a.textContent!.trim().length).toBeLessThanOrEqual(24);
   });
 
   it('Hindi: the Hindi message with the clinic and phone filled in', () => {
-    render(<SupportCard lang="hi" clinic="Sunrise Physio" phone="+919876543210" />);
+    render(<SupportCard lang="hi" clinic="Sunrise Physio" phone="+91 98765 43210" />);
     const card = screen.getByTestId('support-card');
     expect(card).toHaveTextContent('Sunrise Physio');
-    expect(card).toHaveTextContent('+919876543210');
+    expect(card).toHaveTextContent('Sunrise Physio में अपने फ़िज़ियोथेरेपिस्ट से +91 98765 43210 पर संपर्क करें।');
     expect(card).toHaveTextContent('टेली-मानस (14416)');
     expect(card).toHaveTextContent('112');
   });
@@ -108,7 +137,7 @@ function screenerRoutes(opts: { answers?: Record<string, number>; flag?: boolean
       questionnaires: [{ instrument: phq9, status: opts.answers ? 'in_progress' : 'pending', answers: opts.answers ?? {} }],
       current_instrument_id: 'phq9',
       preferred_language: null,
-      clinic_phone: opts.phone === undefined ? '+919876543210' : opts.phone,
+      clinic_phone: opts.phone === undefined ? '+91 98765 43210' : opts.phone,
       show_support_contacts: opts.flag ?? false,
     },
     'POST /screener/tok/answers': ({ body }: Ctx) => ({
@@ -144,6 +173,50 @@ describe('screener page', () => {
     expect(card).toHaveTextContent(A);
     // the card never says why it is shown
     expect(card).not.toHaveTextContent(/answer|score|question 9/i);
+  });
+
+  it('on the optional question the card is above the question, and the page scrolls to the top once', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    setRoutes(screenerRoutes({}));
+    const user = userEvent.setup();
+    render(<ScreenerPage />);
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
+    await user.click(await screen.findByRole('radio', { name: 'opt 1' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    const card = await screen.findByTestId('support-card');
+    const heading = screen.getByRole('heading', { name: 'difficulty' });
+    expect(card.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(scroll).toHaveBeenCalledWith({ top: 0 });
+    // the licence line is in the page flow, not in the sticky button bar
+    const licence = screen.getByTestId('licence-note');
+    expect(licence.closest('.sticky')).toBeNull();
+  });
+
+  it('on a scored question (GAD-7 after PHQ-9) the card stays below the buttons, with no scroll', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const gad7 = { ...phq9, id: 'gad7', short_name: 'GAD-7', name: 'GAD-7', items: [{ id: 'gad7_1', number: 1, text: 'gad one', scored: true, options: null }] };
+    const routes = screenerRoutes({ answers: { phq9_9: 2 }, flag: true });
+    const page = routes['GET /screener/tok'] as Record<string, unknown>;
+    page.questionnaires = [
+      { instrument: phq9, status: 'completed', answers: { phq9_9: 2, phq9_10: 0 } },
+      { instrument: gad7, status: 'pending', answers: {} },
+    ];
+    page.current_instrument_id = 'gad7';
+    setRoutes(routes);
+    const user = userEvent.setup();
+    render(<ScreenerPage />);
+    const start = await screen.findByRole('button', { name: 'Start' }).catch(() => null);
+    if (start) await user.click(start);
+    const heading = await screen.findByRole('heading', { name: 'gad one' });
+    const card = screen.getByTestId('support-card');
+    const next = screen.getByRole('button', { name: /Next|Finish/ });
+    expect(heading.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(next.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const licence = screen.getByTestId('licence-note');
+    expect(licence.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(licence.closest('.sticky')).toBeNull();
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it('a question 9 answer of 0 does not show the card before the end', async () => {
@@ -205,7 +278,7 @@ describe('report page', () => {
         advice: null,
         summary: [],
         resources: [],
-        clinic_phone: '+919876543210',
+        clinic_phone: '+91 98765 43210',
       },
     });
     render(<ReportPage />);
