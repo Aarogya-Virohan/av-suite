@@ -34,6 +34,8 @@ Texts marked **Sensitive** need a trained reviewer, not only a translator:
   the whole consent block in English with a notice.
 * **PHQ-9 / GAD-7 questions and answers**: use only the official published translation.
   Without it the whole questionnaire is shown in English with a notice.
+* Hindi (`hi`) has both: the approved consent text and the official PHQ-9 / GAD-7
+  translation (docs/screening/Decisions.md, S-D-042), so a Hindi patient sees no notice.
 * **score**: the sentence a patient reads about a score band. No diagnosis, no judgement.
 
 ## Length limits
@@ -121,8 +123,6 @@ limit for buttons.
 * `phq9.blurb`: Name and one-line description of a questionnaire. English: "Mood, energy, sleep and interest in things."
 * `gad7.title`: Name and one-line description of a questionnaire. English: "Worry and nervousness"
 * `gad7.blurb`: Name and one-line description of a questionnaire. English: "How often worry or tension has bothered you."
-* `dass21.title`: Name and one-line description of a questionnaire. English: "Stress, worry and mood"
-* `dass21.blurb`: Name and one-line description of a questionnaire. English: "A wider look at stress, tension and low mood."
 * `between.title`: Screen between two questionnaires. English: "Thank you, that part is done"
 * `between.next.other`: Screen between two questionnaires. English: "Next: {title}. {count} questions, about {minutes} minutes."
 * `between.continue`: Screen between two questionnaires. (button, max 24 characters) English: "Continue"

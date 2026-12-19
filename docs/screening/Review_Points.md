@@ -2,7 +2,7 @@
 
 One place to see what was decided and what must be looked at again, and when. Details stay in Decisions.md (S-D), Known_Limitations.md (S-L) and Pending.md (P). This file links to them and does not repeat them. Update it in the same commit as any new decision or limitation.
 
-Last updated: 10 Nov 2026 (S-D-040; P-08, P-14 and the deploy rows checked against `release/crm-oct` 68adf0d).
+Last updated: 17 Dec 2026 (S-D-041). Before: 10 Nov 2026 (S-D-040; P-08, P-14 and the deploy rows checked against `release/crm-oct` 68adf0d).
 
 ## 1. Decision index
 
@@ -13,10 +13,10 @@ Status: **Onkar** = decided by Onkar. **Founders** = decided by the founders on 
 | S-D-001 | Branch from `dev` at 770bc875 | Onkar |
 | S-D-002 | Reuse product key `psycho-social-screening` | Sign-off |
 | S-D-003 | Pure, versioned scoring engine in `backend/app/screening/` | Onkar |
-| S-D-004 | Published instrument wording, one DASS-21 instruction adapted for screens | Sign-off |
+| S-D-004 | Published instrument wording, one DASS-21 instruction adapted for screens (DASS-21 part removed, S-D-041) | Sign-off |
 | S-D-005 | PHQ-9 item 9 above 0 sets the risk flag and forces referral | Founders (F1 = 1A) |
 | S-D-006 | Difficulty question kept, not scored | Sign-off |
-| S-D-007 | DASS-21 fully scored and validated | Onkar |
+| S-D-007 | DASS-21 fully scored and validated (removed, S-D-041) | Onkar |
 | S-D-008 | Lowest PHQ-9 and GAD-7 band labelled "None-minimal" | Sign-off |
 | S-D-009 | Patients are not product-gated | Fact |
 | S-D-010 | One link, one session per screener, token stored only as a hash | Sign-off |
@@ -50,6 +50,7 @@ Status: **Onkar** = decided by Onkar. **Founders** = decided by the founders on 
 | S-D-038 | Warning before sending the same screener again within 14 days | Sign-off |
 | S-D-039 | Provider-shared report: advice, plain score summary, resources; year of birth check | Founders (F2 follow-up), checks Sign-off |
 | S-D-040 | Next.js 16.4.5, same release as the CRM; production audit 0 | Onkar |
+| S-D-041 | DASS-21 fully removed (0 rows on production and staging) | Founders |
 
 ## 2. Before merge and deploy
 

@@ -69,11 +69,36 @@ class ConsentText:
         )
 
 
-# Approved wording per language code. Only English is approved today. A language
-# is added here, word for word, only after the founders approve it; the code
-# must also be in the registry (app/i18n/registry.json) to be offered.
+# Approved wording per language code: English, and Hindi (approved by the
+# founders, confirmed by Onkar on 18 Dec 2026; S-D-042). A language is added
+# here, word for word, only after the founders approve it; the code must also
+# be in the registry (app/i18n/registry.json) to be offered.
 CONSENT_TEXTS: dict[str, ConsentText] = {
     "en": ConsentText(CONSENT_TITLE, CONSENT_PARAGRAPHS),
+    "hi": ConsentText(
+        "शुरू करने से पहले",
+        (
+            "आपके फ़िज़ियोथेरेपिस्ट ने आपसे कुछ छोटे सवालों के जवाब माँगे हैं। "
+            "ये सवाल इस बारे में हैं कि इन दिनों आपको कैसा लग रहा है। तनाव, "
+            "चिंता और उदासी का असर शरीर की सेहत और ठीक होने पर भी पड़ सकता है। "
+            "आपके जवाबों से उन्हें आपके इलाज की बेहतर योजना बनाने में मदद "
+            "मिलेगी।",
+            "हम क्या जानकारी लेते हैं: इन सवालों के आपके जवाब और जवाब देने की "
+            "तारीख।",
+            "इसका इस्तेमाल कैसे होता है: आपके जवाबों का स्कोर अपने आप बनता है "
+            "और सुरक्षित तरीके से आपके फ़िज़ियोथेरेपिस्ट को आपके इलाज के "
+            "रिकॉर्ड में दिखता है। यह सिर्फ़ शुरुआती जाँच है, जिससे इलाज में "
+            "मदद मिलती है। इससे किसी बीमारी का पता नहीं चलता।",
+            "इसे कौन देख सकता है: सिर्फ़ आपका इलाज करने वाले फ़िज़ियोथेरेपिस्ट "
+            "और आप। फ्रंट डेस्क का स्टाफ आपके जवाब या स्कोर नहीं देख सकता। आपकी "
+            "साफ़ अनुमति के बिना यह जानकारी क्लिनिक से बाहर किसी को नहीं दी "
+            "जाती।",
+            "आपकी मर्ज़ी: जवाब देना पूरी तरह आपकी मर्ज़ी है। आप कभी भी रुक सकते "
+            "हैं और इसी पेज से अपनी सहमति वापस ले सकते हैं। सहमति वापस लेने पर "
+            "आपको नए सवाल नहीं भेजे जाएँगे। आप अपने फ़िज़ियोथेरेपिस्ट से अपने "
+            "पुराने जवाब हटाने के लिए भी कभी भी कह सकते हैं।",
+        ),
+    ),
 }
 
 

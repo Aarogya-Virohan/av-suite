@@ -1,8 +1,9 @@
 """LANG-1: the patient picks a language on the public pages.
 
-Texts that need the founders' or the publisher's approval are empty today, so
-those tests put in clearly fake placeholder text ("HI-TEST ...") and never a
-real translation. What must hold: English stays word for word, scores do not
+Texts that need the founders' or the publisher's approval: Hindi has them
+since LANG-HI (tests/screening/test_language_hi.py checks the real texts).
+Tests here put in clearly fake placeholder text ("HI-TEST ...") and use
+Bengali ("bn") as the language without approved texts. What must hold: English stays word for word, scores do not
 depend on language, a half-filled language is never shown, and the stored
 consent version tells which wording the patient saw.
 """
@@ -118,8 +119,11 @@ async def test_english_consent_version_and_text_are_exactly_today_s():
     assert len(CONSENT_PARAGRAPHS) == 5
     assert consent_for(None)[:2] == ("en", CONSENT_TEXT_VERSION)
     assert consent_for("en")[2].paragraphs == CONSENT_PARAGRAPHS
-    assert allowed_versions() == {CONSENT_TEXT_VERSION}  # Hindi is empty until approved
-    assert consent_for("hi")[:2] == ("en", CONSENT_TEXT_VERSION)  # asked in Hindi, served English
+    # LANG-HI: Hindi is approved, so its version is allowed too and Hindi is served in Hindi.
+    assert allowed_versions() == {CONSENT_TEXT_VERSION, HI_VERSION}
+    assert consent_for("hi")[:2] == ("hi", HI_VERSION)
+    # A language without an approved text: asked in Bengali, served English.
+    assert consent_for("bn")[:2] == ("en", CONSENT_TEXT_VERSION)
 
 
 async def test_consent_versions_fit_the_column_and_follow_the_language(monkeypatch):
@@ -140,9 +144,10 @@ async def test_a_half_filled_language_counts_as_empty(monkeypatch):
         assert consent_for("hi")[0] == "en"
 
 
-async def test_empty_hindi_version_is_refused_and_english_still_works(client, db_session, env, therapist_auth_headers):
-    patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="hi")
-    refused = await client.post(f"{API}/screener/{token}/consent", json={"text_version": HI_VERSION})
+async def test_empty_language_version_is_refused_and_english_still_works(client, db_session, env, therapist_auth_headers):
+    # LANG-HI: Hindi now has an approved text; Bengali has none, so it plays the empty language.
+    patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
+    refused = await client.post(f"{API}/screener/{token}/consent", json={"text_version": version_for("bn")})
     assert refused.status_code == 409 and code_of(refused) == "CONSENT_TEXT_CHANGED"
     assert (await db_session.scalar(select(PsychosocialConsent).where(PsychosocialConsent.patient_id == patient.id))) is None
     await consent(client, token)  # English, as before
@@ -221,15 +226,16 @@ async def test_public_response_adds_only_a_language_code(client, db_session, env
     }
 
 
-async def test_unapproved_hindi_shows_english_text_and_says_which_language_it_is(
+async def test_unapproved_language_shows_english_text_and_says_which_language_it_is(
     client, db_session, env, therapist_auth_headers
 ):
-    _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="hi")
-    for query in ("", "?lang=hi", "?lang=hi-IN", "?lang=zz9", "?lang=en"):
+    # LANG-HI: Hindi is approved now; Bengali has no approved texts.
+    _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
+    for query in ("", "?lang=bn", "?lang=bn-IN", "?lang=zz9", "?lang=en"):
         data = (await client.get(f"{API}/screener/{token}{query}")).json()["data"]
         assert data["consent"]["language"] == "en" and data["consent"]["title"] == CONSENT_TITLE, query
         assert {q["instrument"]["language"] for q in data["questionnaires"]} == {"en"}, query
-        assert data["preferred_language"] == "hi"
+        assert data["preferred_language"] == "bn"
 
 
 async def test_a_language_without_a_dictionary_is_remembered_but_served_in_english(
@@ -241,6 +247,7 @@ async def test_a_language_without_a_dictionary_is_remembered_but_served_in_engli
 
 
 async def test_official_translation_is_used_only_when_complete(client, db_session, env, therapist_auth_headers, monkeypatch):
+    # LANG-HI: Hindi is complete for both now; Bengali has no official texts, so only PHQ-9 gets a fake one.
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers)
     data = (await client.get(f"{API}/screener/{token}")).json()["data"]
     version = data["questionnaires"][0]["instrument"]["version"]
@@ -255,18 +262,18 @@ async def test_official_translation_is_used_only_when_complete(client, db_sessio
         item_options=full.item_options,
     )
     assert is_complete(phq9, full) and not is_complete(phq9, partial)
-    monkeypatch.setitem(tr_mod.TRANSLATIONS, ("phq9", version, "hi"), partial)
-    shown = (await client.get(f"{API}/screener/{token}?lang=hi")).json()["data"]["questionnaires"][0]["instrument"]
+    monkeypatch.setitem(tr_mod.TRANSLATIONS, ("phq9", version, "bn"), partial)
+    shown = (await client.get(f"{API}/screener/{token}?lang=bn")).json()["data"]["questionnaires"][0]["instrument"]
     assert shown["language"] == "en" and shown["items"][0]["text"] == phq9.items[0].text
 
-    monkeypatch.setitem(tr_mod.TRANSLATIONS, ("phq9", version, "hi"), full)
-    data = (await client.get(f"{API}/screener/{token}?lang=hi")).json()["data"]
+    monkeypatch.setitem(tr_mod.TRANSLATIONS, ("phq9", version, "bn"), full)
+    data = (await client.get(f"{API}/screener/{token}?lang=bn")).json()["data"]
     phq, gad = (q["instrument"] for q in data["questionnaires"])
-    assert phq["language"] == "hi" and phq["instructions"] == "HI-TEST instructions"
+    assert phq["language"] == "bn" and phq["instructions"] == "HI-TEST instructions"
     assert [i["text"] for i in phq["items"]] == [f"HI-TEST {i.id}" for i in phq9.items]
     assert [i["id"] for i in phq["items"]] == [i.id for i in phq9.items]  # ids never change
     assert [o["value"] for o in phq["options"]] == [o.value for o in phq9.options]  # values never change
-    assert gad["language"] == "en"  # each questionnaire is whole in one language
+    assert gad["language"] == "en"  # no Bengali GAD-7: each questionnaire is whole in one language
     # English on request, even with Hindi present
     assert (await client.get(f"{API}/screener/{token}?lang=en")).json()["data"]["questionnaires"][0]["instrument"]["language"] == "en"
 
@@ -306,7 +313,9 @@ async def test_reconsent_page_follows_language(client, db_session, env, therapis
     await db_session.commit()
     token = token_from(await request_link(client, therapist_auth_headers, patient.id))
     data = (await client.get(f"{API}/screener/reconsent/{token}")).json()["data"]
-    assert data["preferred_language"] == "hi" and data["consent"]["language"] == "en"  # Hindi text not approved yet
+    # LANG-HI: the approved Hindi text is served.
+    assert data["preferred_language"] == "hi" and data["consent"]["language"] == "hi"
+    assert data["consent"]["title"] == consent_mod.CONSENT_TEXTS["hi"].title and data["consent"]["text_version"] == HI_VERSION
 
     monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "hi", fake_hi_consent())
     data = (await client.get(f"{API}/screener/reconsent/{token}")).json()["data"]

@@ -355,7 +355,7 @@ export default function PatientPage() {
                   <div className="mt-3 space-y-3">
                     {s.scales.map((scale) => (
                       <div key={scale.scale_id}>
-                        {s.scales.length > 1 ? <p className="mb-1 text-xs text-muted">{scale.label.replace('DASS-21 ', '')} · {scale.score}</p> : <p className="mb-1 font-display text-2xl font-bold tabular-nums text-ink">{scale.score}<span className="ml-1 text-sm font-semibold text-muted">/ {scale.max_score}</span></p>}
+                        {s.scales.length > 1 ? <p className="mb-1 text-xs text-muted">{scale.label} · {scale.score}</p> : <p className="mb-1 font-display text-2xl font-bold tabular-nums text-ink">{scale.score}<span className="ml-1 text-sm font-semibold text-muted">/ {scale.max_score}</span></p>}
                         <SeverityIndicator instrumentId={s.instrument_id} scale={scale} />
                       </div>
                     ))}

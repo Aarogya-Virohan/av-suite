@@ -120,12 +120,16 @@ def test_summary_wording(instrument, values, phrase):
         assert word not in line.phrase.lower()
 
 
-def test_retired_instrument_is_not_shareable():
+def test_retired_instrument_is_not_shareable(monkeypatch):
+    from app.screening import share
     from app.screening.registry import LATEST
 
-    inst = LATEST["dass21"]
+    inst = LATEST["gad7"]
+    responses = {item.id: 0 for item in inst.scored_items}
+    assert summary_line("gad7", inst.version, responses).score == 0
+    monkeypatch.setattr(share, "RETIRED", frozenset({"gad7"}))
     with pytest.raises(ValueError):
-        summary_line("dass21", inst.version, {item.id: 0 for item in inst.items})
+        summary_line("gad7", inst.version, responses)
 
 
 @pytest.mark.parametrize(

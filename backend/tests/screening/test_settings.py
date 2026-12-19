@@ -16,6 +16,7 @@ from app.models.psychosocial import PsychosocialClinicSetting
 from app.screening.registry import list_instruments
 from app.screening.scoring import score_scale
 from app.screening.thresholds import thresholds_for
+from tests.screening.made_up_instrument import MADE_UP
 from tests.screening.conftest import API, entitle, make_patient, set_overrides
 from tests.screening.test_api import code_of
 from tests.screening.test_schedules import schedules_of, send
@@ -63,19 +64,27 @@ def test_threshold_view_matches_published_referral_rules():
     assert (phq9.referral_band, phq9.referral_min_score) == ("Moderate", 10)
     gad7 = views["gad7"].scales[0]
     assert (gad7.referral_band, gad7.referral_min_score) == ("Moderate", 10)
-    dass = {s.scale_id: (s.referral_band, s.referral_min_score) for s in views["dass21"].scales}
-    assert dass == {"depression": ("Severe", 21), "anxiety": ("Severe", 15), "stress": ("Severe", 26)}
 
     [rule] = views["phq9"].risk_rules
     assert (rule.item_number, rule.min_value, rule.min_label) == (9, 1, "Several days")
-    assert views["gad7"].risk_rules == () and views["dass21"].risk_rules == ()
+    assert views["gad7"].risk_rules == ()
     for view in views.values():
         assert view.source
 
 
+def test_threshold_view_shows_every_scale_of_a_questionnaire_with_several_scales(made_up):
+    view = thresholds_for(made_up)
+    assert [(s.scale_id, s.max_score, s.referral_band, s.referral_min_score) for s in view.scales] == [
+        ("alpha", 12, "High", 8),
+        ("beta", 6, "High", 5),
+    ]
+    assert [b.refers for b in view.scales[0].bands] == [False, False, True]
+    assert view.risk_rules == ()
+
+
 def test_threshold_view_agrees_with_the_scoring_engine_at_every_score():
     """What the admin is shown must be exactly what scoring does."""
-    for inst in list_instruments():
+    for inst in [*list_instruments(), MADE_UP]:
         view = {s.scale_id: s for s in thresholds_for(inst).scales}
         for scale in inst.scales:
             shown = view[scale.id]
@@ -101,7 +110,6 @@ async def test_admin_reads_settings_with_fixed_thresholds(client, env, clean_set
     data = res.json()["data"]
     assert data["thresholds_editable"] is False
     rows = by_id(data)
-    # DASS-21 is retired (S-D-031): no longer configurable.
     assert list(rows) == ["phq9", "gad7"]
     for row in rows.values():
         assert row["default_repeat_weeks"] is None

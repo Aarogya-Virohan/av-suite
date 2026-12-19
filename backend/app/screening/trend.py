@@ -21,7 +21,7 @@ import uuid
 from app.screening.registry import get_instrument
 
 # Display order on screen and in the report.
-INSTRUMENT_ORDER = ("phq9", "gad7", "dass21")
+INSTRUMENT_ORDER = ("phq9", "gad7")
 
 
 class SessionLike(Protocol):

@@ -1,7 +1,7 @@
 """Tool 03 Psycho-Social Screening tables.
 
 One assignment is one patient link. It holds a hashed access token and one
-session per instrument (PHQ-9, GAD-7, DASS-21). Sessions keep the raw
+session per instrument (PHQ-9, GAD-7). Sessions keep the raw
 responses, the instrument id and version, and the computed result, so a
 result can always be re-derived and explained.
 

@@ -21,7 +21,7 @@ from app.models.psychosocial import (
     PsychosocialConsent,
     PsychosocialSession,
 )
-from app.screening import rate_limit, registry
+from app.screening import rate_limit
 from app.services.platform_rate_limit import clear_all_limits
 from app.screening.consent import CONSENT_TEXT_VERSION
 from app.services.psychosocial import hash_token, utcnow
@@ -298,28 +298,6 @@ async def test_second_session_shows_baseline(client, db_session, env, therapist_
     assert d["baseline"]["session_id"] == ids[0]
     assert d["baseline"]["scales"][0]["score"] == 27
     assert d["session"]["scales"][0]["score"] == 8
-
-
-async def test_dass21_severe_subscale_refers(client, db_session, env, therapist_auth_headers, monkeypatch):
-    # DASS-21 is retired for new links (S-D-031). A link sent before that
-    # must still be answerable and scored, so send it with retirement off.
-    monkeypatch.setattr(registry, "RETIRED", frozenset())
-    patient = await make_patient(db_session, env["clinic"].id)
-    token = token_of(await assign(client, therapist_auth_headers, patient.id, ["dass21"]))
-    monkeypatch.undo()
-    assert not registry.is_sendable("dass21")
-    await consent(client, token)
-    values = [0] * 21
-    for n in (2, 4, 7, 9, 15, 19, 20):  # anxiety items
-        values[n - 1] = 1
-    values[1] = 3  # item 2 -> anxiety raw 9 -> 18 Severe
-    await answer_all(client, token, "dass21", values)
-    out = (await submit(client, token, "dass21")).json()["data"]
-    assert out["show_referral_message"] is True and out["show_support_contacts"] is False
-    session = await db_session.scalar(select(PsychosocialSession).where(PsychosocialSession.patient_id == patient.id))
-    await db_session.refresh(session)
-    anxiety = next(s for s in session.result["scales"] if s["scale_id"] == "anxiety")
-    assert (anxiety["raw_sum"], anxiety["score"], anxiety["band_label"]) == (9, 18, "Severe")
 
 
 async def test_partial_risk_visible_before_submit(client, db_session, env, therapist_auth_headers):
