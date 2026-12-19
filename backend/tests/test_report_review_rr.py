@@ -46,12 +46,25 @@ def test_rx_safety_block_names_the_patient():
     html = rx.build_prescription_html(render.rx_doc())
     assert "Prepared for Kavita Sharma only; please do not share." in html
     assert "Stop and contact your physiotherapist if you feel sharp or increasing pain" in html
-    assert "For chest pain or breathlessness, call 112." in html
+    assert (
+        "For chest pain or breathlessness, stop exercising and go to the nearest emergency department, "
+        "or call 112." in html
+    )
 
 
 def test_psychosocial_support_box_and_flag_text():
     html = render.psy_html()
-    assert "Need support now? Tele-MANAS 14416 or 1-800-891-4416 (free, 24x7) · Emergency 112." in html
+    assert (
+        "Support is always available to you. For any question, or if you do not feel well, please contact "
+        "your healthcare provider at Sukoon Physiotherapy &amp; Rehabilitation Centre, +91 98110 42375. "
+        "If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health "
+        "helpline, open 24 hours. In an emergency, call 112." in html
+    )
+    assert (
+        "Try these simple activities to relax and rebuild your focus: slow, deep breathing; a few minutes "
+        "of mindfulness; noticing your thoughts and feelings without judging them" in html
+    )
+    assert "Need support now?" not in html and "1-800" not in html
     assert "Instruments: PHQ-9 and GAD-7, about the last two weeks." in html
     assert "Do not start, change or stop any prescribed medicine based on this summary." in html
     assert "Self-harm answer" not in html

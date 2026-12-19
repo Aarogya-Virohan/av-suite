@@ -2,16 +2,17 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Clock, CloudOff, HeartHandshake, Loader2, Phone, ShieldCheck } from 'lucide-react';
+import { Check, CheckCircle2, Clock, CloudOff, Loader2, ShieldCheck } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { PATIENT_TITLES } from '@/lib/severity';
 import { around, dateText, supportedLang, t, tp, type Lang, type MessageKey } from '@/lib/i18n';
 import { usePatientLanguage } from '@/lib/i18n/use-language';
-import type { InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
+import type { AnswerResult, InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
 import { BlockNotice, Shell, errorClinic, errorCopy } from '@/components/screening/public';
 import { LinkStopped } from '@/components/screening/LinkStopped';
+import { SupportCard } from '@/components/screening/SupportCard';
 
 type Phase =
   | { kind: 'loading' }
@@ -40,36 +41,6 @@ function firstOpenItem(q: ScreenerQuestionnaire): number {
 
 function scoredDone(q: ScreenerQuestionnaire): boolean {
   return q.instrument.items.every((it) => !it.scored || it.id in q.answers);
-}
-
-function SupportCard({ lang }: { lang: Lang }) {
-  const [beforeLink, afterLink] = around(t(lang, 'support.emergency'), 'link');
-  return (
-    <section aria-labelledby="support-h" className="rounded-2xl border border-logo-teal/40 bg-logo-teal-wash p-5 text-ink">
-      <div className="flex items-center gap-2 text-logo-teal-ink">
-        <HeartHandshake className="h-5 w-5" aria-hidden="true" />
-        <h2 id="support-h" className="font-display text-[17px] font-bold">
-          {t(lang, 'support.title')}
-        </h2>
-      </div>
-      <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-        {t(lang, 'support.body')}
-      </p>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <a href="tel:14416" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-logo-teal-ink font-semibold text-white">
-          <Phone className="h-4 w-4" aria-hidden="true" /> {t(lang, 'support.call')}
-        </a>
-        <a href="tel:18008914416" className="flex h-12 items-center justify-center gap-2 rounded-xl border border-logo-teal-ink bg-card font-semibold text-logo-teal-ink">
-          <Phone className="h-4 w-4" aria-hidden="true" /> 1-800-891-4416
-        </a>
-      </div>
-      <p className="mt-3 text-sm text-ink-2">
-        {beforeLink}
-        <a href="tel:112" className="font-semibold underline">112</a>
-        {afterLink}
-      </p>
-    </section>
-  );
 }
 
 export default function ScreenerPage() {
@@ -102,6 +73,8 @@ export default function ScreenerPage() {
 
   const apply = useCallback((s: ScreenerState) => {
     setState(s);
+    // The server decides from the saved answers, so the card survives a reload.
+    setFlags((f) => ({ support: f.support || s.show_support_contacts }));
     const idx = Math.max(0, s.questionnaires.findIndex((q) => q.instrument.id === s.current_instrument_id));
     setQi(idx);
     setSelected(null);
@@ -205,12 +178,14 @@ export default function ScreenerPage() {
         for (;;) {
           setSaveState(attempt === 0 ? 'saving' : 'retrying');
           try {
-            await publicApi.post(`/screener/${token}/answers`, {
+            const saved = await publicApi.post<AnswerResult>(`/screener/${token}/answers`, {
               instrument_id: next.instrumentId,
               item_id: next.itemId,
               value: next.value,
             });
             queue.current.shift();
+            // Once shown, the card stays until the form ends.
+            if (saved?.show_support_contacts) setFlags({ support: true });
             break;
           } catch (err) {
             const e = err as ApiError;
@@ -293,7 +268,7 @@ export default function ScreenerPage() {
       await drain();
       if (queue.current.length) return;
       const res = await publicApi.post<SubmitResult>(`/screener/${token}/submit`, { instrument_id: q.instrument.id });
-      setFlags({ support: res.show_support_contacts });
+      if (res.show_support_contacts) setFlags({ support: true });
       const qs = state.questionnaires.map((x, i) => (i === qi ? { ...x, status: 'completed' as const } : x));
       setState({ ...state, questionnaires: qs });
       if (res.assignment_complete || !res.next_instrument_id) {
@@ -464,6 +439,7 @@ export default function ScreenerPage() {
     minutes: PATIENT_TITLES[id].minutes,
   });
   const title = titleOf(q.instrument.id, qLang);
+  const support = <SupportCard lang={lang} clinic={state.clinic_name} phone={state.clinic_phone} />;
   const partLabel = multi ? t(qLang, 'intro.part', { n: qi + 1, total: state.questionnaires.length }) : null;
 
   if (phase.kind === 'intro') {
@@ -498,6 +474,7 @@ export default function ScreenerPage() {
             {t(qLang, 'intro.start')}
           </Button>
         </div>
+        {flags.support ? <div className="mt-4">{support}</div> : null}
         {withdrawDialog}
       </Shell>
     );
@@ -538,7 +515,7 @@ export default function ScreenerPage() {
               {t(nextLang, 'between.continue')}
             </Button>
           </div>
-          {flags.support ? <SupportCard lang={lang} /> : null}
+          {flags.support ? support : null}
         </div>
         {withdrawDialog}
       </Shell>
@@ -556,11 +533,11 @@ export default function ScreenerPage() {
             <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-2xl font-bold text-ink outline-none">
               {t(lang, 'done.title')}
             </h1>
-            {/* Founders' decision F2: the same calm message for everyone, no hint of a
-                result. Only a risk answer adds the support card below. */}
+            {/* Founders' decision F2 and S-D-043: the same calm message and the same
+                support card for every patient, whatever the score. No hint of a result. */}
             <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t(lang, 'done.body')}</p>
           </div>
-          {flags.support ? <SupportCard lang={lang} /> : null}
+          {support}
         </div>
       </Shell>
     );
@@ -586,6 +563,7 @@ export default function ScreenerPage() {
             {t(qLang, 'submit.send')}
           </Button>
         </div>
+        {flags.support ? <div className="mt-4">{support}</div> : null}
         {withdrawDialog}
       </Shell>
     );
@@ -684,7 +662,14 @@ export default function ScreenerPage() {
                   ? t(qLang, 'save.done')
                   : ''}
           </p>
+          {q.instrument.licence_note ? (
+            <p data-testid="licence-note" className="mt-1 text-center text-[11px] leading-snug text-muted">
+              {q.instrument.licence_note}
+            </p>
+          ) : null}
         </div>
+        {/* Below the sticky buttons, so they never cover it. */}
+        {flags.support ? <div className="mt-4">{support}</div> : null}
       </div>
       {withdrawDialog}
     </Shell>

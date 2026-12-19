@@ -352,6 +352,10 @@ class ScreenerOut(BaseModel):
     current_instrument_id: str | None
     # The patient's saved language code, if any. Nothing else about the patient.
     preferred_language: str | None = None
+    # The clinic's phone for the support message (digits and a leading + only), or None.
+    clinic_phone: str | None = None
+    # A saved risk answer: the support card shows from the next screen on. Boolean only.
+    show_support_contacts: bool = False
 
 
 class ConsentRequest(BaseModel):
@@ -372,6 +376,8 @@ class AnswerOut(BaseModel):
     total_items: int
     next_item_id: str | None
     ready_to_submit: bool
+    # Same flag as ScreenerOut, from the saved answers (never says which answer).
+    show_support_contacts: bool = False
 
 
 class SubmitRequest(BaseModel):
@@ -605,6 +611,8 @@ class ShareCreate(BaseModel):
     resources: list[str] = Field(default_factory=list, max_length=20)
     custom_links: list[CustomLinkIn] = Field(default_factory=list, max_length=10)
     expires_in_days: int = Field(default=30, ge=1, le=30)
+    # The provider confirms they explained the result to the patient.
+    explained: bool = False
 
 
 class ShareOut(BaseModel):
@@ -665,3 +673,5 @@ class ReportOut(BaseModel):
     advice: str | None
     summary: list[ReportLineOut]
     resources: list[ReportLinkOut]
+    # The clinic's phone for the support message (digits and a leading + only), or None.
+    clinic_phone: str | None = None

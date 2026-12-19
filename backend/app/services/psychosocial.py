@@ -935,6 +935,20 @@ def risk_answered(session: PsychosocialSession) -> bool:
     return any(responses.get(rule.item_id, 0) >= rule.min_value for rule in instrument.risk_item_rules)
 
 
+def show_support(sessions) -> bool:
+    """Support card from the next screen on: a saved risk answer (PHQ-9 item 9
+    at 1 or more), in a screener in progress or completed. Same rule as the
+    staff side (risk_item_rules); the page never learns which answer it was."""
+    return any(s.status in ("in_progress", "completed") and risk_answered(s) for s in sessions)
+
+
+async def show_support_for(db: AsyncSession, assignment_id: uuid.UUID) -> bool:
+    rows = (
+        await db.scalars(select(PsychosocialSession).where(PsychosocialSession.assignment_id == assignment_id))
+    ).all()
+    return show_support(rows)
+
+
 def needs_priority_review(session: PsychosocialSession) -> bool:
     """Completed with the risk flag, or a risk answer left unsubmitted.
 
@@ -1384,6 +1398,25 @@ async def submit_session(db: AsyncSession, token: str, instrument_id: str) -> Ps
 async def clinic_name(db: AsyncSession, clinic_id: uuid.UUID) -> str:
     clinic = await db.get(Clinic, clinic_id)
     return clinic.name if clinic else ""
+
+
+def usable_phone(raw: str | None) -> str | None:
+    """The clinic phone as a tel: number: digits and a leading + only.
+
+    None when no usable number is left (the support message then names the
+    clinic without a phone and shows no clinic call button).
+    """
+    text = (raw or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if not 6 <= len(digits) <= 15:
+        return None
+    return ("+" if text.startswith("+") else "") + digits
+
+
+async def clinic_phone(db: AsyncSession, clinic_id: uuid.UUID) -> str | None:
+    """The clinic's own phone for the patient support message, or None."""
+    clinic = await db.get(Clinic, clinic_id)
+    return usable_phone(clinic.phone) if clinic else None
 
 
 async def user_names(db: AsyncSession, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
