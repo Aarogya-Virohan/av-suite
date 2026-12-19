@@ -23,6 +23,8 @@ export interface User {
   is_active: boolean;
   /** BE-1: effective tool state, e.g. {"exercise-library": true}. Missing on older APIs. */
   tools?: Partial<Record<'psycho-social-screening' | 'exercise-library' | 'posture-tool', boolean>>;
+  /** The clinic owner. Only the owner changes this account. */
+  is_owner?: boolean;
   created_at?: string;
   updated_at?: string;
 }
