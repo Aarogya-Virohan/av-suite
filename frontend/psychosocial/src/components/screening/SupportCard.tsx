@@ -1,10 +1,12 @@
 import { HeartHandshake, Phone } from 'lucide-react';
-import { t, type Lang } from '@/lib/i18n';
+import { around, t, type Lang } from '@/lib/i18n';
+import { directionOf } from '@/lib/i18n/runtime';
 
 /**
  * The clinic phone as a tel: number: digits and a leading + only (6 to 15
- * digits), or null. The server applies the same rule; this keeps the link safe
- * whatever arrives.
+ * digits), or null. The server sends the phone spaced for reading
+ * (+91 98100 12345) and applies the same rule; this keeps the link clean and
+ * safe whatever arrives.
  */
 export function telNumber(phone: string | null | undefined): string | null {
   const text = (phone ?? '').trim();
@@ -31,7 +33,16 @@ export function SupportCard({
   activities?: boolean;
 }) {
   const tel = telNumber(phone);
-  const message = tel ? t(lang, 'support.message', { clinic, phone: tel }) : t(lang, 'support.messageNoPhone', { clinic });
+  // Right to left (Urdu, Arabic): isolate the clinic name (FSI..PDI) and the
+  // number (LRI..PDI) so the parts of a spaced number keep their order. Left to
+  // right languages get no extra characters.
+  const rtl = directionOf(lang) === 'rtl';
+  const clinicText = rtl ? `\u2068${clinic}\u2069` : clinic;
+  const shown = tel ? (phone ?? '').trim() : '';
+  const phoneText = rtl ? `\u2066${shown}\u2069` : shown;
+  const [beforePhone, afterPhone] = tel
+    ? around(t(lang, 'support.message', { clinic: clinicText }), 'phone')
+    : [t(lang, 'support.messageNoPhone', { clinic: clinicText }), ''];
   const button =
     'flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-center font-semibold';
   return (
@@ -43,7 +54,14 @@ export function SupportCard({
       <div className="flex gap-3">
         <HeartHandshake className="mt-0.5 h-5 w-5 shrink-0 text-logo-teal-ink" aria-hidden="true" />
         <p id="support-msg" className="text-[15px] leading-relaxed text-ink-2">
-          {message}
+          {beforePhone}
+          {tel ? (
+            // dir="ltr" also isolates the number in the browser's own bidi handling.
+            <span data-testid="support-phone" dir="ltr" className="whitespace-nowrap">
+              {phoneText}
+            </span>
+          ) : null}
+          {afterPhone}
         </p>
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-3">
