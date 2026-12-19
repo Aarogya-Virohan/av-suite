@@ -230,7 +230,10 @@ async def test_three_answers_in_hindi_then_english_keeps_answers_and_scores_righ
 # ---------------------------------------------------------------------------
 # English and the staff side stay as they were
 # ---------------------------------------------------------------------------
-async def test_english_output_is_unchanged():
+async def test_english_output_is_unchanged(monkeypatch):
+    # Bengali stands for "a language without questionnaire texts": its LANG-FORMS entries are removed here.
+    for instrument_id in ("phq9", "gad7"):
+        monkeypatch.delitem(TRANSLATIONS, (instrument_id, "1.0.0", "bn"), raising=False)
     assert CONSENT_TEXT_VERSION == "2026-12-19.pilot3" and CONSENT_TITLE == "Before you start"
     assert consent_for("en") == ("en", CONSENT_TEXT_VERSION, consent_mod.CONSENT_TEXTS["en"])
     assert consent_mod.CONSENT_TEXTS["en"].paragraphs == CONSENT_PARAGRAPHS
