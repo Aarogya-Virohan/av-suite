@@ -352,7 +352,8 @@ class ScreenerOut(BaseModel):
     current_instrument_id: str | None
     # The patient's saved language code, if any. Nothing else about the patient.
     preferred_language: str | None = None
-    # The clinic's phone for the support message (digits and a leading + only), or None.
+    # The clinic's phone for the support message, spaced for reading (+91 98100 12345),
+    # or None when the clinic has no usable number. The page builds the tel: link from it.
     clinic_phone: str | None = None
     # A saved risk answer: the support card shows from the next screen on. Boolean only.
     show_support_contacts: bool = False
@@ -673,5 +674,6 @@ class ReportOut(BaseModel):
     advice: str | None
     summary: list[ReportLineOut]
     resources: list[ReportLinkOut]
-    # The clinic's phone for the support message (digits and a leading + only), or None.
+    # The clinic's phone for the support message, spaced for reading (+91 98100 12345),
+    # or None when the clinic has no usable number. The page builds the tel: link from it.
     clinic_phone: str | None = None

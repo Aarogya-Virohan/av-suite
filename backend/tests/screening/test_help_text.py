@@ -104,7 +104,16 @@ async def test_usable_phone_keeps_digits_and_a_leading_plus():
 
 
 @pytest.mark.parametrize(
-    ("stored", "expected"), [("+919876543210", "+919876543210"), (None, None), ("ask at desk", None)]
+    ("stored", "expected"),
+    [
+        # spaced for reading on the server (S-D-043, G14); the page builds the tel: link from it
+        ("+919876543210", "+91 98765 43210"),
+        ("+91-98765-43210", "+91 98765 43210"),
+        (None, None),
+        ("", None),
+        ("ask at desk", None),
+        ("12345", None),
+    ],
 )
 async def test_clinic_phone_present_empty_and_unusable(
     client, db_session, env, therapist_auth_headers, stored, expected

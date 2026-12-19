@@ -45,6 +45,7 @@ from app.exceptions import ResourceNotFoundError, WorkspaceSuspendedError
 from app.services.clinic_status import ensure_clinic_active
 from app.services.product_entitlements import active_entitlement_clause
 from app.services.usage_events import record_usage
+from app.utils.phone import display_phone
 
 # Screener links work for exactly 24 hours from sending (founder decision,
 # 6 Dec 2026). The server sets it; no client value is read.
@@ -1414,9 +1415,11 @@ def usable_phone(raw: str | None) -> str | None:
 
 
 async def clinic_phone(db: AsyncSession, clinic_id: uuid.UUID) -> str | None:
-    """The clinic's own phone for the patient support message, or None."""
+    """The clinic's own phone for the patient support message, spaced for
+    reading (+91 98100 12345), or None when there is no usable number."""
     clinic = await db.get(Clinic, clinic_id)
-    return usable_phone(clinic.phone) if clinic else None
+    usable = usable_phone(clinic.phone) if clinic else None
+    return display_phone(usable) if usable else None
 
 
 async def user_names(db: AsyncSession, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:

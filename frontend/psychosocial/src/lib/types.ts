@@ -178,7 +178,7 @@ export interface ScreenerState {
   current_instrument_id: InstrumentId | null;
   // The patient's saved language code, if any. Nothing else about the patient.
   preferred_language: string | null;
-  // The clinic's phone for the support message (digits and a leading + only), or null.
+  // The clinic's phone for the support message, spaced for reading (+91 98100 12345), or null.
   clinic_phone: string | null;
   // A saved risk answer: the support card shows from the next screen on. Boolean only.
   show_support_contacts: boolean;
@@ -460,7 +460,7 @@ export interface PatientReport {
   advice: string | null;
   summary: { short_name: string; score: number; max_score: number; phrase: string }[];
   resources: { title: string; description: string | null; url: string | null; domain: string | null; phones: { label: string; tel: string }[] }[];
-  // The clinic's phone for the support message (digits and a leading + only), or null.
+  // The clinic's phone for the support message, spaced for reading (+91 98100 12345), or null.
   clinic_phone: string | null;
 }
 
