@@ -56,6 +56,7 @@ from app.repositories.audit import AuditLogRepository
 from app.services.audit import AuditLogService
 from app.screening.access import check_clinical_grant
 from app.services.audit import log_event_safely
+from app.services.clinic_owner import clinic_owner_id, refuse_if_owner
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ async def list_users(
     )
     users = (await db.execute(stmt)).all()
     overrides = await overrides_by_user(db, clinic_id)
+    owner_id = await clinic_owner_id(db, auth_context.clinic)
     
     # We must return dicts with 'name' since User doesn't have it.
     users_data = []
@@ -101,6 +103,7 @@ async def list_users(
             "is_active": user.is_active,
             "tools": tools_state(role, overrides.get(user.id, {})),
             "must_change_password": bool(user.must_change_password),
+            "is_owner": user.id == owner_id,
             "created_at": user.created_at,
             "updated_at": user.updated_at,
         }
@@ -133,9 +136,9 @@ async def create_user(
     defaults = ROLE_DEFAULTS.get(role.value, frozenset())
     access = dict(payload.access or {})
     validate_changes(role, access)
-    # Sending the standard itself is not a change of access. For therapist and
-    # front desk the screening switch has no standard (the tool gives a therapist
-    # the clinic's patient answers); an admin has it on by default.
+    # Sending the standard itself is not a change of access. The screening switch
+    # has no standard for any role (the tool gives a therapist the clinic's
+    # patient answers; only the clinic owner gives them to an admin, S-D-044).
     access = {k: v for k, v in access.items() if not_standard(k, role.value) or v != (k in defaults)}
     if (tools or access) and perm_ctx.effective_scope("permissions.edit") == CapabilityScope.NONE:
         raise HTTPException(
@@ -298,6 +301,7 @@ async def put_user_tools(
     """BE-1: set a user's tool checkboxes. `tools` = the full list that should be on."""
     clinic_id = auth_context.clinic.id
     role = await _member_role(db, clinic_id, user_id)
+    await refuse_if_owner(db, auth_context.clinic, auth_context.user.id, user_id)
     try:
         state = await apply_tools(
             db,
@@ -322,15 +326,23 @@ async def put_user_tools(
     )
 
 
-async def _access_response(db: AsyncSession, clinic_id: UUID, user_id: UUID) -> dict:
+async def _access_response(db: AsyncSession, clinic, user_id: UUID, viewer_id: UUID) -> dict:
+    clinic_id = clinic.id
     role = await _member_role(db, clinic_id, user_id)
     user = await db.get(User, user_id)
     overrides = (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {})
+    owner_id = await clinic_owner_id(db, clinic)
     return {
         "user_id": user_id,
         "name": f"{user.first_name} {user.last_name}".strip(),
         "role": role,
-        **describe_items(role, overrides),
+        "is_owner": user_id == owner_id,
+        **describe_items(
+            role,
+            overrides,
+            viewer_is_owner=viewer_id == owner_id,
+            locked=user_id == owner_id and viewer_id != owner_id,
+        ),
         "tools": tools_state(role, overrides),
         "tools_available": await entitled_tools(db, clinic_id),
     }
@@ -339,12 +351,16 @@ async def _access_response(db: AsyncSession, clinic_id: UUID, user_id: UUID) -> 
 @router.get("/access-options", response_model=ResponseEnvelope[AccessOptionsRead], tags=["Users"])
 async def get_access_options(
     role: UserRole,
+    auth_context: AuthenticatedContextDep,
+    db: AsyncSession = Depends(get_db),
     scope: CapabilityScope = Depends(require_capability("users.create")),
 ):
-    """L-PERM: what a new user of this role starts with."""
+    """L-PERM: what a new user of this role starts with. `can_change` depends
+    on who is asking (S-D-044: only the clinic owner gives an admin answers)."""
     defaults = ROLE_DEFAULTS.get(role.value, frozenset())
     rows = {k: CapabilityScope(v) for k, v in default_rows(role.value).items()}
-    data = describe_items(role, rows)
+    viewer_is_owner = await clinic_owner_id(db, auth_context.clinic) == auth_context.user.id
+    data = describe_items(role, rows, viewer_is_owner=viewer_is_owner)
     for item in (*data["areas"], *data["additional"]):
         item["state"] = "on" if item["key"] in defaults else "off"
     return ResponseEnvelope(data={"role": role, **data})
@@ -358,7 +374,7 @@ async def get_user_access(
     scope: CapabilityScope = Depends(require_capability("permissions.view")),
 ):
     """L-PERM: access areas, additional permissions and tools of one user."""
-    return ResponseEnvelope(data=await _access_response(db, auth_context.clinic.id, user_id))
+    return ResponseEnvelope(data=await _access_response(db, auth_context.clinic, user_id, auth_context.user.id))
 
 
 @router.put("/{user_id}/access", response_model=ResponseEnvelope[UserAccessRead], tags=["Users"])
@@ -373,6 +389,7 @@ async def put_user_access(
     clinic_id = auth_context.clinic.id
     actor_id = auth_context.user.id
     role = await _member_role(db, clinic_id, user_id)
+    await refuse_if_owner(db, auth_context.clinic, actor_id, user_id)
 
     async def tools_now():
         return tools_state(role, (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {}))
@@ -401,7 +418,7 @@ async def put_user_access(
             db, clinic_id, actor_id, "set_access", "user_permissions", user_id,
             {"target_user_id": str(user_id), "access": changed, "standard": False},
         )
-    return ResponseEnvelope(data=await _access_response(db, clinic_id, user_id))
+    return ResponseEnvelope(data=await _access_response(db, auth_context.clinic, user_id, auth_context.user.id))
 
 
 @router.get("/{user_id}/access/standard", response_model=ResponseEnvelope[StandardAccessRead], tags=["Users"])
@@ -436,6 +453,7 @@ async def apply_standard_access(
     """L-PERM: give an existing user the standard access of their role. Tools are not touched."""
     clinic_id = auth_context.clinic.id
     role = await _member_role(db, clinic_id, user_id)
+    await refuse_if_owner(db, auth_context.clinic, auth_context.user.id, user_id)
     overrides = (await overrides_by_user(db, clinic_id, [user_id])).get(user_id, {})
     try:
         await apply_access(
@@ -446,7 +464,7 @@ async def apply_standard_access(
     except HTTPException:
         await db.rollback()
         raise
-    return ResponseEnvelope(data=await _access_response(db, clinic_id, user_id))
+    return ResponseEnvelope(data=await _access_response(db, auth_context.clinic, user_id, auth_context.user.id))
 
 
 @router.get("/{user_id}/permissions", response_model=ResponseEnvelope[List[UserPermissionRead]], tags=["Users"])
@@ -502,6 +520,7 @@ async def update_user_permissions(
     user, target_role = user_row if user_row else (None, None)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    await refuse_if_owner(db, auth_context.clinic, current_user.id, user_id)
         
     granted_by = current_user.id
 
@@ -659,6 +678,7 @@ async def delete_user(
     
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    await refuse_if_owner(db, auth_context.clinic, current_user.id, user_id)
         
     # Prevent deleting the last admin
     if target_role == UserRole.ADMIN:
@@ -780,6 +800,16 @@ async def reset_user_password(
         )
 
     if await _is_org_owner(user_id) and not await _is_org_owner(actor.id):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "OWNER_RESET_PLATFORM_ONLY",
+                "message": "The owner's password can only be reset by AV support.",
+            },
+        )
+    # The owner by the fallback rule (no org_owner admin in this clinic) is
+    # protected the same way (lane OWNER-ACCESS).
+    if await clinic_owner_id(db, clinic) == user_id:
         raise HTTPException(
             status_code=403,
             detail={

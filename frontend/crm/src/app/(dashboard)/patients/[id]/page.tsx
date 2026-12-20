@@ -18,6 +18,7 @@ import { ArrowLeft, FileText, CreditCard, Clock, Stethoscope, Activity, Camera, 
 import { toast } from 'sonner';
 import { Avatar, Button, Card } from '../../../../components/ui/brand';
 import { cn } from '../../../../lib/cn';
+import { PriorityContactStrip } from '../../../../features/screening/PriorityContacts';
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 import { displayPhone } from '../../../../lib/phone';
 
@@ -141,6 +142,8 @@ export default function PatientWorkspacePage() {
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to Patients Directory</span>
         </button>
+
+        <PriorityContactStrip patientId={patient.id} />
 
         {/* Sticky Patient Workspace Header */}
         {/* #30: from md up the whole header stays on top; on a phone only the tab bar does. */}

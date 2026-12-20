@@ -60,7 +60,8 @@ def test_every_capability_has_a_place_in_the_screen():
 def test_role_defaults():
     assert ROLE_DEFAULTS["front_desk"] == {"patients", "appointments", "leads", "billing", "cancel_payment"}
     assert ROLE_DEFAULTS["therapist"] == {"patients", "appointments", "clinical"}
-    assert ROLE_DEFAULTS["admin"] == set(ITEMS)  # 9 Dec: admin sees screening answers by default
+    # S-D-044 (19 Dec): only the clinic owner sees screening answers by default.
+    assert ROLE_DEFAULTS["admin"] == set(ITEMS) - {"screening_answers"}
     desk = default_rows("front_desk")
     assert not set(desk) & FRONT_DESK_BLOCKED
     assert desk["payments.delete"] == "all"
@@ -314,7 +315,7 @@ async def test_screening_answers_switch(client: AsyncClient, db_session: AsyncSe
     owner_id = await my_id(client, owner)
     psy = {"access": {"screening_answers": True}}
 
-    # 9 Dec: an admin has it by default, with every patient of the clinic.
+    # S-D-044: the clinic owner has it by default, with every patient of the clinic.
     assert (await access(client, owner, owner_id))["screening_answers"] == "on"
     assert (await caps(client, owner))["screening.view"] == "all"
     await client.put(f"{API}/users/{owner_id}/access", headers=owner, json={"access": {"screening_answers": False}})
@@ -323,8 +324,14 @@ async def test_screening_answers_switch(client: AsyncClient, db_session: AsyncSe
     assert res.status_code == 200, res.text
     assert (await caps(client, owner))["screening.view"] == "all"
 
-    # A new admin starts with it on, and may switch their own back on after it was switched off.
+    # A new admin starts with it off; only the owner gives it, also not the admin to themselves.
     second_id, second = await make(client, owner, "admin", tools=["psycho-social-screening"])
+    assert (await caps(client, second))["screening.view"] == "none"
+    assert (await caps(client, second))["screening.refer"] == "none"
+    res = await client.put(f"{API}/users/{second_id}/access", headers=second, json=psy)
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "OWNER_ONLY", res.text
+    res = await client.put(f"{API}/users/{second_id}/access", headers=owner, json=psy)
+    assert res.status_code == 200, res.text
     assert (await caps(client, second))["screening.view"] == "all"
     assert (await caps(client, second))["screening.refer"] == "all"
     await client.put(f"{API}/users/{second_id}/access", headers=owner, json={"access": {"screening_answers": False}})
@@ -332,13 +339,13 @@ async def test_screening_answers_switch(client: AsyncClient, db_session: AsyncSe
     log = (await db_session.scalars(select(AuditLog).where(
         AuditLog.action == "set_access", AuditLog.entity_id == uuid.UUID(second_id)))).all()
     assert log[-1].details["access"] == [{"label": "See screening answers", "before": "on", "after": "off"}]
-    res = await client.put(f"{API}/users/{second_id}/access", headers=second, json=psy)
-    assert res.status_code == 200, res.text
-    assert (await caps(client, second))["screening.view"] == "all"
-    # It is part of the standard access of an admin.
-    await client.put(f"{API}/users/{second_id}/access", headers=owner, json={"access": {"screening_answers": False}})
+    # It is not part of the standard access of an admin: "Apply standard access"
+    # neither gives nor removes it.
     preview = (await client.get(f"{API}/users/{second_id}/access/standard", headers=owner)).json()["data"]
-    assert "See screening answers" in [c["label"] for c in preview["changes"]]
+    assert "See screening answers" not in [c["label"] for c in preview["changes"]]
+    await client.post(f"{API}/users/{second_id}/access/standard", headers=owner)
+    assert (await caps(client, second))["screening.view"] == "none"
+    await client.put(f"{API}/users/{second_id}/access", headers=owner, json=psy)
     await client.post(f"{API}/users/{second_id}/access/standard", headers=owner)
     assert (await caps(client, second))["screening.view"] == "all"
 
