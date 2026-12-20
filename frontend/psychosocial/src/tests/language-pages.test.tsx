@@ -39,6 +39,7 @@ const report = (language: string) => ({
   advice: null,
   summary: [{ short_name: 'PHQ-9', score: 16, max_score: 27, phrase: `phrase in ${language}` }],
   resources: [],
+  clinic_phone: null,
 });
 
 describe('report page language', () => {
@@ -112,6 +113,8 @@ describe('the "I agree" tick follows the consent text on screen', () => {
         questionnaires: [{ instrument, status: 'pending', answers: {} }],
         current_instrument_id: 'phq9',
         preferred_language: null,
+        clinic_phone: null,
+        show_support_contacts: false,
       }),
     });
     const user = userEvent.setup();

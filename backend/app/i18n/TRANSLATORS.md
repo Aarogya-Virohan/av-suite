@@ -29,13 +29,20 @@ Texts marked **Sensitive** need a trained reviewer, not only a translator:
 
 * **support / emergency**: help lines and what to do in an emergency. Use the numbers the
   clinic gives you. Do not shorten or soften.
-* **consent**: the consent text itself is not in these files. It exists only as English
-  and as texts the founders approve; a language without an approved consent text shows
-  the whole consent block in English with a notice.
+* **consent**: the consent text itself is not in these files. It is in
+  `backend/app/screening/consent.py`, one complete text per language (English and the 17
+  others, approved by Onkar on 19 Dec 2026, S-D-043). A new language writes its full
+  text there, checked by a back-translation (below). A language without a complete
+  consent text shows the whole consent block in English with a notice.
 * **PHQ-9 / GAD-7 questions and answers**: use only the official published translation.
   Without it the whole questionnaire is shown in English with a notice.
-* Hindi (`hi`) has both: the approved consent text and the official PHQ-9 / GAD-7
-  translation (docs/screening/Decisions.md, S-D-042), so a Hindi patient sees no notice.
+* Hindi (`hi`) has the official PHQ-9 / GAD-7 translation (docs/screening/Decisions.md,
+  S-D-042). The other languages show the questionnaires in English with a notice until an
+  official translation is added.
+* **How a translation is checked** (no native reader needed, S-D-043): translate; then, in a
+  separate pass, translate back to English without looking at the source; compare sentence
+  by sentence and fix every difference in meaning. Take most care with: who can see the
+  answers, voluntary, withdraw, emergency, 112.
 * **score**: the sentence a patient reads about a score band. No diagnosis, no judgement.
 
 ## Length limits
@@ -96,11 +103,12 @@ limit for buttons.
 * `stopped.failed`: Screen shown when a link is no longer active; patient can ask the clinic to send it again. English: "We could not send your request. Please check your internet connection and try again."
 * `stopped.check`: Screen shown when a link is no longer active; patient can ask the clinic to send it again. (button, max 24 characters) English: "Check again"
 * `stopped.ask`: Screen shown when a link is no longer active; patient can ask the clinic to send it again. (button, max 24 characters) English: "Ask for a new link"
-* `support.title`: Help box with the support line and the emergency sentence, on every questionnaire screen. (**Sensitive**) English: "You don't have to face it alone"
-* `support.body`: Help box with the support line and the emergency sentence, on every questionnaire screen. (**Sensitive**) English: "We noticed you might be going through a particularly tough time. Free, confidential sup..."
-* `support.call`: Help box with the support line and the emergency sentence, on every questionnaire screen. (**Sensitive**; button, max 24 characters) English: "Call 14416"
-* `support.emergency`: Help box with the support line and the emergency sentence, on every questionnaire screen. (**Sensitive**) English: "If you are in immediate danger, call {link}."
-* `footer.privacy`: Footer of the questionnaire pages (privacy, how to stop). English: "Only your healthcare provider sees your answers. This link works until {date}."
+* `support.message`: Support card: after the last answer (every patient), and from the screen after a question 9 answer of 1 or more; also on the report page. Clinic phone known. (**Sensitive**) English: "Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at {clinic}, {phone}. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112."
+* `support.messageNoPhone`: The same message when the clinic has no phone. Write the whole sentence again, so the grammar is right without the phone. (**Sensitive**) English: "Support is always available to you. For any question, or if you do not feel well, please contact your healthcare provider at {clinic}. If you would like to talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, open 24 hours. In an emergency, call 112."
+* `support.callClinic`: Support card button that calls the clinic. (**Sensitive**; button, max 24 characters) English: "Call your clinic"
+* `support.call`: Support card button that calls the helpline. (**Sensitive**; button, max 24 characters) English: "Call 14416"
+* `support.call112`: Support card button that calls the emergency number. (**Sensitive**; button, max 24 characters) English: "Call 112"
+* `footer.privacy`: Footer of the questionnaire pages (privacy, how to stop). (**Sensitive**) English: "Only the authorised team at your clinic can see your answers. This link works until {date}."
 * `footer.withdraw`: Footer of the questionnaire pages (privacy, how to stop). English: "Withdraw my consent"
 * `withdraw.title`: Screens where the patient stops sharing answers. (**Sensitive**) English: "Withdraw your consent?"
 * `withdraw.body`: Screens where the patient stops sharing answers. (**Sensitive**) English: "You will not be sent these questionnaires again. Answers you have already submitted sta..."
@@ -176,9 +184,7 @@ limit for buttons.
 * `report.call`: Report page the patient opens from WhatsApp. (**Sensitive**; button, max 24 characters) English: "Call {label}"
 * `report.linkEnglish`: Report page the patient opens from WhatsApp. English: "This link opens a page in English."
 * `report.footer`: Report page the patient opens from WhatsApp. English: "Screening aid only, not a diagnosis."
-* `report.help1`: Report page the patient opens from WhatsApp. English: "If you ever need to talk to someone, Tele-MANAS is free and open 24 hours: "
-* `report.help2`: Report page the patient opens from WhatsApp. English: ". In an emergency call "
-* `report.help3`: Report page the patient opens from WhatsApp. English: "."
+* `report.activities`: Report page, below the support message. English: "Try these simple activities to relax and rebuild your focus: slow, deep breathing; a few minutes of mindfulness; noticing your thoughts and feelings without judging them"
 * `phrase.phq9.0`: Plain sentence for a score band on the report page. Sensitive: score. (**Sensitive**) English: "Within the typical range."
 * `phrase.phq9.1`: Plain sentence for a score band on the report page. Sensitive: score. (**Sensitive**) English: "Mild indicators of low mood or tiredness."
 * `phrase.phq9.2`: Plain sentence for a score band on the report page. Sensitive: score. (**Sensitive**) English: "Elevated indicators of low mood or tiredness."

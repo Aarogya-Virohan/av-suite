@@ -72,7 +72,8 @@ SAFETY_POINTS = (
     "Breathe normally and do not hold your breath.",
     "Stop and contact your physiotherapist if you feel sharp or increasing pain, "
     "pain spreading into an arm or leg, numbness or tingling, dizziness or new swelling.",
-    "For chest pain or breathlessness, call 112.",
+    "For chest pain or breathlessness, stop exercising and go to the nearest emergency "
+    "department, or call 112.",
 )
 SAFETY_NOTE = " ".join(SAFETY_POINTS)
 

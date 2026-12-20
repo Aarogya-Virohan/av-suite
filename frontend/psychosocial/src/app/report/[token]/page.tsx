@@ -10,6 +10,7 @@ import { usePatientLanguage } from '@/lib/i18n/use-language';
 import type { PatientReport, ReportGate } from '@/lib/types';
 import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
 import { Shell, errorClinic, errorCopy } from '@/components/screening/public';
+import { SupportCard } from '@/components/screening/SupportCard';
 
 type Phase =
   | { kind: 'loading' }
@@ -269,18 +270,8 @@ export default function SharedReportPage() {
           </section>
         ) : null}
 
-        {/* Shown to everyone, so it says nothing about any one result. */}
-        <p className="px-2 text-center text-sm text-ink-2">
-          {t(lang, 'report.help1')}
-          <a href="tel:14416" className="font-semibold underline">
-            14416
-          </a>
-          {t(lang, 'report.help2')}
-          <a href="tel:112" className="font-semibold underline">
-            112
-          </a>
-          {t(lang, 'report.help3')}
-        </p>
+        {/* Shown to everyone, so it says nothing about any one result (S-D-043). */}
+        <SupportCard lang={lang} clinic={r.clinic_name} phone={r.clinic_phone} activities />
       </article>
     </Shell>
   );

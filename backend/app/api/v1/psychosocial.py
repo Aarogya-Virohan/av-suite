@@ -271,6 +271,7 @@ async def share_with_patient(
         resource_keys=payload.resources,
         custom_links=[(link.title, link.url) for link in payload.custom_links],
         expires_in_days=payload.expires_in_days,
+        explained=payload.explained,
     )
     names = await svc.user_names(db, {ctx.user.id})
     return ResponseEnvelope(data=ShareCreatedOut(share=share_out(row, names), report_path=sharing.report_path(token)))

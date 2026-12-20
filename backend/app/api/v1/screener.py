@@ -180,6 +180,7 @@ async def report_open(
                 for s in opened.summary
             ],
             resources=links,
+            clinic_phone=await svc.clinic_phone(db, row.clinic_id),
         )
     )
 
@@ -206,6 +207,8 @@ async def open_screener(db: SessionDep, token: str = TokenPath, lang: str | None
                 for s in assignment.sessions
             ],
             current_instrument_id=current.instrument_id if current else None,
+            clinic_phone=await svc.clinic_phone(db, assignment.clinic_id),
+            show_support_contacts=svc.show_support(assignment.sessions),
         )
     )
 
@@ -242,6 +245,7 @@ async def save_answer(payload: AnswerRequest, db: SessionDep, token: str = Token
             total_items=len(instrument.items),
             next_item_id=upcoming.id if upcoming else None,
             ready_to_submit=svc.scored_complete(instrument, responses),
+            show_support_contacts=await svc.show_support_for(db, session.assignment_id),
         )
     )
 

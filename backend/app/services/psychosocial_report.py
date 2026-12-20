@@ -83,9 +83,31 @@ DISCLAIMER_INSTRUMENTS = (
     "Instruments: PHQ-9 and GAD-7, about the last two weeks. Do not start, change or stop "
     "any prescribed medicine based on this summary."
 )
+# S-D-043: the same approved support message the patient sees after the form and
+# on the report page (English). A2 when the clinic has no usable phone.
 SUPPORT_LINE = (
-    "Need support now? Tele-MANAS 14416 or 1-800-891-4416 (free, 24x7) \u00b7 Emergency 112."
+    "Support is always available to you. For any question, or if you do not feel well, "
+    "please contact your healthcare provider at {clinic}, {phone}. If you would like to "
+    "talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, "
+    "open 24 hours. In an emergency, call 112."
 )
+SUPPORT_LINE_NO_PHONE = (
+    "Support is always available to you. For any question, or if you do not feel well, "
+    "please contact your healthcare provider at {clinic}. If you would like to "
+    "talk to someone at any time, Tele-MANAS (14416) is a free mental health helpline, "
+    "open 24 hours. In an emergency, call 112."
+)
+ACTIVITIES_LINE = (
+    "Try these simple activities to relax and rebuild your focus: slow, deep breathing; "
+    "a few minutes of mindfulness; noticing your thoughts and feelings without judging them"
+)
+
+
+def support_line(clinic: str, phone: str | None) -> str:
+    # The phone as the letterhead shows it, when a usable number is in it.
+    if svc.usable_phone(phone):
+        return SUPPORT_LINE.format(clinic=clinic, phone=(phone or "").strip())
+    return SUPPORT_LINE_NO_PHONE.format(clinic=clinic)
 
 # Band tints for the chart, lightest for the lowest band. Bands are also
 # named in the chart, so colour is never the only cue (SRS 3.6).
@@ -467,7 +489,8 @@ def build_report_html(data: ReportData) -> str:
     .empty {{ font-style: italic; }}
     .disclaimer {{ margin-top: 7mm; padding-top: 3mm; border-top: 0.3mm solid {RULE_SOFT}; font-size: 8pt; color: {MUTED}; }}
     .support {{ margin-top: 6mm; border: 0.4mm solid {FLAG}; border-radius: 2mm; padding: 2.4mm 3.4mm; font-size: 9pt; font-weight: 600; }}
-    .support + .disclaimer {{ margin-top: 4mm; }}
+    .activities {{ margin-top: 2.4mm; font-size: 9pt; }}
+    .support + .disclaimer, .activities + .disclaimer {{ margin-top: 4mm; }}
     .disclaimer-2 {{ margin-top: 1.5mm; font-size: 8pt; color: {MUTED}; }}
     /* T3-a #3: the closing never sits alone on a page. */
     .closing {{ page-break-inside: avoid; break-inside: avoid; page-break-before: avoid; break-before: avoid; }}
@@ -491,7 +514,8 @@ def build_report_html(data: ReportData) -> str:
 {_referrals_table(data.referrals)}
 
 <div class="closing">
-<p class="support">{_esc(SUPPORT_LINE)}</p>
+<p class="support">{_esc(support_line(brand.name or data.clinic_name, brand.phone))}</p>
+<p class="activities">{_esc(ACTIVITIES_LINE)}</p>
 <p class="disclaimer">{_esc(DISCLAIMER)}</p>
 <p class="disclaimer-2">{_esc(DISCLAIMER_INSTRUMENTS)}</p>
 </div>

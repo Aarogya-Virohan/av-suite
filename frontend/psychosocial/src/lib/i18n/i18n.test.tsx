@@ -30,6 +30,7 @@ describe('dictionaries', () => {
 
   it('a missing or blank key shows the English text for that key only', () => {
     expect(t('hi', 'support.call')).toBe(hi['support.call'] ?? en['support.call']);
+    expect(t('hi', 'support.call112')).toBe(hi['support.call112']);
     testing.setTexts('hi', 'screener', { 'err.fallback.title': '   ' });
     expect(t('hi', 'err.fallback.title')).toBe(en['err.fallback.title']);
     expect(t('hi', 'err.fallback.body')).toBe(hi['err.fallback.body']);
@@ -74,11 +75,7 @@ describe('dictionaries', () => {
 
   it('patient copy avoids the words the product never uses', () => {
     const banned = /\b(draft|pending approval|unapproved|awaiting review|unverified|risky|danger|warning|fatal|denied|expired)\b/i;
-    // 'support.emergency' is the existing English sentence, kept word for word (the spec fixes English as it was).
-    for (const [key, value] of Object.entries(en)) {
-      if (key === 'support.emergency') continue;
-      expect(value, key).not.toMatch(banned);
-    }
+    for (const [key, value] of Object.entries(en)) expect(value, key).not.toMatch(banned);
     for (const [key, value] of Object.entries(hi)) expect(value, key).not.toMatch(banned);
   });
 
