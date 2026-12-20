@@ -343,6 +343,7 @@ A one-line index of every decision, and the points to review before deploy, duri
 - Corrections: for the languages of #143, commit `d059ff8` (20 Dec 2026). Hindi GAD-7 item 4 "मे" -> "में" (S-D-042). Urdu GAD-7 (added with #144): the quote mark printed for the tanween in تقریباً and فوراً, the missing hamza in تناو, the joined ہوجانا split, and the first two lines of the licence note, printed in the wrong order, swapped.
 - Not changed: scoring, item ids, values, bands and the question 9 flag. Scoring never reads the translations. No migration.
 - Rule in code: `app/screening/instruments/translations.py` (module docstring).
+- Shipped in #143 (into `feat/lang`), in production with #136 (21 Dec 2026). Patients are offered these languages since #145 (21 Dec 2026).
 - Decided by: Onkar, 20 Dec 2026.
 
 ## S-D-046 Our own translation where the publisher has no text (20 Dec 2026)
@@ -356,5 +357,5 @@ A one-line index of every decision, and the points to review before deploy, duri
 - Marking: every entry with at least one line of ours has `own=True`. Only tests read it; no page, API answer or PDF shows it. These texts are never called official or validated anywhere (founders, 20 Dec 2026).
 - Not changed: scoring, item ids, values, bands and the question 9 flag. No migration.
 - Still open: send the texts and the method to the publisher (questions@phqscreeners.com), as the publisher asks for every new translation. The email must say that AI was used.
-- Shipped in #144 (into `feat/lang`), live with #136.
+- Shipped in #144 (into `feat/lang`), in production with #136 (21 Dec 2026). Patients are offered these languages since #145 made every registry language live (21 Dec 2026).
 - Decided by: founders (option B) and Onkar, 20 Dec 2026; lane LANG-OWN.
