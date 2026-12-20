@@ -1,23 +1,38 @@
-"""Official translations of the screening questionnaires.
+"""Translations of the screening questionnaires (PHQ-9 and GAD-7).
 
-Only official texts go here, never our own. PHQ-9 and GAD-7 translations
-come from the publisher's files (https://www.phqscreeners.com) and are keyed
-by instrument id + instrument version + language code. Hindi (hi) is filled
-in for PHQ-9 and GAD-7 (end of this file), and so are the languages below it,
-each copied from the publisher's file. Odia, Bengali and
-Assamese have a PHQ-9 only. Urdu has a GAD-7 file but no PHQ-9 file, and the
-GAD-7 files carry no difficulty question, so Urdu has no entry. Every language
-or questionnaire without an entry is shown in English.
+The publisher's text comes first. PHQ-9 and GAD-7 translations are taken from
+the publisher's files (https://www.phqscreeners.com) and keyed by instrument id
++ instrument version + language code. Our own translation is used only where
+the publisher has no text (S-D-046), so a patient sees a whole form in one
+language. An entry that holds at least one line of ours carries ``own=True``;
+only tests read it, and no page, API answer or PDF shows it.
 
-The wording is the publisher's. Only clear printing errors are corrected (a
-missing, wrong or stray letter, a joined word); no word is replaced by another.
-S-D-045 covers this rule. Printed double spaces are kept as single spaces.
+Publisher's text: Hindi (hi) is filled in for PHQ-9 and GAD-7 first, and so
+are the other languages after it, each copied from the publisher's file. Odia,
+Bengali and Assamese have a publisher PHQ-9 only; Urdu has a publisher GAD-7
+only, and the publisher's GAD-7 files carry no difficulty question. Our own
+lines are at the end of this file:
 
-Adding one: copy the official wording into an ``InstrumentTranslation`` and
-register it in ``TRANSLATIONS``. A translation is used only if it is complete
-(instructions, every item, every response option, the difficulty question and
-its options). A part-filled one is ignored, so a questionnaire never mixes two
-languages.
+- GAD-7 in Bengali, Assamese and Odia: items 1 to 7 are ours; the instructions,
+  answer options, difficulty question and licence line are the publisher's own
+  PHQ-9 lines of the same language.
+- GAD-7 in Urdu: only the difficulty question and its options are ours.
+- PHQ-9 in Urdu: items 1 to 9 and the difficulty question are ours; the
+  instructions, answer options and licence line are the publisher's own GAD-7
+  lines in Urdu.
+- PHQ-9 and GAD-7 in Nepali: every line is ours.
+
+Every language or questionnaire without an entry is shown in English.
+
+The publisher's wording is kept as printed. Only clear printing errors are
+corrected (a missing, wrong or stray letter, a joined word); no word is
+replaced by another. S-D-045 covers this rule. Printed double spaces are kept
+as single spaces.
+
+Adding one: put the wording into an ``InstrumentTranslation`` and register it
+in ``TRANSLATIONS``. A translation is used only if it is complete (instructions,
+every item, every response option, the difficulty question and its options). A
+part-filled one is ignored, so a questionnaire never mixes two languages.
 
 Scoring never reads this file. It works from item ids and numeric values,
 which are the same in every language.
@@ -43,9 +58,12 @@ class InstrumentTranslation:
     item_options: dict[str, dict[int, str]] = field(default_factory=dict)
     # The publisher's own licence line in that language, if it has one.
     licence_note: str | None = None
+    # True when at least one line of the entry is our own translation. Only
+    # tests read it.
+    own: bool = False
 
 
-# (instrument_id, instrument_version, language code) -> official translation.
+# (instrument_id, instrument_version, language code) -> translation.
 TRANSLATIONS: dict[tuple[str, str, str], InstrumentTranslation] = {}
 
 
@@ -69,7 +87,7 @@ def is_complete(instrument: Instrument, tr: InstrumentTranslation) -> bool:
 def localized(instrument: Instrument, lang: str | None) -> tuple[Instrument, str]:
     """(instrument to show, language of its text).
 
-    Returns the English instrument itself when there is no complete official
+    Returns the English instrument itself when there is no complete
     translation in ``lang``. Ids, values, scales and bands are untouched.
     """
     code = (lang or "en").lower()
@@ -1457,4 +1475,231 @@ TRANSLATIONS[("phq9", "1.0.0", "or")] = InstrumentTranslation(
         "ପ୍ରଦର୍ଶନ କିମ୍ବା ବିତରଣ ପାଇଁ କୌଣସି ପ୍ରକାରର ଅନୁମତି ଆବଶ୍ୟକ "
         "ନାହିଁ ।"
     ),
+)
+
+# ---------------------------------------------------------------------------
+# Our own translation (S-D-046). The publisher has no text for these lines.
+# Each entry below is marked own=True; only tests read the flag.
+#
+# GAD-7 in Bengali, Assamese and Odia: items 1 to 7 are ours. The instructions,
+# answer options, difficulty question, its options and the licence line are the
+# publisher's own PHQ-9 lines of the same language, reused unchanged.
+# ---------------------------------------------------------------------------
+
+_BN_PHQ9 = TRANSLATIONS[("phq9", "1.0.0", "bn")]
+
+TRANSLATIONS[("gad7", "1.0.0", "bn")] = InstrumentTranslation(
+    instructions=_BN_PHQ9.instructions,
+    items={
+        "gad7_1": "নার্ভাস বোধ করা, দুশ্চিন্তায় থাকা বা মনে চাপ অনুভব করা",
+        "gad7_2": "দুশ্চিন্তা থামাতে বা নিয়ন্ত্রণে রাখতে না পারা",
+        "gad7_3": "নানা বিষয় নিয়ে অতিরিক্ত দুশ্চিন্তা করা",
+        "gad7_4": "শান্ত হয়ে বিশ্রাম নিতে অসুবিধা হওয়া",
+        "gad7_5": "এতটাই ছটফট করা যে স্থির হয়ে বসে থাকা কঠিন হয়ে যাওয়া",
+        "gad7_6": "সহজেই বিরক্ত বা খিটখিটে হয়ে ওঠা",
+        "gad7_7": "ভয় অনুভব করা, যেন খুব খারাপ কিছু ঘটতে পারে",
+        "gad7_difficulty": _BN_PHQ9.items["phq9_difficulty"],
+    },
+    options=dict(_BN_PHQ9.options),
+    item_options={"gad7_difficulty": dict(_BN_PHQ9.item_options["phq9_difficulty"])},
+    licence_note=_BN_PHQ9.licence_note,
+    own=True,
+)
+
+_AS_PHQ9 = TRANSLATIONS[("phq9", "1.0.0", "as")]
+
+TRANSLATIONS[("gad7", "1.0.0", "as")] = InstrumentTranslation(
+    instructions=_AS_PHQ9.instructions,
+    items={
+        "gad7_1": "ঘাবৰি যোৱা, চিন্তিত বা অস্বস্তি অনুভৱ কৰা",
+        "gad7_2": "চিন্তা কৰাটো বন্ধ কৰিব নোৱাৰা বা চিন্তাবোৰ নিজৰ বশত ৰাখিব নোৱাৰা",
+        "gad7_3": "বিভিন্ন কথাত অতি বেছি চিন্তা কৰা",
+        "gad7_4": "মন শান্ত কৰি জিৰণি লোৱাত অসুবিধা হোৱা",
+        "gad7_5": "ইমান অস্থিৰ হোৱা যে এঠাইত স্থিৰ হৈ বহি থাকিবলৈ টান হয়",
+        "gad7_6": "সহজে বিৰক্ত হোৱা বা খং উঠা",
+        "gad7_7": "ভয় লগা, যেন কিবা বৰ বেয়া ঘটিব পাৰে",
+        "gad7_difficulty": _AS_PHQ9.items["phq9_difficulty"],
+    },
+    options=dict(_AS_PHQ9.options),
+    item_options={"gad7_difficulty": dict(_AS_PHQ9.item_options["phq9_difficulty"])},
+    licence_note=_AS_PHQ9.licence_note,
+    own=True,
+)
+
+_OR_PHQ9 = TRANSLATIONS[("phq9", "1.0.0", "or")]
+
+TRANSLATIONS[("gad7", "1.0.0", "or")] = InstrumentTranslation(
+    instructions=_OR_PHQ9.instructions,
+    items={
+        "gad7_1": "ଘାବରି ଯିବା, ଚିନ୍ତିତ ବା ଅଶାନ୍ତ ଲାଗିବା",
+        "gad7_2": "ଚିନ୍ତାକୁ ଅଟକାଇ ବା ବଶରେ ରଖି ନ ପାରିବା",
+        "gad7_3": "ବିଭିନ୍ନ ବିଷୟରେ ଅତ୍ୟଧିକ ଚିନ୍ତା କରିବା",
+        "gad7_4": "ଆରାମ କରିବାରେ ଅସୁବିଧା ହେବା",
+        "gad7_5": "ଏତେ ଅସ୍ଥିର ଲାଗିବା ଯେ ସ୍ଥିର ହୋଇ ବସି ରହିବା କଷ୍ଟକର ହେବା",
+        "gad7_6": "ସହଜରେ ବିରକ୍ତ ବା ଚିଡ଼ିଚିଡ଼ା ହୋଇଯିବା",
+        "gad7_7": "ଡର ଲାଗିବା, ଯେପରି କିଛି ବହୁତ ଖରାପ ଘଟିପାରେ",
+        "gad7_difficulty": _OR_PHQ9.items["phq9_difficulty"],
+    },
+    options=dict(_OR_PHQ9.options),
+    item_options={"gad7_difficulty": dict(_OR_PHQ9.item_options["phq9_difficulty"])},
+    licence_note=_OR_PHQ9.licence_note,
+    own=True,
+)
+
+# ---------------------------------------------------------------------------
+# Urdu (ur): the publisher's GAD-7 file (typed from the printed page; the quote
+# mark printed for the tanween in تقریباً and فوراً is corrected, تناو gets its
+# missing hamza, a joined ہوجانا is split, and the first two printed lines of the
+# licence note, printed in the wrong order, are swapped) has no difficulty question and
+# there is no publisher PHQ-9. Ours: the difficulty question and its options
+# (shared by both forms) and PHQ-9 items 1 to 9. The PHQ-9 reuses the
+# publisher's GAD-7 instructions, answer options and licence line unchanged.
+# ---------------------------------------------------------------------------
+_UR_INSTRUCTIONS = "پچھلے دو ہفتوں میں درج ذیل مسائل نے آپ کو کتنا پریشان کیا ہے؟"
+_UR_OPTIONS = {
+    0: "بالکل نہیں",
+    1: "کئی دن",
+    2: "آدھے سے زیادہ دن",
+    3: "تقریباً ہر دن",
+}
+_UR_LICENCE = (
+    "Drs. Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke اور ساتھ کام "
+    "کرنے والے Pfizer Inc کی جانب سے ایک تعلیمی گرینٹ کے ساتھ، تشکیل کردہ۔ "
+    "اسے دوبارہ تشکیل کرنے، ترجمہ کرنے، اس کا مظاہرہ کرنے یا اسے تقسیم "
+    "کرنے کے لیے اجازت لینے کی ضرورت نہیں۔"
+)
+
+_UR_DIFFICULTY = (
+    "اگر آپ نے کسی مسئلے پر نشان لگایا ہے تو بتائیں کہ ان مسائل کی وجہ سے "
+    "آپ کو اپنا کام کرنے، گھر کے کام سنبھالنے، یا دوسرے لوگوں کے ساتھ میل "
+    "جول رکھنے میں کتنی مشکل ہوئی ہے؟"
+)
+_UR_DIFFICULTY_OPTIONS = {
+    0: "بالکل مشکل نہیں",
+    1: "کسی حد تک مشکل",
+    2: "بہت مشکل",
+    3: "انتہائی مشکل",
+}
+
+TRANSLATIONS[("gad7", "1.0.0", "ur")] = InstrumentTranslation(
+    instructions=_UR_INSTRUCTIONS,
+    items={
+        "gad7_1": "گھبراہٹ، بے چینی یا شدید تناؤ محسوس کرنا",
+        "gad7_2": "فکرمندی روکنے یا اس پر قابو پانے میں کامیاب نہ ہو پانا",
+        "gad7_3": "مختلف چیزوں کو لے کر بہت فکرمند ہونا",
+        "gad7_4": "بے آرامی",
+        "gad7_5": "اتنی بے قراری کہ بیٹھے رہ پانا محال ہو جانا",
+        "gad7_6": "فوراً ناراض ہو جانا یا جھلا جانا",
+        "gad7_7": "ایسے خوف زدہ محسوس کرنا جیسے کہ کوئی بہت ناگوار چیز ہو سکتی ہو",
+        "gad7_difficulty": _UR_DIFFICULTY,
+    },
+    options=dict(_UR_OPTIONS),
+    item_options={"gad7_difficulty": dict(_UR_DIFFICULTY_OPTIONS)},
+    licence_note=_UR_LICENCE,
+    own=True,
+)
+
+TRANSLATIONS[("phq9", "1.0.0", "ur")] = InstrumentTranslation(
+    instructions=_UR_INSTRUCTIONS,
+    items={
+        "phq9_1": "کوئی بھی کام کرنے میں بہت کم دلچسپی ہونا یا بہت کم لطف آنا",
+        "phq9_2": "اداس، افسردہ یا ناامید محسوس کرنا",
+        "phq9_3": "نیند آنے یا سوئے رہنے میں مشکل، یا بہت زیادہ سونا",
+        "phq9_4": "تھکاوٹ محسوس کرنا یا طاقت بہت کم ہونا",
+        "phq9_5": "بھوک کم لگنا یا بہت زیادہ کھانا",
+        "phq9_6": (
+            "اپنے بارے میں برا محسوس کرنا، یا یہ محسوس کرنا کہ آپ ناکام ہیں یا آپ "
+            "نے خود کو یا اپنے گھر والوں کو مایوس کیا ہے"
+        ),
+        "phq9_7": "کسی چیز پر توجہ دینے میں مشکل، جیسے اخبار پڑھتے یا ٹی وی دیکھتے وقت",
+        "phq9_8": (
+            "اتنا آہستہ چلنا پھرنا یا بولنا کہ دوسرے لوگ بھی اسے محسوس کر سکتے تھے؟ "
+            "یا اس کے الٹ، اتنا بے چین یا بے قرار ہونا کہ آپ معمول سے کہیں زیادہ "
+            "ادھر ادھر چلتے پھرتے رہے ہوں"
+        ),
+        "phq9_9": (
+            "ایسے خیالات کہ آپ کا مر جانا بہتر ہوتا، یا کسی طرح خود کو نقصان "
+            "پہنچانے کے خیالات"
+        ),
+        "phq9_difficulty": _UR_DIFFICULTY,
+    },
+    options=dict(_UR_OPTIONS),
+    item_options={"phq9_difficulty": dict(_UR_DIFFICULTY_OPTIONS)},
+    licence_note=_UR_LICENCE,
+    own=True,
+)
+
+# ---------------------------------------------------------------------------
+# Nepali (ne): the publisher has no Nepali file. Every line of PHQ-9 and GAD-7
+# is ours. Both forms share the answer options, the difficulty question and its
+# options, and the licence line.
+# ---------------------------------------------------------------------------
+_NE_OPTIONS = {
+    0: "कहिल्यै भएन",
+    1: "केही दिन",
+    2: "आधाभन्दा बढी दिन",
+    3: "लगभग हरेक दिन",
+}
+_NE_DIFFICULTY = (
+    "तपाईंले कुनै समस्यामा चिह्न लगाउनुभएको छ भने, ती समस्याहरूले तपाईंलाई "
+    "आफ्नो काम गर्न, घरको काम सम्हाल्न वा अरू मानिससँग मिलेर बस्न कति "
+    "गाह्रो पारेका छन्?"
+)
+_NE_DIFFICULTY_OPTIONS = {
+    0: "कत्ति पनि गाह्रो भएन",
+    1: "अलि गाह्रो",
+    2: "धेरै गाह्रो",
+    3: "अत्यन्तै गाह्रो",
+}
+_NE_LICENCE = (
+    "Drs. Spitzer, Williams, Kroenke र सहकर्मीहरूद्वारा Pfizer Inc बाट "
+    "प्राप्त शैक्षिक अनुदानमा तयार पारिएको। प्रतिलिपि बनाउन, अनुवाद गर्न, "
+    "प्रदर्शन गर्न वा वितरण गर्न अनुमति चाहिँदैन।"
+)
+
+TRANSLATIONS[("phq9", "1.0.0", "ne")] = InstrumentTranslation(
+    instructions="पछिल्ला २ हप्तामा तल दिइएका कुनै पनि समस्याले तपाईंलाई कति पटक सताएको छ?",
+    items={
+        "phq9_1": "कुनै काम गर्दा निकै कम रुचि वा आनन्द लाग्नु",
+        "phq9_2": "उदास, मन भारी भएको वा निराश महसुस गर्नु",
+        "phq9_3": "निद्रा लाग्न गाह्रो हुनु वा बीचमै ब्युँझिनु, वा धेरै सुत्नु",
+        "phq9_4": "थकाइ लाग्नु वा शक्ति कम भए जस्तो लाग्नु",
+        "phq9_5": "भोक कम लाग्नु वा धेरै खानु",
+        "phq9_6": (
+            "आफ्नो बारेमा नराम्रो लाग्नु, वा आफू असफल भएको, वा आफूले आफैलाई वा "
+            "आफ्नो परिवारलाई निराश पारेको जस्तो लाग्नु"
+        ),
+        "phq9_7": "पत्रिका पढ्ने वा टिभी हेर्ने जस्ता कुरामा ध्यान लगाउन गाह्रो हुनु",
+        "phq9_8": (
+            "अरूको ध्यान जाने गरी ढिलो-ढिलो हिँडडुल गर्नु वा बोल्नु? वा त्यसको "
+            "उल्टो, यति छटपटी हुनु कि सामान्यभन्दा निकै बढी यताउता हिँडिरहनु"
+        ),
+        "phq9_9": (
+            "आफू मरेको भए राम्रो हुन्थ्यो भन्ने वा कुनै तरिकाले आफैलाई चोट "
+            "पुर्‍याउने विचार आउनु"
+        ),
+        "phq9_difficulty": _NE_DIFFICULTY,
+    },
+    options=dict(_NE_OPTIONS),
+    item_options={"phq9_difficulty": dict(_NE_DIFFICULTY_OPTIONS)},
+    licence_note=_NE_LICENCE,
+    own=True,
+)
+
+TRANSLATIONS[("gad7", "1.0.0", "ne")] = InstrumentTranslation(
+    instructions="पछिल्ला २ हप्तामा तल दिइएका समस्याहरूले तपाईंलाई कति पटक सताएका छन्?",
+    items={
+        "gad7_1": "आत्तिनु, चिन्तित हुनु वा तनाव महसुस गर्नु",
+        "gad7_2": "चिन्ता रोक्न वा नियन्त्रण गर्न नसक्नु",
+        "gad7_3": "फरक-फरक कुराको बारेमा चाहिनेभन्दा बढी चिन्ता गर्नु",
+        "gad7_4": "आराम गर्न गाह्रो हुनु",
+        "gad7_5": "यति छटपटी हुनु कि स्थिर भएर बस्न गाह्रो हुनु",
+        "gad7_6": "सजिलै चिढिनु वा चिडचिडो हुनु",
+        "gad7_7": "केही निकै नराम्रो कुरा हुन सक्छ जस्तो डर लाग्नु",
+        "gad7_difficulty": _NE_DIFFICULTY,
+    },
+    options=dict(_NE_OPTIONS),
+    item_options={"gad7_difficulty": dict(_NE_DIFFICULTY_OPTIONS)},
+    licence_note=_NE_LICENCE,
+    own=True,
 )
