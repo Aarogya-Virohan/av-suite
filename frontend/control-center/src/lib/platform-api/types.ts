@@ -340,6 +340,38 @@ export interface TempPasswordResult {
   temp_password: string;
 }
 
+/** AUTH-b: staff of one clinic and whether two-step sign-in is on. Never patients. */
+export interface ClinicTwoStepPerson {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  on: boolean;
+}
+
+export type TwoStepMode = 'reminder' | 'required' | 'admins';
+
+export interface ClinicTwoStep {
+  clinic_policy: 'optional' | 'admins' | 'everyone';
+  /** reminder = offered after sign-in; required = must be set up. */
+  mode: TwoStepMode;
+  done: number;
+  total: number;
+  /** false when the server has no key: nothing is shown or enforced to clinic staff. */
+  available: boolean;
+  people: ClinicTwoStepPerson[];
+}
+
+export interface SetTwoStepModeRequest {
+  mode: 'optional' | 'everyone';
+  reason: string;
+}
+
+export interface TwoStepResetResult {
+  user_id: string;
+  was_on: boolean;
+}
+
 export interface ClinicOnboardResponse extends TempPasswordResult {
   clinic: ClinicListItem;
   owner: { id: string; email: string; name?: string };

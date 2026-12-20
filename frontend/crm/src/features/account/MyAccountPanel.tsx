@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/brand';
 import { PASSWORD_MIN_LENGTH } from '../../lib/password';
 import { useAuthStore } from '../../store';
 import { ChangePasswordForm } from './ChangePasswordForm';
+import { TwoStepCard } from './TwoStepCard';
 
 /** Settings > My account (D-045): who is signed in and the change-password form. */
 export function MyAccountPanel() {
@@ -30,7 +31,7 @@ export function MyAccountPanel() {
         </div>
         <ChangePasswordForm />
       </Card>
-      <aside className="space-y-2 text-xs leading-relaxed text-muted">
+      <aside className="space-y-2 text-xs leading-relaxed text-muted lg:row-span-2">
         <p className="flex items-center gap-2 font-semibold uppercase tracking-[0.08em]">
           <ShieldCheck className="h-4 w-4 text-grove" /> Good to know
         </p>
@@ -41,6 +42,7 @@ export function MyAccountPanel() {
           <li>If you forget it, ask your clinic admin to reset it. The admin gives you a temporary password that you change at first sign-in.</li>
         </ul>
       </aside>
+      <TwoStepCard />
     </div>
   );
 }
