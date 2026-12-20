@@ -125,3 +125,12 @@ def translate(key: str, lang: str | None, default: str | None = None) -> str:
     if default is None:
         raise KeyError(key)
     return default
+
+
+def direction(code: str | None) -> str:
+    """"ltr" or "rtl" for a language code, from the registry; unknown codes read left to right."""
+    normalized = normalize_language(code)
+    for entry in all_languages():
+        if entry["code"] == normalized:
+            return "rtl" if entry.get("direction") == "rtl" else "ltr"
+    return "ltr"

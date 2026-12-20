@@ -75,6 +75,7 @@ from app.services.brand import (  # noqa: F401
     brand_data_uri as _brand_data_uri,
     font_faces as _font_faces,
 )
+from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 
 CLINIC_NAME = "Aarogya Virohan"
 REPORT_TITLE = "Posture Screening Report"
@@ -540,7 +541,7 @@ def paired_plane_photo_mm(brand: ClinicBrand) -> float:
     return round(min(PAIR_PHOTO_MAX_MM, available / 2 - PLANE_CHROME_MM), 1)
 
 
-def build_report_html(report: dict, clinic: dict | None = None) -> str:
+def build_report_html(report: dict, clinic: dict | None = None, lang: str | None = None) -> str:
     """
     Assemble the full clinical report document. `clinic` is the signed-in
     clinic as built by the route: {"name", "logoSrc", "details"}.
@@ -589,18 +590,13 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
 </div>
 """
 
-    return f"""
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
+    css = with_script_fonts(f"""
     {_font_faces()}
 
     {clinical_page_css(brand)}
     body {{ font-size: 9.3pt; }}
     .pb-extra {{ margin: -2mm 0 4mm 0; font-size: 8.6pt; }}
-    .pb-extra span {{ color: {MUTED}; font-weight: 600; margin-right: 2mm; }}
+    .pb-extra span {{ color: {MUTED}; font-weight: 600; margin-inline-end: 2mm; }}
 
     /* Section headings, one style throughout: a Grove dot, Midnight text. */
     h2 {{
@@ -618,7 +614,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         height: 2.1mm;
         border-radius: 50%;
         background: {GROVE};
-        margin-right: 2.4mm;
+        margin-inline-end: 2.4mm;
         vertical-align: 0.4mm;
     }}
 
@@ -636,7 +632,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         vertical-align: bottom;
     }}
     .plane-head .meta-right {{
-        text-align: right;
+        text-align: end;
         white-space: nowrap;
     }}
     .plane-head .caption {{
@@ -657,7 +653,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
     .photo-cell {{
         width: 57mm;
         vertical-align: top;
-        padding-right: 5mm;
+        padding-inline-end: 5mm;
         text-align: center;
     }}
     /* 19 October 2026: bigger photographs, on the founders' word. Front
@@ -713,7 +709,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         white-space: nowrap;
     }}
     .measurements th {{
-        text-align: left;
+        text-align: start;
         font-size: 6.5pt;
         font-weight: 700;
         text-transform: uppercase;
@@ -747,12 +743,12 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         font-size: 9.8pt;
         color: {MIDNIGHT};
         white-space: nowrap;
-        text-align: right;
-        padding-right: 4mm;
+        text-align: end;
+        padding-inline-end: 4mm;
     }}
     .measurements th.num {{
-        text-align: right;
-        padding-right: 4mm;
+        text-align: end;
+        padding-inline-end: 4mm;
     }}
     .measurements .severity span {{
         display: inline-block;
@@ -800,7 +796,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
     }}
     .photo-details .d-label {{
         color: {MUTED};
-        padding-right: 12px;
+        padding-inline-end: 12px;
         white-space: nowrap;
     }}
     .photo-details .d-value {{
@@ -852,7 +848,7 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         border-bottom: 1px solid {RULE};
     }}
     .region-list .grade {{
-        text-align: right;
+        text-align: end;
     }}
     .region-list .grade span {{
         font-size: 6.8pt;
@@ -965,6 +961,16 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
         font-size: 6.5pt;
         color: {MUTED};
     }}
+    {PDF_LANGUAGE_CSS}
+""")
+
+    return f"""
+<!DOCTYPE html>
+{html_open_tag(lang)}
+<head>
+<meta charset="utf-8" />
+<style>
+{css}
 </style>
 </head>
 <body>
@@ -989,9 +995,9 @@ def build_report_html(report: dict, clinic: dict | None = None) -> str:
 """
 
 
-def generate_posture_pdf(report: dict, clinic: dict | None = None) -> bytes:
+def generate_posture_pdf(report: dict, clinic: dict | None = None, lang: str | None = None) -> bytes:
     """Render the report dict to PDF bytes, under the signed-in clinic's letterhead."""
 
-    html_content = build_report_html(report, clinic)
+    html_content = build_report_html(report, clinic, lang)
 
     return HTML(string=html_content).write_pdf()

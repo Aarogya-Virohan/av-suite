@@ -40,6 +40,7 @@ from app.services.brand import (
     font_faces,
 )
 from app.schemas.age_dob import current_age
+from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 from app.services.report_letterhead import (
     ClinicBrand,
     PatientBox,
@@ -163,6 +164,8 @@ class RxDoc:
     document_number: str | None = None
     patient_age: int | None = None
     patient_sex: str | None = None
+    # Language of the document (registry code). Sets lang and dir on <html>; English when empty.
+    lang: str = "en"
 
 
 # --------------------------------------------------------------------------
@@ -433,10 +436,7 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
         else ""
     )
 
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8" />
-<title>{_esc(DOC_TITLE)} - {_esc(doc.patient_name)}</title>
-<style>
+    css = with_script_fonts(f"""
 {font_faces()}
 {clinical_page_css(brand)}
 p {{ margin: 0; }}
@@ -452,7 +452,7 @@ p {{ margin: 0; }}
 .ex-card td {{ vertical-align: top; padding: 0; }}
 .ex-card td.ex-img, .ex-card td.ex-body {{ width: 50%; }}
 .ex-img .in {{ height: {img_h}mm; padding: {_CARD_PAD_MM}mm; text-align: center; }}
-.ex-body .in {{ padding: {_CARD_PAD_MM}mm {_CARD_PAD_MM}mm {_CARD_PAD_MM}mm 4mm; }}
+.ex-body .in {{ padding: {_CARD_PAD_MM}mm; padding-inline-start: 4mm; }}
 .ex-img img {{ max-width: 100%; max-height: {img_h}mm; width: auto; height: auto; }}
 .pair {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
 .pair td {{ width: 50%; padding: 0 0.8mm; text-align: center; vertical-align: middle; }}
@@ -464,17 +464,25 @@ p {{ margin: 0; }}
 .ex-part {{ font-size: 8pt; font-weight: 600; color: {MUTED}; margin-top: 0.8mm !important; }}
 .ex-flags {{ margin-top: 1.6mm !important; }}
 .ex-flag {{ display: inline-block; font-size: 8pt; font-weight: 600; color: {INK}; background: {BAND_TINT};
-  border: 0.2mm solid {RULE_SOFT}; border-radius: 1.4mm; padding: 0.4mm 1.8mm; margin-right: 1.4mm; }}
+  border: 0.2mm solid {RULE_SOFT}; border-radius: 1.4mm; padding: 0.4mm 1.8mm; margin-inline-end: 1.4mm; }}
 .ex-instr {{ font-size: 9.5pt; line-height: 1.45; margin-top: 2.4mm !important; }}
 table.dose {{ width: 100%; border-collapse: collapse; margin-top: 3mm; }}
-table.dose th, table.dose td {{ padding: 1.2mm 2mm; border: 0.2mm solid {RULE_SOFT}; text-align: left; }}
+table.dose th, table.dose td {{ padding: 1.2mm 2mm; border: 0.2mm solid {RULE_SOFT}; text-align: start; }}
 table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .ex-note {{ margin-top: 2.4mm !important; font-size: 9.5pt; }}
 .ex-note span {{ display: block; font-size: 7.6pt; font-weight: 600; color: {MUTED}; }}
 .closing {{ page-break-inside: avoid; margin-top: 5mm; }}
 .guidance {{ margin-bottom: 4mm; }}
-.safety {{ font-size: 9.5pt; border-left: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0 0 0 7mm; }}
+.safety {{ font-size: 9.5pt; border-inline-start: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0; padding-inline-start: 7mm; }}
 .safety li {{ margin: 0 0 1.2mm 0; }}
+{PDF_LANGUAGE_CSS}
+""")
+
+    return f"""<!DOCTYPE html>
+{html_open_tag(doc.lang)}<head><meta charset="utf-8" />
+<title>{_esc(DOC_TITLE)} - {_esc(doc.patient_name)}</title>
+<style>
+{css}
 </style></head>
 <body>
 {clinical_band_html(brand)}
