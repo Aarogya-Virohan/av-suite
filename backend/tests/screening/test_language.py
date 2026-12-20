@@ -269,6 +269,8 @@ async def test_a_language_without_a_dictionary_is_remembered_but_served_in_engli
 
 async def test_official_translation_is_used_only_when_complete(client, db_session, env, therapist_auth_headers, monkeypatch):
     # LANG-HI: Hindi is complete for both now; Bengali has no official texts, so only PHQ-9 gets a fake one.
+    # Bengali now has its own GAD-7; remove it here so the test keeps its premise (no Bengali GAD-7).
+    monkeypatch.delitem(tr_mod.TRANSLATIONS, ("gad7", "1.0.0", "bn"))
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers)
     data = (await client.get(f"{API}/screener/{token}")).json()["data"]
     version = data["questionnaires"][0]["instrument"]["version"]

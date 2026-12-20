@@ -1,14 +1,18 @@
-"""LANG-FORMS: the official PHQ-9 / GAD-7 files in the patient languages.
+"""LANG-FORMS / LANG-OWN: the PHQ-9 and GAD-7 files in the patient languages.
 
 The texts below were typed from the publisher's PDFs (phqscreeners.com), not
 imported from the code. The code must match them letter by letter. Only clear
 printing errors are corrected (S-D-045); no word is replaced by another.
 
+Where the publisher has no text, the form carries our own translation
+(S-D-046): GAD-7 in bn, as, or; PHQ-9 in ur and ne; GAD-7 in ne; and the
+difficulty question of the Urdu GAD-7. Those lines are typed here too, and
+every line that is reused from another entry is checked against its source.
+
 Covers: every entry is complete and served in its own language; the right
 script is used; ids, values, scales and the question-9 rule are those of the
 English form; the same answers give the same scores; no English sentence sits
-inside a translated form; a language or questionnaire without an official file
-stays English.
+inside a translated form; an entry that is removed leaves the English form.
 """
 
 from __future__ import annotations
@@ -702,6 +706,193 @@ EXPECTED = {
         ],
         "licence": "ପିଫାଇଜର୍ ଆଇଏନସି ଠାରୁ ଶିକ୍ଷାଗତ ଅନୁଦାନ ସହିତ, ଡ. ରୋବର୍ଟ୍. ଏଲ. ସ୍ୱିଟ୍ଜେର୍, ଜାନେଟ୍ ବି. ଡବ୍ଲୁ.ଓ୍ବିଲିୟମସ୍, କୁର୍ତ କ୍ରୋଏନୋକେ ଏବଂ ସହକର୍ମୀଗଣଙ୍କ ଦ୍ୱାରା ବିକାଶ ହୋଇଛି । ପୁନଃଉତ୍ପାଦନ, ଅନୁବାଦ, ପ୍ରଦର୍ଶନ କିମ୍ବା ବିତରଣ ପାଇଁ କୌଣସି ପ୍ରକାରର ଅନୁମତି ଆବଶ୍ୟକ ନାହିଁ ।",
     },
+    # --- our own translation where the publisher has no text (S-D-046) ---
+    ("gad7", "bn"): {
+        "instructions": "গত ২ সপ্তাহে কত ঘন ঘন আপনি নিম্নলিখিত সমস্যাগুলিতে বিব্রত হয়েছেন?",
+        "items": [
+            "নার্ভাস বোধ করা, দুশ্চিন্তায় থাকা বা মনে চাপ অনুভব করা",
+            "দুশ্চিন্তা থামাতে বা নিয়ন্ত্রণে রাখতে না পারা",
+            "নানা বিষয় নিয়ে অতিরিক্ত দুশ্চিন্তা করা",
+            "শান্ত হয়ে বিশ্রাম নিতে অসুবিধা হওয়া",
+            "এতটাই ছটফট করা যে স্থির হয়ে বসে থাকা কঠিন হয়ে যাওয়া",
+            "সহজেই বিরক্ত বা খিটখিটে হয়ে ওঠা",
+            "ভয় অনুভব করা, যেন খুব খারাপ কিছু ঘটতে পারে",
+        ],
+        "options": [
+            "একদমই নয়",
+            "বহুদিন",
+            "অর্ধেক দিনেরও বেশী",
+            "প্রায় প্রত্যেক দিন",
+        ],
+        "difficulty": "যদি আপনি কোনো সমস্যা পরীক্ষা করেন, এই সমস্যাগুলি আপনার কাজের জন্য, ঘরের কাজের যত্ন নিতে, বা অন্য লোকেদের সাথে মিশতে কতটা অসুবিধা সৃষ্টি করেছে?",
+        "difficulty_options": [
+            "কোনো অসুবিধাই হয় নি",
+            "কিছুটা অসুবিধা হয়েছে",
+            "খুব অসুবিধা হয়েছে",
+            "অত্যন্ত অসুবিধা হয়েছে",
+        ],
+        "licence": "Pfizer Inc.-র শিক্ষামূলক অনুদানে Drs. Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke এবং সহকর্মীবৃন্দ দ্বারা প্রকাশিত| পুনর্মুদ্রন, অনুবাদ, প্রদর্শন বা বিতরনের জন্য অনুমতির প্রয়োজন নেই|",
+    },
+    ("gad7", "as"): {
+        "instructions": "যোৱা ২ সপ্তাহ ধৰি, আপুনি কিমান সঘনাই তলৰ সমস্যাসমূহৰ সন্মুখীন হৈছে?",
+        "items": [
+            "ঘাবৰি যোৱা, চিন্তিত বা অস্বস্তি অনুভৱ কৰা",
+            "চিন্তা কৰাটো বন্ধ কৰিব নোৱাৰা বা চিন্তাবোৰ নিজৰ বশত ৰাখিব নোৱাৰা",
+            "বিভিন্ন কথাত অতি বেছি চিন্তা কৰা",
+            "মন শান্ত কৰি জিৰণি লোৱাত অসুবিধা হোৱা",
+            "ইমান অস্থিৰ হোৱা যে এঠাইত স্থিৰ হৈ বহি থাকিবলৈ টান হয়",
+            "সহজে বিৰক্ত হোৱা বা খং উঠা",
+            "ভয় লগা, যেন কিবা বৰ বেয়া ঘটিব পাৰে",
+        ],
+        "options": [
+            "একেবাৰেই নহয়",
+            "অলপদিন",
+            "আধাসংখ্যক দিনতকৈ বেছি",
+            "প্ৰায় প্ৰতিদিন",
+        ],
+        "difficulty": "আপুনি যদি কোনো সমস্যা টিক কৰিছে, সিবিলাকে আপোনাৰ কাম-কাজত, ঘৰৰ তদাৰক কৰাত বা মানুহৰ লগত মিলামিছা কৰাত কিমান কঠিন সমস্যাৰ সৃষ্টি কৰিছে?",
+        "difficulty_options": [
+            "একেবাৰেই কঠিন নহয়",
+            "অলপ কঠিন",
+            "যথেষ্ট কঠিন",
+            "অতি বেছি কঠিন",
+        ],
+        "licence": "ফিজাৰ Inc.ৰ শিক্ষা অনুদানৰ সহায়ত ডাঃ(সকল) ৰবাৰ্ট এল স্পিটজাৰ, জেনেট বি ডব্লিউ উইলিয়ামছ, কুৰ্ট ক্ৰয়েনক আৰু সহকৰ্মীসকলৰ দ্বাৰা বিকশিত আৰু সংকলিত। পুণৰ উৎপাদন, অনুবাদ, প্ৰদৰ্শন বা বিতৰণৰ বাবে কোনো অনুমতিৰ প্ৰয়োজন নাই।",
+    },
+    ("gad7", "or"): {
+        "instructions": "ବିଗତ ୨ ସପ୍ତାହ ଭିତରେ ଏହା ଭିତରୁ କୌଣସି ସମସ୍ୟାରେ କେତେଥର ଆକ୍ରାନ୍ତ ହୋଇଛନ୍ତି?",
+        "items": [
+            "ଘାବରି ଯିବା, ଚିନ୍ତିତ ବା ଅଶାନ୍ତ ଲାଗିବା",
+            "ଚିନ୍ତାକୁ ଅଟକାଇ ବା ବଶରେ ରଖି ନ ପାରିବା",
+            "ବିଭିନ୍ନ ବିଷୟରେ ଅତ୍ୟଧିକ ଚିନ୍ତା କରିବା",
+            "ଆରାମ କରିବାରେ ଅସୁବିଧା ହେବା",
+            "ଏତେ ଅସ୍ଥିର ଲାଗିବା ଯେ ସ୍ଥିର ହୋଇ ବସି ରହିବା କଷ୍ଟକର ହେବା",
+            "ସହଜରେ ବିରକ୍ତ ବା ଚିଡ଼ିଚିଡ଼ା ହୋଇଯିବା",
+            "ଡର ଲାଗିବା, ଯେପରି କିଛି ବହୁତ ଖରାପ ଘଟିପାରେ",
+        ],
+        "options": [
+            "ଜମା ନୁହେଁ",
+            "ଅନେକ ଦିନ",
+            "ଦିନର ଅଧା ଠାରୁ ଅଧିକ",
+            "ପ୍ରାୟତଃ ପ୍ରତ୍ୟେକ ଦିନ",
+        ],
+        "difficulty": "ଯଦି ଆପଣ କୌଣସି ଅସୁବିଧାଗୁଡିକକୁ ଦେଖୁଛନ୍ତି, ଆପଣଙ୍କ ପାଇଁ ଏହି ଅସୁବିଧାଗୁଡିକ ଆପଣଙ୍କର କାର୍ଯ୍ୟ କରିବା ପାଇଁ କେତେ କଷ୍ଟଦାୟକ, ଘରେ ଏଗୁଡିକର ଯତ୍ନ ନିଅନ୍ତୁ, କିମ୍ବା ଅନ୍ୟ ଲୋକଙ୍କ ସହିତ ପ୍ରାପ୍ତ କରିବେ?",
+        "difficulty_options": [
+            "କିଛି କଷ୍ଟଦାୟକ ନାହିଁ",
+            "କିଛି ମାତ୍ରାରେ କଷ୍ଟଦାୟକ",
+            "ବହୁତ କଷ୍ଟଦାୟକ",
+            "ଅତ୍ୟଧିକ କଷ୍ଟଦାୟକ",
+        ],
+        "licence": "ପିଫାଇଜର୍ ଆଇଏନସି ଠାରୁ ଶିକ୍ଷାଗତ ଅନୁଦାନ ସହିତ, ଡ. ରୋବର୍ଟ୍. ଏଲ. ସ୍ୱିଟ୍ଜେର୍, ଜାନେଟ୍ ବି. ଡବ୍ଲୁ.ଓ୍ବିଲିୟମସ୍, କୁର୍ତ କ୍ରୋଏନୋକେ ଏବଂ ସହକର୍ମୀଗଣଙ୍କ ଦ୍ୱାରା ବିକାଶ ହୋଇଛି । ପୁନଃଉତ୍ପାଦନ, ଅନୁବାଦ, ପ୍ରଦର୍ଶନ କିମ୍ବା ବିତରଣ ପାଇଁ କୌଣସି ପ୍ରକାରର ଅନୁମତି ଆବଶ୍ୟକ ନାହିଁ ।",
+    },
+    ("gad7", "ur"): {
+        "instructions": "پچھلے دو ہفتوں میں درج ذیل مسائل نے آپ کو کتنا پریشان کیا ہے؟",
+        "items": [
+            "گھبراہٹ، بے چینی یا شدید تناؤ محسوس کرنا",
+            "فکرمندی روکنے یا اس پر قابو پانے میں کامیاب نہ ہو پانا",
+            "مختلف چیزوں کو لے کر بہت فکرمند ہونا",
+            "بے آرامی",
+            "اتنی بے قراری کہ بیٹھے رہ پانا محال ہو جانا",
+            "فوراً ناراض ہو جانا یا جھلا جانا",
+            "ایسے خوف زدہ محسوس کرنا جیسے کہ کوئی بہت ناگوار چیز ہو سکتی ہو",
+        ],
+        "options": [
+            "بالکل نہیں",
+            "کئی دن",
+            "آدھے سے زیادہ دن",
+            "تقریباً ہر دن",
+        ],
+        "difficulty": "اگر آپ نے کسی مسئلے پر نشان لگایا ہے تو بتائیں کہ ان مسائل کی وجہ سے آپ کو اپنا کام کرنے، گھر کے کام سنبھالنے، یا دوسرے لوگوں کے ساتھ میل جول رکھنے میں کتنی مشکل ہوئی ہے؟",
+        "difficulty_options": [
+            "بالکل مشکل نہیں",
+            "کسی حد تک مشکل",
+            "بہت مشکل",
+            "انتہائی مشکل",
+        ],
+        "licence": "Pfizer Inc کی جانب سے ایک تعلیمی گرینٹ کے ساتھ، تشکیل کردہ۔ Drs. Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke اور ساتھ کام کرنے والے اسے دوبارہ تشکیل کرنے، ترجمہ کرنے، اس کا مظاہرہ کرنے یا اسے تقسیم کرنے کے لیے اجازت لینے کی ضرورت نہیں۔",
+    },
+    ("phq9", "ur"): {
+        "instructions": "پچھلے دو ہفتوں میں درج ذیل مسائل نے آپ کو کتنا پریشان کیا ہے؟",
+        "items": [
+            "کوئی بھی کام کرنے میں بہت کم دلچسپی یا لطف آنا",
+            "اداس، افسردہ یا ناامید محسوس کرنا",
+            "نیند آنے یا سوئے رہنے میں مشکل، یا بہت زیادہ سونا",
+            "تھکاوٹ محسوس کرنا یا طاقت بہت کم ہونا",
+            "بھوک کم لگنا یا بہت زیادہ کھانا",
+            "اپنے بارے میں برا محسوس کرنا، یا یہ محسوس کرنا کہ آپ ناکام ہیں یا آپ نے خود کو یا اپنے گھر والوں کو مایوس کیا ہے",
+            "کسی چیز پر توجہ دینے میں مشکل، جیسے اخبار پڑھتے یا ٹی وی دیکھتے وقت",
+            "اتنا آہستہ چلنا پھرنا یا بولنا کہ دوسرے لوگ بھی اسے محسوس کر سکتے تھے؟ یا اس کے الٹ، اتنا بے چین یا بے قرار ہونا کہ آپ معمول سے کہیں زیادہ ادھر ادھر چلتے پھرتے رہے ہوں",
+            "ایسے خیالات کہ آپ کا مر جانا ہی بہتر ہوتا، یا کسی طرح خود کو نقصان پہنچانے کے خیالات",
+        ],
+        "options": [
+            "بالکل نہیں",
+            "کئی دن",
+            "آدھے سے زیادہ دن",
+            "تقریباً ہر دن",
+        ],
+        "difficulty": "اگر آپ نے کسی مسئلے پر نشان لگایا ہے تو بتائیں کہ ان مسائل کی وجہ سے آپ کو اپنا کام کرنے، گھر کے کام سنبھالنے، یا دوسرے لوگوں کے ساتھ میل جول رکھنے میں کتنی مشکل ہوئی ہے؟",
+        "difficulty_options": [
+            "بالکل مشکل نہیں",
+            "کسی حد تک مشکل",
+            "بہت مشکل",
+            "انتہائی مشکل",
+        ],
+        "licence": "Pfizer Inc کی جانب سے ایک تعلیمی گرینٹ کے ساتھ، تشکیل کردہ۔ Drs. Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke اور ساتھ کام کرنے والے اسے دوبارہ تشکیل کرنے، ترجمہ کرنے، اس کا مظاہرہ کرنے یا اسے تقسیم کرنے کے لیے اجازت لینے کی ضرورت نہیں۔",
+    },
+    ("phq9", "ne"): {
+        "instructions": "पछिल्ला २ हप्तामा तल दिइएका कुनै पनि समस्याले तपाईंलाई कति पटक सताएको छ?",
+        "items": [
+            "कुनै काम गर्दा निकै कम रुचि वा आनन्द लाग्नु",
+            "उदास, मन भारी भएको वा निराश महसुस गर्नु",
+            "निद्रा लाग्न गाह्रो हुनु वा बीचमै ब्युँझिनु, वा धेरै सुत्नु",
+            "थकाइ लाग्नु वा शक्ति कम भए जस्तो लाग्नु",
+            "भोक कम लाग्नु वा धेरै खानु",
+            "आफ्नो बारेमा नराम्रो लाग्नु, वा आफू असफल भएको, वा आफूले आफैलाई वा आफ्नो परिवारलाई निराश पारेको जस्तो लाग्नु",
+            "पत्रिका पढ्ने वा टिभी हेर्ने जस्ता कुरामा ध्यान लगाउन गाह्रो हुनु",
+            "अरूको ध्यान जाने गरी ढिलो-ढिलो हिँडडुल गर्नु वा बोल्नु? वा त्यसको उल्टो, यति छटपटी हुनु कि सामान्यभन्दा निकै बढी यताउता हिँडिरहनु",
+            "आफू मरेको भए राम्रो हुन्थ्यो भन्ने वा कुनै तरिकाले आफैलाई चोट पुर्‍याउने विचार आउनु",
+        ],
+        "options": [
+            "कहिल्यै भएन",
+            "केही दिन",
+            "आधाभन्दा बढी दिन",
+            "लगभग हरेक दिन",
+        ],
+        "difficulty": "तपाईंले कुनै समस्यामा चिह्न लगाउनुभएको छ भने, ती समस्याहरूले तपाईंलाई आफ्नो काम गर्न, घरको काम सम्हाल्न वा अरू मानिससँग मिलेर बस्न कति गाह्रो पारेका छन्?",
+        "difficulty_options": [
+            "कत्ति पनि गाह्रो भएन",
+            "अलि गाह्रो",
+            "धेरै गाह्रो",
+            "अत्यन्तै गाह्रो",
+        ],
+        "licence": "Drs. Spitzer, Williams, Kroenke र सहकर्मीहरूद्वारा Pfizer Inc बाट प्राप्त शैक्षिक अनुदानमा तयार पारिएको। प्रतिलिपि बनाउन, अनुवाद गर्न, प्रदर्शन गर्न वा वितरण गर्न अनुमति चाहिँदैन।",
+    },
+    ("gad7", "ne"): {
+        "instructions": "पछिल्ला २ हप्तामा तल दिइएका समस्याहरूले तपाईंलाई कति पटक सताएका छन्?",
+        "items": [
+            "आत्तिनु, चिन्तित हुनु वा तनाव महसुस गर्नु",
+            "चिन्ता रोक्न वा नियन्त्रण गर्न नसक्नु",
+            "फरक-फरक कुराको बारेमा चाहिनेभन्दा बढी चिन्ता गर्नु",
+            "आराम गर्न गाह्रो हुनु",
+            "यति छटपटी हुनु कि स्थिर भएर बस्न गाह्रो हुनु",
+            "सजिलै चिढिनु वा चिडचिडो हुनु",
+            "केही निकै नराम्रो कुरा हुन सक्छ जस्तो डर लाग्नु",
+        ],
+        "options": [
+            "कहिल्यै भएन",
+            "केही दिन",
+            "आधाभन्दा बढी दिन",
+            "लगभग हरेक दिन",
+        ],
+        "difficulty": "तपाईंले कुनै समस्यामा चिह्न लगाउनुभएको छ भने, ती समस्याहरूले तपाईंलाई आफ्नो काम गर्न, घरको काम सम्हाल्न वा अरू मानिससँग मिलेर बस्न कति गाह्रो पारेका छन्?",
+        "difficulty_options": [
+            "कत्ति पनि गाह्रो भएन",
+            "अलि गाह्रो",
+            "धेरै गाह्रो",
+            "अत्यन्तै गाह्रो",
+        ],
+        "licence": "Drs. Spitzer, Williams, Kroenke र सहकर्मीहरूद्वारा Pfizer Inc बाट प्राप्त शैक्षिक अनुदानमा तयार पारिएको। प्रतिलिपि बनाउन, अनुवाद गर्न, प्रदर्शन गर्न वा वितरण गर्न अनुमति चाहिँदैन।",
+    },
 }
 
 
@@ -718,13 +909,22 @@ SCRIPTS = {
     "bn": "\u0980-\u09ff",
     "as": "\u0980-\u09ff",
     "or": "\u0b00-\u0b7f",
+    "ur": "\u0600-\u06ff",
+    "ne": "\u0900-\u097f",
 }
 LATIN_LANGUAGES = ("fr", "es")
 ENGLISH_WORDS = {"the", "and", "of", "you", "over", "with", "days", "day", "nearly", "every", "half", "more", "than", "not", "difficult"}
 ENTRIES = sorted(EXPECTED)
-PHQ9_ONLY = ("bn", "as", "or")
-# Languages with no official file for this form: they stay English.
-NO_ENTRY = [("phq9", "ur"), ("gad7", "ur"), ("phq9", "ne"), ("gad7", "ne"), ("gad7", "bn"), ("gad7", "as"), ("gad7", "or")]
+# The 7 entries that hold at least one line of our own (S-D-046).
+OWN_ENTRIES = {
+    ("gad7", "bn"),
+    ("gad7", "as"),
+    ("gad7", "or"),
+    ("gad7", "ur"),
+    ("phq9", "ur"),
+    ("phq9", "ne"),
+    ("gad7", "ne"),
+}
 ANSWER_SETS = {
     "phq9": ([0] * 9, [1] * 9, [3, 2, 1, 0, 3, 2, 1, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 1], [3] * 9, [2, 2, 2, 2, 2, 1, 1, 0, 2]),
     "gad7": ([0] * 7, [1] * 7, [3, 2, 1, 0, 3, 2, 1], [3] * 7, [2, 2, 1, 1, 2, 2, 0]),
@@ -740,13 +940,78 @@ def _texts(instrument_id: str, lang: str):
         yield from labels.values()
 
 
-def test_the_entries_are_exactly_the_files_that_exist():
-    assert len(EXPECTED) == 25
+def test_every_language_has_both_forms():
+    assert len(EXPECTED) == 32
     assert {k for k in TRANSLATIONS if k[2] != "hi"} == {(i, "1.0.0", lang) for i, lang in EXPECTED}
-    for lang in ("mr", "gu", "pa", "ta", "te", "kn", "ml", "ar", "ru", "fr", "es"):
+    for lang in ("mr", "gu", "pa", "ta", "te", "kn", "ml", "ar", "ru", "fr", "es", "bn", "as", "or", "ur", "ne"):
         assert ("phq9", lang) in EXPECTED and ("gad7", lang) in EXPECTED
-    for lang in PHQ9_ONLY:
-        assert ("phq9", lang) in EXPECTED and ("gad7", lang) not in EXPECTED
+    assert {k[2] for k in TRANSLATIONS} == {"hi", *(lang for _, lang in EXPECTED)}
+    for lang in {k[2] for k in TRANSLATIONS}:
+        assert ("phq9", "1.0.0", lang) in TRANSLATIONS and ("gad7", "1.0.0", lang) in TRANSLATIONS
+
+
+def test_own_flag_is_true_for_exactly_the_entries_with_a_line_of_ours():
+    assert len(OWN_ENTRIES) == 7
+    for (instrument_id, version, lang), tr in TRANSLATIONS.items():
+        assert tr.own is ((instrument_id, lang) in OWN_ENTRIES), (instrument_id, lang)
+
+
+@pytest.mark.parametrize("lang", ["bn", "as", "or"])
+def test_gad7_reuses_the_phq9_lines_of_the_same_language(lang):
+    phq = TRANSLATIONS[("phq9", "1.0.0", lang)]
+    gad = TRANSLATIONS[("gad7", "1.0.0", lang)]
+    assert gad.instructions == phq.instructions
+    assert gad.options == phq.options
+    assert gad.licence_note == phq.licence_note
+    assert gad.items["gad7_difficulty"] == phq.items["phq9_difficulty"]
+    assert gad.item_options["gad7_difficulty"] == phq.item_options["phq9_difficulty"]
+
+
+def test_urdu_phq9_reuses_the_urdu_gad7_lines_and_shares_the_difficulty_question():
+    phq = TRANSLATIONS[("phq9", "1.0.0", "ur")]
+    gad = TRANSLATIONS[("gad7", "1.0.0", "ur")]
+    assert phq.instructions == gad.instructions
+    assert phq.options == gad.options
+    assert phq.licence_note == gad.licence_note
+    assert phq.items["phq9_difficulty"] == gad.items["gad7_difficulty"]
+    assert phq.item_options["phq9_difficulty"] == gad.item_options["gad7_difficulty"]
+
+
+def test_nepali_forms_share_options_difficulty_question_and_licence_note():
+    phq = TRANSLATIONS[("phq9", "1.0.0", "ne")]
+    gad = TRANSLATIONS[("gad7", "1.0.0", "ne")]
+    assert phq.options == gad.options
+    assert phq.licence_note == gad.licence_note
+    assert phq.items["phq9_difficulty"] == gad.items["gad7_difficulty"]
+    assert phq.item_options["phq9_difficulty"] == gad.item_options["gad7_difficulty"]
+
+
+def _all_text(lang: str) -> str:
+    out = []
+    for instrument_id in ("phq9", "gad7"):
+        out.extend(_texts(instrument_id, lang))
+        out.append(TRANSLATIONS[(instrument_id, "1.0.0", lang)].licence_note)
+    return "".join(out)
+
+
+def test_assamese_uses_its_own_letters_not_the_bengali_ones():
+    text = _all_text("as")
+    assert "\u09b0" not in text  # Bengali RA
+    assert "\u09f0" in text and "\u09f1" in text
+
+
+def test_bengali_has_no_assamese_letters():
+    text = _all_text("bn")
+    assert "\u09f0" not in text and "\u09f1" not in text
+    assert "\u09b0" in text
+
+
+def test_urdu_uses_urdu_letters_not_the_arabic_ones():
+    text = _all_text("ur")
+    for arabic in ("\u064a", "\u0643", "\u0649", "\u0647", "\u0629"):
+        assert arabic not in text, hex(ord(arabic))
+    for urdu in ("\u06cc", "\u06a9", "\u06c1"):
+        assert urdu in text, hex(ord(urdu))
 
 
 @pytest.mark.parametrize(("instrument_id", "lang"), ENTRIES)
@@ -837,9 +1102,9 @@ def test_the_question_9_rule_is_still_the_english_one():
         assert not score(shown, {f"phq9_{n}": 0 for n in range(1, 10)}).risk_item_flag
 
 
-@pytest.mark.parametrize(("instrument_id", "lang"), NO_ENTRY)
-def test_a_questionnaire_without_an_official_file_stays_english(instrument_id, lang):
-    assert (instrument_id, "1.0.0", lang) not in TRANSLATIONS
+@pytest.mark.parametrize(("instrument_id", "lang"), ENTRIES)
+def test_a_removed_entry_leaves_the_english_form(monkeypatch, instrument_id, lang):
+    monkeypatch.delitem(TRANSLATIONS, (instrument_id, "1.0.0", lang))
     english = get_instrument(instrument_id, "1.0.0")
     assert localized(english, lang) == (english, "en")
 
