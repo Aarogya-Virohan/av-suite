@@ -64,13 +64,25 @@ def access_states(role: UserRole | str, overrides: Overrides) -> dict[str, str]:
     return {key: item_state(role, item, overrides) for key, item in ITEMS.items()}
 
 
-def describe_items(role: UserRole | str, overrides: Overrides) -> dict[str, list[dict]]:
+def describe_items(
+    role: UserRole | str,
+    overrides: Overrides,
+    *,
+    viewer_is_owner: bool = True,
+    locked: bool = False,
+) -> dict[str, list[dict]]:
+    """`can_change` per item: false for every item when the account is locked
+    (the clinic owner's account seen by someone else), and false for "See
+    screening answers" of an admin when the viewer is not the clinic owner
+    (S-D-044; switching it off stays possible)."""
     role = UserRole(role)
     defaults = ROLE_DEFAULTS.get(role.value, frozenset())
 
     def one(item: AccessItem) -> dict:
         available = available_for(item.key, role.value)
+        owner_only = item.key == SCREENING_ITEM and role == UserRole.ADMIN and not viewer_is_owner
         return {
+            "can_change": not locked and not owner_only,
             "key": item.key,
             "label": item.label,
             "description": item.description,
@@ -225,6 +237,11 @@ async def apply_access(
     rows = rows_for_changes(role, overrides, changes)
     if changes.get(SCREENING_ITEM) and before[SCREENING_ITEM] != "on":
         await _check_screening_grant(db, clinic_id, actor_id, target_id, role, overrides)
+        if role == UserRole.ADMIN:
+            # S-D-044: only the clinic owner gives an admin a patient's answers.
+            from app.screening.access import check_owner_gives
+
+            await check_owner_gives(db, clinic_id=clinic_id, actor_id=actor_id)
     rows.update(pinned_inherited_rows(role, overrides, {**overrides, **rows}))
     repo = UserPermissionRepository(db)
     for key, scope in rows.items():

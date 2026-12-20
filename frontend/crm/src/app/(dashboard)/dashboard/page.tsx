@@ -24,6 +24,7 @@ import { useLeads } from '../../../features/leads/api';
 import { usePatients } from '../../../features/patients/api';
 import { useAuthStore } from '../../../store';
 import { useEnabledProducts } from '../../../features/hub/tools';
+import { PriorityContactsCard } from '../../../features/screening/PriorityContacts';
 import { crmKnownMissing } from '../../../features/hub/home';
 import { canAccessModule, hasCapability } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -275,6 +276,8 @@ export default function DashboardPage() {
           title={greeting}
           subtitle="Your clinic today"
         />
+
+        <PriorityContactsCard />
 
         {!hasAnyDashboardView ? (
           <Card className="space-y-3 p-8 text-center">

@@ -132,8 +132,11 @@ def rows_when_on(tool: str, role: str) -> Mapping[str, str]:
                 rows.pop(key, None)
         if role == "admin":
             # Switching off writes none to every screening key; switching on again
-            # must bring the admin template back (answers for all patients
-            # included), not only the daily work.
+            # must bring the admin template back, not only the daily work. A
+            # patient's answers are not in it (S-D-044): only the clinic owner
+            # gets them back, see core/tool_access.apply_tools.
             rows.update(SCREENING_ADMIN_ROWS)
+            for key in CLINICAL_KEYS:
+                rows.pop(key, None)
         return rows
     return BUNDLES[tool]

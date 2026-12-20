@@ -201,6 +201,11 @@ function SettingsPageContent() {
             <p className="whitespace-nowrap font-semibold text-ink">
               {u.first_name} {u.last_name}
               {u.id === userId && <span className="ml-1.5 text-xs font-medium text-muted">(you)</span>}
+              {u.is_owner && (
+                <Badge tone="neutral" className="ml-1.5 whitespace-nowrap align-middle">
+                  Owner
+                </Badge>
+              )}
             </p>
             <p className="text-xs text-muted">{u.email}</p>
           </div>
@@ -243,7 +248,10 @@ function SettingsPageContent() {
     {
       key: 'actions',
       header: 'Actions',
-      render: (u) => (
+      render: (u) => {
+        // Only the clinic owner changes the owner's account (the backend refuses it too).
+        const ownerRow = !!u.is_owner && u.id !== userId;
+        return (
         <div className="flex items-center gap-2 max-md:flex-wrap">
           {canEditPermissions && (
             <button
@@ -254,7 +262,7 @@ function SettingsPageContent() {
               Access
             </button>
           )}
-          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && u.id !== userId && u.is_active && (
+          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetUser(u)}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
@@ -263,7 +271,7 @@ function SettingsPageContent() {
               Reset password
             </button>
           )}
-          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && u.id !== userId && u.is_active && (
+          {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetTwoStepUser(u)}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
@@ -272,7 +280,7 @@ function SettingsPageContent() {
               Reset two-step login
             </button>
           )}
-          {canDeleteUser && u.id !== userId && (
+          {canDeleteUser && !ownerRow && u.id !== userId && (
             <button
               onClick={async () => {
                 if (window.confirm(`Are you sure you want to remove ${u.first_name} ${u.last_name}?`)) {
@@ -293,7 +301,8 @@ function SettingsPageContent() {
             </button>
           )}
         </div>
-      ),
+        );
+      },
     },
   ];
 

@@ -307,6 +307,11 @@ async def reset_for_colleague(
 
     if await _is_org_owner(user_id) and not await _is_org_owner(actor.id):
         raise _fail(403, "OWNER_RESET_PLATFORM_ONLY", "The owner's two-step sign-in can only be reset by AV support.")
+    # The owner by the fallback rule is protected the same way (lane OWNER-ACCESS).
+    from app.services.clinic_owner import clinic_owner_id
+
+    if await clinic_owner_id(db, clinic) == user_id:
+        raise _fail(403, "OWNER_RESET_PLATFORM_ONLY", "The owner's two-step sign-in can only be reset by AV support.")
 
     target = await db.scalar(
         select(User).where(User.id == user_id).with_for_update(key_share=True).execution_options(populate_existing=True)

@@ -171,9 +171,10 @@ ADDITIONAL: tuple[AccessItem, ...] = (
         ),
     ),
     # S-D-036: a patient's answers. A therapist gets this (every patient of the
-    # clinic, whoever sent the link) with the Psychosocial Screening tool. An admin has it on by default (decision 9 Dec
-    # 2026) and another admin can switch it off. It needs the tool switch, and
-    # front desk never has it.
+    # clinic, whoever sent the link) with the Psychosocial Screening tool. Among
+    # admins only the clinic owner has it by default; only the owner can switch it
+    # on for another admin, any admin with permissions.edit can switch it off
+    # (S-D-044). It needs the tool switch, and front desk never has it.
     _item(
         "screening_answers",
         "See screening answers",
@@ -187,14 +188,14 @@ SCREENING_ITEM = "screening_answers"
 # the clinic, as the tool switch gives it (10 Dec 2026), so the item's own scope
 # ("all") applies to every role. Kept as a hook for a future role limit.
 ROLE_SCOPES: Mapping[tuple[str, str], str] = MappingProxyType({})
-# Not part of the standard access of therapist and front desk (the tool gives a
-# therapist the answers), so "Apply standard access" leaves it
-# alone for them. It is part of the standard access of an admin.
+# Not part of the standard access of any role (the tool gives a therapist the
+# answers, the owner holds them, another admin gets them from the owner), so
+# "Apply standard access" neither gives nor removes it (S-D-044).
 NOT_STANDARD: frozenset[str] = frozenset({SCREENING_ITEM})
 
 
 def not_standard(item_key: str, role: str) -> bool:
-    return item_key in NOT_STANDARD and role != "admin"
+    return item_key in NOT_STANDARD
 
 ITEMS: Mapping[str, AccessItem] = MappingProxyType({i.key: i for i in (*AREAS, *ADDITIONAL)})
 AREA_KEYS: tuple[str, ...] = tuple(i.key for i in AREAS)
@@ -229,10 +230,11 @@ INHERITED_KEYS: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# Defaults for NEW users (decision 4). Admin gets everything from the admin template.
+# Defaults for NEW users (decision 4). Admin gets everything from the admin
+# template except a patient's screening answers (S-D-044: the owner gives those).
 ROLE_DEFAULTS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
-        "admin": frozenset(ITEMS),
+        "admin": frozenset(ITEMS) - {SCREENING_ITEM},
         "therapist": frozenset({"patients", "appointments", "clinical"}),
         "front_desk": frozenset({"patients", "appointments", "leads", "billing", "cancel_payment"}),
     }

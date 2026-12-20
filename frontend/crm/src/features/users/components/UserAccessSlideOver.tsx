@@ -8,6 +8,7 @@ import { Button } from '../../../components/ui/brand';
 import { useAuthStore } from '../../../store';
 import type { User } from '../../../types/api';
 import {
+  OWNER_ACCOUNT_NOTE,
   STATE_LABEL,
   type AccessChanges,
   changesToSend,
@@ -51,7 +52,9 @@ export function UserAccessSlideOver({ user, onClose }: { user: User | null; onCl
   const name = `${user.first_name} ${user.last_name}`.trim();
   const role = data?.role ?? user.role;
   const before = data ? enabledTools(data.tools) : [];
-  const context = { role, tools, toolsBefore: before, toolsAvailable: data?.tools_available };
+  // The clinic owner's account seen by someone else: read only (the backend refuses changes).
+  const readOnly = !!data?.is_owner && user.id !== myId;
+  const context = { role, tools, toolsBefore: before, toolsAvailable: data?.tools_available, readOnly };
   const toolsChanged = !!data && !sameTools(tools, before);
   const toSend = changesToSend(changes, tools);
   const dirty = toolsChanged || Object.keys(toSend).length > 0;
@@ -102,6 +105,11 @@ export function UserAccessSlideOver({ user, onClose }: { user: User | null; onCl
         <p className="text-sm text-ink">{(error as Error | null)?.message || 'Could not load access. Reload the page.'}</p>
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
+          {readOnly ? (
+            <p data-testid="owner-read-only" className="rounded-xl border border-line bg-card p-3 text-sm font-medium text-ink">
+              {OWNER_ACCOUNT_NOTE}
+            </p>
+          ) : (
           <div className="rounded-xl border border-line bg-card p-3">
             {!confirming ? (
               <Button type="button" variant="secondary" onClick={() => setConfirming(true)}>
@@ -142,9 +150,10 @@ export function UserAccessSlideOver({ user, onClose }: { user: User | null; onCl
               </div>
             )}
           </div>
+          )}
 
-          <AccessFields options={data} changes={changes} onChange={(c) => { setChanges(c); setSaveError(''); }} context={context} />
-          <ToolCheckboxes value={tools} onChange={(t) => { setTools(t); setSaveError(''); }} available={data.tools_available} role={role} />
+          <AccessFields options={data} changes={changes} onChange={(c) => { setChanges(c); setSaveError(''); }} context={context} disabled={readOnly} />
+          <ToolCheckboxes value={tools} onChange={(t) => { setTools(t); setSaveError(''); }} available={data.tools_available} role={role} disabled={readOnly} />
           <AccessSummary name={name} role={role} summary={summarise(data, changes, context)} />
 
           {saveError && (
@@ -154,12 +163,14 @@ export function UserAccessSlideOver({ user, onClose }: { user: User | null; onCl
           )}
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {readOnly ? 'Close' : 'Cancel'}
             </Button>
-            <Button type="submit" disabled={save.isPending || !dirty}>
-              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Save access</span>
-            </Button>
+            {!readOnly && (
+              <Button type="submit" disabled={save.isPending || !dirty}>
+                {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Save access</span>
+              </Button>
+            )}
           </div>
         </form>
       )}

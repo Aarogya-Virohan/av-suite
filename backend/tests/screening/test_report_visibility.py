@@ -1,6 +1,7 @@
 """Who sees a patient's Psychosocial report (9 Dec 2026).
 
-Admin holds "See screening answers" by default. A therapist (scope "own")
+The clinic owner holds "See screening answers" by default; another admin only
+when the owner gives it (S-D-044, 19 Dec 2026). A therapist (scope "own")
 sees the screeners they sent. Front desk sees none, whatever rows exist.
 Goes through the same endpoints the Psychosocial patient page calls.
 """
@@ -51,8 +52,9 @@ async def test_therapist_sees_the_report_of_a_screener_they_sent(
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
 
 
-async def test_admin_sees_every_report_by_default(client, db_session, env, auth_headers, therapist_auth_headers):
-    """No row stored for the admin: the role default shows the therapist's report."""
+async def test_owner_sees_every_report_by_default(client, db_session, env, auth_headers, therapist_auth_headers):
+    """No row stored for the owner (the seeded admin, the clinic's only and
+    oldest admin): the owner default shows the therapist's report."""
     patient = await make_patient(db_session, env["clinic"].id)
     session_id = await completed_screener(client, therapist_auth_headers, patient.id)
     for route in PAGE_ROUTES:
@@ -60,6 +62,42 @@ async def test_admin_sees_every_report_by_default(client, db_session, env, auth_
         assert res.status_code == 200, (route, res.text)
     detail = await client.get(f"{API}/psychosocial/sessions/{session_id}", headers=auth_headers)
     assert detail.status_code == 200 
+
+
+async def test_other_admin_sees_a_report_only_when_the_owner_gives_it(
+    client, db_session, env, auth_headers, therapist_auth_headers
+):
+    import uuid
+
+    from app.core.security import create_access_token
+    from app.models.membership import Membership
+    from app.models.user import User
+    from app.enums.user import UserRole
+
+    patient = await make_patient(db_session, env["clinic"].id)
+    session_id = await completed_screener(client, therapist_auth_headers, patient.id)
+    other = User(id=uuid.uuid4(), clinic_id=env["clinic"].id, email=f"adm-{uuid.uuid4()}@avtest.com",
+                 password_hash="x", role=UserRole.ADMIN, first_name="Other", last_name="Admin", is_active=True)
+    db_session.add(other)
+    await db_session.flush()
+    db_session.add(Membership(user_id=other.id, clinic_id=env["clinic"].id, role=UserRole.ADMIN))
+    await db_session.commit()
+    headers = {"Authorization": "Bearer " + create_access_token(
+        subject=str(other.id), clinic_id=str(env["clinic"].id), role="admin")}
+    try:
+        # /data only counts rows for erasure (screening.delete stays with every admin).
+        for route in (r for r in PAGE_ROUTES if not r.endswith("/data")):
+            res = await client.get(f"{API}{route.format(pid=patient.id)}", headers=headers)
+            assert res.status_code == 403, (route, res.status_code)
+        assert (await client.get(f"{API}/psychosocial/sessions/{session_id}", headers=headers)).status_code == 403
+        give = await client.put(f"{API}/users/{other.id}/access", headers=auth_headers,
+                                json={"access": {"screening_answers": True}})
+        assert give.status_code == 200, give.text
+        for route in PAGE_ROUTES:
+            res = await client.get(f"{API}{route.format(pid=patient.id)}", headers=headers)
+            assert res.status_code == 200, (route, res.text)
+    finally:
+        await client.delete(f"{API}/users/{other.id}", headers=auth_headers)
 
 
 async def test_front_desk_never_sees_a_report(client, db_session, env, therapist_auth_headers, frontdesk_auth_headers):

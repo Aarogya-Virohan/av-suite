@@ -112,3 +112,46 @@ describe('UserAccessSlideOver', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('owner rules (S-D-044)', () => {
+  const ticked = { role: 'admin', tools: ['psycho-social-screening' as const], toolsBefore: ['psycho-social-screening' as const] };
+
+  it('an item the viewer may not give is locked with the owner note', () => {
+    const view = viewItem({ ...screening, can_change: false }, {}, ticked);
+    expect(view).toMatchObject({ locked: true, state: 'off', note: 'Only the clinic owner can give this access.' });
+    expect(viewItem({ ...screening, can_change: false }, {}, { ...ticked, tools: [], toolsBefore: [] }).note).toBe(
+      'Only the clinic owner can give this access.',
+    );
+  });
+
+  it('it can still be switched off while it is on', () => {
+    const on = { ...screening, state: 'on' as const, can_change: false };
+    expect(viewItem(on, {}, ticked)).toMatchObject({ locked: false, state: 'on' });
+    expect(viewItem(on, { screening_answers: false }, ticked).state).toBe('off');
+  });
+
+  it('the owner\'s account opens read only for someone else', async () => {
+    const owner = {
+      ...response,
+      user_id: 'u9',
+      name: 'Neha Shah',
+      role: 'admin',
+      is_owner: true,
+      areas: response.areas.map((a) => ({ ...a, can_change: false })),
+      additional: [{ ...screening, state: 'on' as const, can_change: false }],
+    };
+    get.mockResolvedValueOnce({ data: { data: owner } } as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const user = { id: 'u9', first_name: 'Neha', last_name: 'Shah', email: 'n@x.in', role: 'admin', is_active: true, is_owner: true } as never;
+    render(
+      <QueryClientProvider client={qc}>
+        <UserAccessSlideOver user={user} onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('owner-read-only')).toBeTruthy();
+    expect(screen.getByText('Only the clinic owner can change this account.')).toBeTruthy();
+    expect(screen.queryByText('Save access')).toBeNull();
+    expect(screen.queryByText(/Apply standard access/)).toBeNull();
+    for (const box of screen.getAllByRole('checkbox')) expect((box as HTMLInputElement).disabled).toBe(true);
+  });
+});

@@ -3,7 +3,8 @@
 Whoever holds "See screening answers" (screening.view / screening.refer) sees
 ALL screenings of the clinic's patients, results, trend, report PDF and shared
 reports, whoever sent the link. A therapist with the tool on holds it by
-default, from the tool switch and from the staff access screen alike.
+default, from the tool switch and from the staff access screen alike. Among
+admins only the clinic owner holds it by default (S-D-044, 19 Dec 2026).
 Front desk never sees anything. Another clinic sees nothing.
 """
 
@@ -49,6 +50,14 @@ def test_access_screen_gives_a_therapist_results_for_all():
     rows = rows_for_changes(UserRole.THERAPIST, {}, {SCREENING_ITEM: True})
     assert {k: v.value for k, v in rows.items()} == {"screening.view": "all", "screening.refer": "all"}
     assert ROLE_SCOPES.get((SCREENING_ITEM, "therapist"), "all") == "all"
+
+
+def test_tool_switch_gives_an_admin_no_results_rows():
+    """S-D-044: switching the tool on for an admin writes no answer rows; only the
+    clinic owner gets them back (core/tool_access.apply_tools)."""
+    rows = dict(rows_when_on(TOOL, "admin"))
+    assert "screening.view" not in rows and "screening.refer" not in rows
+    assert rows["screening.configure"] == rows["screening.aggregates"] == rows["screening.delete"] == "all"
 
 
 def test_front_desk_default_has_no_results_rows():

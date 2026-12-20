@@ -19,6 +19,8 @@ export interface AccessItem {
   available: boolean;
   note?: string | null;
   standard: boolean;
+  /** Whether the person asking may switch it on (only the clinic owner gives an admin screening answers). */
+  can_change?: boolean;
 }
 
 export interface AccessOptions {
@@ -32,6 +34,8 @@ export interface UserAccess extends AccessOptions {
   name: string;
   tools: ToolState;
   tools_available: ToolState;
+  /** This user is the clinic owner. */
+  is_owner?: boolean;
 }
 
 export interface AccessChange {
@@ -46,6 +50,8 @@ export type AccessChanges = Record<string, boolean>;
 export const SCREENING_ITEM = 'screening_answers';
 export const SCREENING_TOOL: ToolKey = 'psycho-social-screening';
 export const SCREENING_TOOL_NOTE = 'Switch on Psychosocial Screening under Tool access first.';
+export const OWNER_GIVE_NOTE = 'Only the clinic owner can give this access.';
+export const OWNER_ACCOUNT_NOTE = 'Only the clinic owner can change this account.';
 export const STATE_LABEL: Record<AccessState, string> = { on: 'On', off: 'Off', partial: 'Partly on' };
 
 export const roleLabel = (role: string | null | undefined) => ROLE_LABEL[role ?? ''] ?? 'Staff';
@@ -58,6 +64,8 @@ export interface ToolContext {
   toolsBefore: ToolKey[];
   /** Clinic plan; a tool marked false does not exist for this clinic. */
   toolsAvailable?: ToolState;
+  /** The whole form is read only (the clinic owner's account seen by someone else). */
+  readOnly?: boolean;
 }
 
 export interface ItemView {
@@ -71,6 +79,10 @@ export interface ItemView {
 export function viewItem(item: AccessItem, changes: AccessChanges, ctx: ToolContext): ItemView {
   const changed = item.key in changes ? (changes[item.key] ? 'on' : 'off') : null;
   if (!item.available) return { item, state: 'off', locked: true, note: item.note ?? null };
+  // Only the owner switches it on; switching it off stays possible while it is on.
+  if (item.can_change === false && item.state !== 'on' && !ctx.readOnly) {
+    return { item, state: item.state, locked: true, note: OWNER_GIVE_NOTE };
+  }
   if (item.key === SCREENING_ITEM) {
     const ticked = ctx.tools.includes(SCREENING_TOOL);
     if (!ticked) return { item, state: 'off', locked: true, note: SCREENING_TOOL_NOTE };

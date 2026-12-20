@@ -269,6 +269,11 @@ async def get_permission_context(
     )
     result = await session.execute(stmt)
     overrides = {p.capability_key: p.scope for p in result.scalars()}
+    if auth_context.membership.role == UserRole.ADMIN:
+        # The clinic owner sees screening answers unless a stored row says otherwise.
+        from app.services.clinic_owner import add_owner_defaults
+
+        await add_owner_defaults(session, auth_context.clinic, {auth_context.user.id: overrides}, {auth_context.user.id})
 
     product_stmt = select(WorkspaceProduct).where(
         WorkspaceProduct.clinic_id == auth_context.clinic.id,
