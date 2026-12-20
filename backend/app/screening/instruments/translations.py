@@ -1549,7 +1549,8 @@ TRANSLATIONS[("gad7", "1.0.0", "or")] = InstrumentTranslation(
 # ---------------------------------------------------------------------------
 # Urdu (ur): the publisher's GAD-7 file (typed from the printed page; the quote
 # mark printed for the tanween in تقریباً and فوراً is corrected, تناو gets its
-# missing hamza, and a joined ہوجانا is split) has no difficulty question and
+# missing hamza, a joined ہوجانا is split, and the first two printed lines of the
+# licence note, printed in the wrong order, are swapped) has no difficulty question and
 # there is no publisher PHQ-9. Ours: the difficulty question and its options
 # (shared by both forms) and PHQ-9 items 1 to 9. The PHQ-9 reuses the
 # publisher's GAD-7 instructions, answer options and licence line unchanged.
@@ -1562,9 +1563,9 @@ _UR_OPTIONS = {
     3: "تقریباً ہر دن",
 }
 _UR_LICENCE = (
-    "Pfizer Inc کی جانب سے ایک تعلیمی گرینٹ کے ساتھ، تشکیل کردہ۔ Drs. "
-    "Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke اور ساتھ کام کرنے "
-    "والے اسے دوبارہ تشکیل کرنے، ترجمہ کرنے، اس کا مظاہرہ کرنے یا اسے تقسیم "
+    "Drs. Robert L. Spitzer, Janet B.W. Williams, Kurt Kroenke اور ساتھ کام "
+    "کرنے والے Pfizer Inc کی جانب سے ایک تعلیمی گرینٹ کے ساتھ، تشکیل کردہ۔ "
+    "اسے دوبارہ تشکیل کرنے، ترجمہ کرنے، اس کا مظاہرہ کرنے یا اسے تقسیم "
     "کرنے کے لیے اجازت لینے کی ضرورت نہیں۔"
 )
 
@@ -1601,7 +1602,7 @@ TRANSLATIONS[("gad7", "1.0.0", "ur")] = InstrumentTranslation(
 TRANSLATIONS[("phq9", "1.0.0", "ur")] = InstrumentTranslation(
     instructions=_UR_INSTRUCTIONS,
     items={
-        "phq9_1": "کوئی بھی کام کرنے میں بہت کم دلچسپی یا لطف آنا",
+        "phq9_1": "کوئی بھی کام کرنے میں بہت کم دلچسپی ہونا یا بہت کم لطف آنا",
         "phq9_2": "اداس، افسردہ یا ناامید محسوس کرنا",
         "phq9_3": "نیند آنے یا سوئے رہنے میں مشکل، یا بہت زیادہ سونا",
         "phq9_4": "تھکاوٹ محسوس کرنا یا طاقت بہت کم ہونا",
@@ -1617,7 +1618,7 @@ TRANSLATIONS[("phq9", "1.0.0", "ur")] = InstrumentTranslation(
             "ادھر ادھر چلتے پھرتے رہے ہوں"
         ),
         "phq9_9": (
-            "ایسے خیالات کہ آپ کا مر جانا ہی بہتر ہوتا، یا کسی طرح خود کو نقصان "
+            "ایسے خیالات کہ آپ کا مر جانا بہتر ہوتا، یا کسی طرح خود کو نقصان "
             "پہنچانے کے خیالات"
         ),
         "phq9_difficulty": _UR_DIFFICULTY,
