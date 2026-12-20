@@ -2,15 +2,17 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCircle2, Clock, CloudOff, HeartHandshake, Loader2, Phone, ShieldCheck } from 'lucide-react';
+import { Check, CheckCircle2, Clock, CloudOff, Loader2, ShieldCheck } from 'lucide-react';
 import { ApiError, publicApi } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDateTime } from '@/lib/format';
 import { PATIENT_TITLES } from '@/lib/severity';
-import type { InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
+import { around, dateText, supportedLang, t, tp, type Lang, type MessageKey } from '@/lib/i18n';
+import { usePatientLanguage } from '@/lib/i18n/use-language';
+import type { AnswerResult, InstrumentId, Item, ScreenerQuestionnaire, ScreenerState, SubmitResult } from '@/lib/types';
 import { Button } from '@/components/ui/brand';
-import { ERROR_COPY, FALLBACK_COPY, Shell, errorClinic } from '@/components/screening/public';
+import { BlockNotice, Shell, errorClinic, errorCopy } from '@/components/screening/public';
 import { LinkStopped } from '@/components/screening/LinkStopped';
+import { SupportCard } from '@/components/screening/SupportCard';
 
 type Phase =
   | { kind: 'loading' }
@@ -41,41 +43,18 @@ function scoredDone(q: ScreenerQuestionnaire): boolean {
   return q.instrument.items.every((it) => !it.scored || it.id in q.answers);
 }
 
-function SupportCard() {
-  return (
-    <section aria-labelledby="support-h" className="rounded-2xl border border-logo-teal/40 bg-logo-teal-wash p-5 text-ink">
-      <div className="flex items-center gap-2 text-logo-teal-ink">
-        <HeartHandshake className="h-5 w-5" aria-hidden="true" />
-        <h2 id="support-h" className="font-display text-[17px] font-bold">
-          You don&apos;t have to face it alone
-        </h2>
-      </div>
-      <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-        We noticed you might be going through a particularly tough time. Free, confidential support is available
-        24/7. Tele-MANAS is the Government of India&apos;s mental health helpline and speaks many Indian languages.
-      </p>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <a href="tel:14416" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-logo-teal-ink font-semibold text-white">
-          <Phone className="h-4 w-4" aria-hidden="true" /> Call 14416
-        </a>
-        <a href="tel:18008914416" className="flex h-12 items-center justify-center gap-2 rounded-xl border border-logo-teal-ink bg-card font-semibold text-logo-teal-ink">
-          <Phone className="h-4 w-4" aria-hidden="true" /> 1-800-891-4416
-        </a>
-      </div>
-      <p className="mt-3 text-sm text-ink-2">
-        If you are in immediate danger, call <a href="tel:112" className="font-semibold underline">112</a>.
-      </p>
-    </section>
-  );
-}
-
 export default function ScreenerPage() {
   const { token } = useParams<{ token: string }>();
+  const { lang, explicit, ready, choose, adopt } = usePatientLanguage();
+  // The language the texts held in `state` were asked for.
+  const [textsFor, setTextsFor] = useState<Lang | null>(null);
   const [state, setState] = useState<ScreenerState | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [qi, setQi] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
-  const [agree, setAgree] = useState(false);
+  // The tick belongs to the consent text version it was given for: a different text clears it.
+  const [agreedFor, setAgreedFor] = useState<string | null>(null);
+  const agree = agreedFor !== null && agreedFor === state?.consent.text_version;
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
@@ -94,6 +73,8 @@ export default function ScreenerPage() {
 
   const apply = useCallback((s: ScreenerState) => {
     setState(s);
+    // The server decides from the saved answers, so the card survives a reload.
+    setFlags((f) => ({ support: f.support || s.show_support_contacts }));
     const idx = Math.max(0, s.questionnaires.findIndex((q) => q.instrument.id === s.current_instrument_id));
     setQi(idx);
     setSelected(null);
@@ -108,21 +89,62 @@ export default function ScreenerPage() {
     else setPhase({ kind: 'question' });
   }, []);
 
-  const load = useCallback(
-    () => publicApi.get<ScreenerState>(`/screener/${token}`).then(apply, fail),
-    [token, apply, fail],
+  // Without a language in the request the server uses the patient's saved
+  // language, then English; the page then moves to the browser's if there is none.
+  const fetchState = useCallback(
+    (asked: Lang | null) =>
+      publicApi.get<ScreenerState>(`/screener/${token}${asked ? `?lang=${asked}` : ''}`).then((s) => {
+        adopt(s.preferred_language);
+        setTextsFor(asked ?? supportedLang(s.preferred_language) ?? 'en');
+        return s;
+      }),
+    [token, adopt],
   );
 
+  const load = useCallback(() => fetchState(explicit).then(apply, fail), [fetchState, explicit, apply, fail]);
+
   useEffect(() => {
+    if (!ready) return;
     let alive = true;
-    publicApi.get<ScreenerState>(`/screener/${token}`).then(
+    fetchState(explicit).then(
       (s) => alive && apply(s),
       (err) => alive && fail(err),
     );
     return () => {
       alive = false;
     };
-  }, [token, apply, fail]);
+    // The first load uses the pick kept in this browser; a later pick is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, ready, fetchState, apply, fail]);
+
+  // The patient changed language (or the saved or browser language was found
+  // after the first load): fetch the texts again and keep the page where it is.
+  const refreshing = useRef(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => {
+    if (!state || textsFor === null || textsFor === lang || refreshing.current) return;
+    refreshing.current = true;
+    fetchState(lang)
+      .then((fresh) =>
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                consent: { ...fresh.consent, required: prev.consent.required },
+                questionnaires: prev.questionnaires.map((old) => {
+                  const next = fresh.questionnaires.find((x) => x.instrument.id === old.instrument.id);
+                  return next ? { ...old, instrument: next.instrument } : old;
+                }),
+              }
+            : prev,
+        ),
+      )
+      .catch(() => setTextsFor(lang)) // keep what is on screen rather than retry in a loop
+      .finally(() => {
+        refreshing.current = false;
+        setRefreshTick((n) => n + 1);
+      });
+  }, [lang, state, textsFor, fetchState, refreshTick]);
 
   const reload = () => {
     setPhase({ kind: 'loading' });
@@ -135,10 +157,27 @@ export default function ScreenerPage() {
   const options = item ? item.options ?? q!.instrument.options : [];
   const scoredCount = q ? q.instrument.items.filter((i) => i.scored).length : 0;
   const multi = (state?.questionnaires.length ?? 0) > 1;
+  // Each block (the consent text, one questionnaire) is shown whole in one
+  // language: the patient's, or English when it has no text in theirs yet.
+  const consentLang: Lang = supportedLang(state?.consent.language) ?? 'en';
+  const qLang: Lang = supportedLang(q?.instrument.language) ?? 'en';
+  const language = { lang, onChange: choose };
 
   useEffect(() => {
     headingRef.current?.focus();
   }, [phase.kind, itemIndex, qi]);
+
+  // On the optional question right after the scored ones, the support card sits
+  // above the question so a phone shows it without scrolling. The flag arrives
+  // after the answer is saved, so scroll to the top once when it first appears
+  // there. Other questions keep their normal focus and scroll.
+  const cardAbove = phase.kind === 'question' && flags.support && item !== null && !item.scored;
+  const scrolledForCard = useRef(false);
+  useEffect(() => {
+    if (!cardAbove || scrolledForCard.current) return;
+    scrolledForCard.current = true;
+    window.scrollTo({ top: 0 });
+  }, [cardAbove]);
 
   // Sequential, retried auto-save. The patient moves on at once; answers
   // are sent in order in the background (SRS 3.4 and 3.5).
@@ -151,12 +190,14 @@ export default function ScreenerPage() {
         for (;;) {
           setSaveState(attempt === 0 ? 'saving' : 'retrying');
           try {
-            await publicApi.post(`/screener/${token}/answers`, {
+            const saved = await publicApi.post<AnswerResult>(`/screener/${token}/answers`, {
               instrument_id: next.instrumentId,
               item_id: next.itemId,
               value: next.value,
             });
             queue.current.shift();
+            // Once shown, the card stays until the form ends.
+            if (saved?.show_support_contacts) setFlags({ support: true });
             break;
           } catch (err) {
             const e = err as ApiError;
@@ -239,7 +280,7 @@ export default function ScreenerPage() {
       await drain();
       if (queue.current.length) return;
       const res = await publicApi.post<SubmitResult>(`/screener/${token}/submit`, { instrument_id: q.instrument.id });
-      setFlags({ support: res.show_support_contacts });
+      if (res.show_support_contacts) setFlags({ support: true });
       const qs = state.questionnaires.map((x, i) => (i === qi ? { ...x, status: 'completed' as const } : x));
       setState({ ...state, questionnaires: qs });
       if (res.assignment_complete || !res.next_instrument_id) {
@@ -268,38 +309,29 @@ export default function ScreenerPage() {
 
   const footer = useMemo(() => {
     if (!state || ['error', 'withdrawn', 'done', 'loading'].includes(phase.kind)) return null;
-    const isDass = q?.instrument.id === 'dass21';
     return (
       <div className="space-y-3 border-t border-line pt-4 text-center text-xs text-muted">
         <p className="inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Only your healthcare provider sees your answers. This link works until {formatDateTime(state.expires_at)}.
+          {t(lang, 'footer.privacy', { date: dateText(lang, state.expires_at, true) })}
         </p>
-        {isDass ? (
-          <p>
-            DASS-21: Lovibond &amp; Lovibond (1995).{' '}
-            <a className="underline" href="https://www2.psy.unsw.edu.au/dass/" target="_blank" rel="noopener noreferrer">
-              www2.psy.unsw.edu.au/dass
-            </a>
-          </p>
-        ) : null}
         {phase.kind !== 'consent' ? (
           <p>
             <button type="button" className="cursor-pointer underline hover:text-ink" onClick={() => setConfirmWithdraw(true)}>
-              Withdraw my consent
+              {t(lang, 'footer.withdraw')}
             </button>
           </p>
         ) : null}
       </div>
     );
-  }, [state, phase.kind, q]);
+  }, [state, phase.kind, lang]);
 
   // ---------------------------------------------------------------- render
   if (phase.kind === 'loading') {
     return (
-      <Shell>
+      <Shell language={language}>
         <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-grove" aria-label="Loading your questions" />
+          <Loader2 className="h-7 w-7 animate-spin text-grove" aria-label={t(lang, 'loading.questions')} />
         </div>
       </Shell>
     );
@@ -307,17 +339,17 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'error' && phase.code === 'LINK_EXPIRED') {
     return (
-      <Shell clinic={state?.clinic_name || phase.clinic}>
-        <LinkStopped token={token} requested={phase.requested === true} headingRef={headingRef} onReload={reload} onError={fail} />
+      <Shell clinic={state?.clinic_name || phase.clinic} language={language}>
+        <LinkStopped lang={lang} token={token} requested={phase.requested === true} headingRef={headingRef} onReload={reload} onError={fail} />
       </Shell>
     );
   }
 
   if (phase.kind === 'error') {
-    const copy = (phase.code && ERROR_COPY[phase.code]) || FALLBACK_COPY;
+    const copy = errorCopy(lang, phase.code);
     const done = phase.code === 'ALREADY_COMPLETED';
     return (
-      <Shell clinic={state?.clinic_name || phase.clinic}>
+      <Shell clinic={state?.clinic_name || phase.clinic} language={language}>
         <div className="animate-rise rounded-2xl border border-line bg-card p-6 text-center shadow-card sm:p-8">
           <span className={cn('mx-auto grid h-12 w-12 place-items-center rounded-full', done ? 'bg-grove-wash text-grove' : 'bg-warn-wash text-warn')}>
             {done ? <CheckCircle2 className="h-6 w-6" /> : phase.code === 'NETWORK' ? <CloudOff className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
@@ -328,7 +360,7 @@ export default function ScreenerPage() {
           {copy.body ? <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{copy.body}</p> : null}
           {phase.code === 'NETWORK' || phase.code === 'RATE_LIMITED' || phase.code === null ? (
             <Button className="mt-6 h-12 px-6" onClick={reload}>
-              Try again
+              {t(lang, 'action.tryAgain')}
             </Button>
           ) : null}
         </div>
@@ -342,19 +374,18 @@ export default function ScreenerPage() {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-midnight/55 p-4 sm:items-center" role="presentation">
       <div role="alertdialog" aria-modal="true" aria-labelledby="wd-title" aria-describedby="wd-body" className="w-full max-w-md rounded-2xl bg-card p-6 shadow-2xl">
         <h2 id="wd-title" className="font-display text-lg font-bold text-ink">
-          Withdraw your consent?
+          {t(lang, 'withdraw.title')}
         </h2>
         <p id="wd-body" className="mt-2 text-[15px] text-ink-2">
-          You will not be sent these questionnaires again. Answers you have already submitted stay with your
-          healthcare provider unless you ask them to delete them.
+          {t(lang, 'withdraw.body')}
         </p>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" className="h-12" onClick={() => setConfirmWithdraw(false)} autoFocus>
-            Keep going
+            {t(lang, 'withdraw.keep')}
           </Button>
           <Button className="h-12 border-danger bg-none bg-danger hover:bg-danger" onClick={withdraw} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Withdraw
+            {t(lang, 'withdraw.confirm')}
           </Button>
         </div>
       </div>
@@ -363,18 +394,15 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'withdrawn') {
     return (
-      <Shell clinic={state.clinic_name}>
+      <Shell clinic={state.clinic_name} language={language}>
         <div className="animate-rise rounded-2xl border border-line bg-card p-6 text-center shadow-card sm:p-8">
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-ink-2">
             <Check className="h-6 w-6" />
           </span>
           <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
-            Your consent has been withdrawn
+            {t(lang, 'withdrawn.title')}
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-            You will not be sent these questionnaires again. You can still talk to your healthcare provider about
-            how you are feeling at any time.
-          </p>
+          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t(lang, 'withdrawn.body')}</p>
         </div>
       </Shell>
     );
@@ -382,8 +410,9 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'consent') {
     return (
-      <Shell clinic={state.clinic_name} footer={footer}>
-        <div className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
+      <Shell clinic={state.clinic_name} footer={footer} language={language}>
+        <BlockNotice lang={lang} blockLang={consentLang} />
+        <div lang={consentLang} className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
           <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-bold tracking-tight text-ink outline-none">
             {state.consent.title}
           </h1>
@@ -396,18 +425,18 @@ export default function ScreenerPage() {
             <input
               type="checkbox"
               checked={agree}
-              onChange={(e) => setAgree(e.target.checked)}
+              onChange={(e) => setAgreedFor(e.target.checked ? (state?.consent.text_version ?? null) : null)}
               className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#1c7a54]"
             />
-            <span className="text-[15px] font-semibold text-ink">I have read this and I agree to answer the questions.</span>
+            <span className="text-[15px] font-semibold text-ink">{t(consentLang, 'consent.agree')}</span>
           </label>
           <div className="mt-6 flex flex-col gap-3">
             <Button className="h-12 text-base" disabled={!agree || busy} onClick={giveConsent}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              Continue
+              {t(consentLang, 'consent.continue')}
             </Button>
             <Button variant="ghost" className="h-12" onClick={() => setConfirmWithdraw(true)}>
-              I don&apos;t want to take part
+              {t(consentLang, 'consent.decline')}
             </Button>
           </div>
         </div>
@@ -416,13 +445,20 @@ export default function ScreenerPage() {
     );
   }
 
-  const title = PATIENT_TITLES[q.instrument.id];
-  const partLabel = multi ? `Part ${qi + 1} of ${state.questionnaires.length}` : null;
+  const titleOf = (id: InstrumentId, l: Lang) => ({
+    title: t(l, `${id}.title` as MessageKey),
+    blurb: t(l, `${id}.blurb` as MessageKey),
+    minutes: PATIENT_TITLES[id].minutes,
+  });
+  const title = titleOf(q.instrument.id, qLang);
+  const support = <SupportCard lang={lang} clinic={state.clinic_name} phone={state.clinic_phone} />;
+  const partLabel = multi ? t(qLang, 'intro.part', { n: qi + 1, total: state.questionnaires.length }) : null;
 
   if (phase.kind === 'intro') {
     return (
-      <Shell clinic={state.clinic_name} footer={footer}>
-        <div className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
+      <Shell clinic={state.clinic_name} footer={footer} language={language}>
+        <BlockNotice lang={lang} blockLang={qLang} />
+        <div lang={qLang} className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
           {partLabel ? <p className="text-xs font-semibold uppercase tracking-wide text-grove">{partLabel}</p> : null}
           <h1 ref={headingRef} tabIndex={-1} className="mt-1 font-display text-2xl font-bold tracking-tight text-ink outline-none">
             {title.title}
@@ -431,25 +467,26 @@ export default function ScreenerPage() {
           <ul className="mt-5 space-y-2 text-[15px] text-ink-2">
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              {scoredCount} short questions, about {title.minutes} minutes
+              {tp(qLang, 'intro.questions', scoredCount, { minutes: title.minutes })}
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              There are no right or wrong answers
+              {t(qLang, 'intro.noWrong')}
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              Each answer is saved as you go, so you can stop and come back with the same link while it is active
+              {t(qLang, 'intro.saved')}
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
-              Once you move to the next question, you can&apos;t go back and change an answer
+              {t(qLang, 'intro.noBack')}
             </li>
           </ul>
           <Button className="mt-7 h-12 w-full text-base" onClick={() => setPhase({ kind: 'question' })}>
-            Start
+            {t(qLang, 'intro.start')}
           </Button>
         </div>
+        {flags.support ? <div className="mt-4">{support}</div> : null}
         {withdrawDialog}
       </Shell>
     );
@@ -457,20 +494,27 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'between') {
     const next = state.questionnaires.find((x) => x.instrument.id === phase.next)!;
-    const nt = PATIENT_TITLES[phase.next];
+    const nextLang: Lang = supportedLang(next.instrument.language) ?? 'en';
+    const nt = titleOf(phase.next, nextLang);
+    const [beforeTitle, afterTitle] = around(
+      tp(nextLang, 'between.next', next.instrument.items.filter((i) => i.scored).length, { minutes: nt.minutes }),
+      'title',
+    );
     return (
-      <Shell clinic={state.clinic_name} footer={footer}>
+      <Shell clinic={state.clinic_name} footer={footer} language={language}>
         <div className="space-y-4">
-          <div className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
+          <BlockNotice lang={lang} blockLang={nextLang} />
+          <div lang={nextLang} className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-grove-wash text-grove">
               <Check className="h-5 w-5" />
             </span>
             <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
-              Thank you, that part is done
+              {t(nextLang, 'between.title')}
             </h1>
             <p className="mt-2 text-[15px] text-ink-2">
-              Next: <span className="font-semibold text-ink">{nt.title}</span>.{' '}
-              {next.instrument.items.filter((i) => i.scored).length} questions, about {nt.minutes} minutes.
+              {beforeTitle}
+              <span className="font-semibold text-ink">{nt.title}</span>
+              {afterTitle}
             </p>
             <Button
               className="mt-6 h-12 w-full text-base"
@@ -480,10 +524,10 @@ export default function ScreenerPage() {
                 setPhase({ kind: 'intro' });
               }}
             >
-              Continue
+              {t(nextLang, 'between.continue')}
             </Button>
           </div>
-          {flags.support ? <SupportCard /> : null}
+          {flags.support ? support : null}
         </div>
         {withdrawDialog}
       </Shell>
@@ -492,23 +536,20 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'done') {
     return (
-      <Shell clinic={state.clinic_name}>
+      <Shell clinic={state.clinic_name} language={language}>
         <div className="space-y-4">
           <div className="animate-rise rounded-2xl border border-line bg-card p-6 text-center shadow-card sm:p-8">
             <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-grove-wash text-grove">
               <CheckCircle2 className="h-7 w-7" />
             </span>
             <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-2xl font-bold text-ink outline-none">
-              Thank you
+              {t(lang, 'done.title')}
             </h1>
-            {/* Founders' decision F2: the same calm message for everyone, no hint of a
-                result. Only a risk answer adds the support card below. */}
-            <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-              Thank you for completing this screening. Your answers have been securely shared with your healthcare
-              provider, who will discuss them with you at your next appointment.
-            </p>
+            {/* Founders' decision F2 and S-D-043: the same calm message and the same
+                support card for every patient, whatever the score. No hint of a result. */}
+            <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t(lang, 'done.body')}</p>
           </div>
-          {flags.support ? <SupportCard /> : null}
+          {support}
         </div>
       </Shell>
     );
@@ -516,23 +557,25 @@ export default function ScreenerPage() {
 
   if (phase.kind === 'submit') {
     return (
-      <Shell clinic={state.clinic_name} footer={footer}>
-        <div className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
+      <Shell clinic={state.clinic_name} footer={footer} language={language}>
+        <BlockNotice lang={lang} blockLang={qLang} />
+        <div lang={qLang} className="animate-rise rounded-2xl border border-line bg-card p-6 shadow-card sm:p-8">
           {partLabel ? <p className="text-xs font-semibold uppercase tracking-wide text-grove">{partLabel}</p> : null}
           <h1 ref={headingRef} tabIndex={-1} className="mt-1 font-display text-xl font-bold text-ink outline-none">
-            All questions answered
+            {t(qLang, 'submit.title')}
           </h1>
-          <p className="mt-2 text-[15px] text-ink-2">Send your answers to your healthcare provider.</p>
+          <p className="mt-2 text-[15px] text-ink-2">{t(qLang, 'submit.body')}</p>
           {saveState === 'failed' ? (
             <p role="alert" className="mt-4 flex items-center gap-2 rounded-xl bg-warn-wash p-3 text-sm text-warn">
-              <CloudOff className="h-4 w-4 shrink-0" /> We could not connect. Check your internet connection and press Send again.
+              <CloudOff className="h-4 w-4 shrink-0" /> {t(qLang, 'submit.failed')}
             </p>
           ) : null}
           <Button className="mt-6 h-12 w-full text-base" onClick={submit} disabled={busy || !scoredDone(q)}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Send answers
+            {t(qLang, 'submit.send')}
           </Button>
         </div>
+        {flags.support ? <div className="mt-4">{support}</div> : null}
         {withdrawDialog}
       </Shell>
     );
@@ -545,19 +588,20 @@ export default function ScreenerPage() {
   const questionId = `q-${item.id}`;
 
   return (
-    <Shell clinic={state.clinic_name} footer={footer}>
-      <div className="flex flex-1 flex-col">
+    <Shell clinic={state.clinic_name} footer={footer} language={language}>
+      <div lang={qLang} className="flex flex-1 flex-col">
+        <BlockNotice lang={lang} blockLang={qLang} />
         <div className="mb-5">
           <div className="flex items-center justify-between text-sm font-semibold text-ink-2">
             <span aria-live="polite">
-              {item.scored ? `Question ${item.number} of ${scoredCount}` : 'One last, optional question'}
+              {item.scored ? t(qLang, 'question.of', { n: item.number, total: scoredCount }) : t(qLang, 'question.last')}
             </span>
             <span className="text-xs text-muted">{partLabel ?? title.title}</span>
           </div>
           <div
             className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"
             role="progressbar"
-            aria-label="Progress"
+            aria-label={t(qLang, 'question.progress')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress}
@@ -565,6 +609,8 @@ export default function ScreenerPage() {
             <div className="h-full rounded-full bg-grove transition-[width] duration-300" style={{ width: `${progress}%` }} />
           </div>
         </div>
+
+        {cardAbove ? <div className="mb-4">{support}</div> : null}
 
         <div key={item.id} className="animate-rise rounded-2xl border border-line bg-card p-5 shadow-card sm:p-7">
           {item.scored ? <p className="text-sm text-muted">{q.instrument.instructions}</p> : null}
@@ -614,17 +660,30 @@ export default function ScreenerPage() {
 
         <div className="sticky bottom-0 -mx-4 mt-auto bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-4 pb-2 pt-6">
           <Button className="h-12 w-full text-base" disabled={selected === null} onClick={() => answer(selected)}>
-            {itemIndex + 1 >= q.instrument.items.length ? 'Finish' : 'Next'}
+            {itemIndex + 1 >= q.instrument.items.length ? t(qLang, 'question.finish') : t(qLang, 'question.next')}
           </Button>
           {!item.scored ? (
             <Button variant="ghost" className="mt-2 h-12 w-full" onClick={() => answer(null)}>
-              Skip this question
+              {t(qLang, 'question.skip')}
             </Button>
           ) : null}
           <p className="mt-2 h-5 text-center text-xs text-muted" aria-live="polite">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'retrying' ? 'Connection is slow, still saving…' : saveState === 'idle' && itemIndex > 0 ? 'All answers saved' : ''}
+            {saveState === 'saving'
+              ? t(qLang, 'save.saving')
+              : saveState === 'retrying'
+                ? t(qLang, 'save.retrying')
+                : saveState === 'idle' && itemIndex > 0
+                  ? t(qLang, 'save.done')
+                  : ''}
           </p>
         </div>
+        {q.instrument.licence_note ? (
+          <p data-testid="licence-note" className="mt-2 text-center text-[11px] leading-snug text-muted">
+            {q.instrument.licence_note}
+          </p>
+        ) : null}
+        {/* Scored questions: below the sticky buttons, so they never cover it. */}
+        {flags.support && !cardAbove ? <div className="mt-4">{support}</div> : null}
       </div>
       {withdrawDialog}
     </Shell>

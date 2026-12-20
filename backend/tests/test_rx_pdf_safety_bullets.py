@@ -40,6 +40,9 @@ def test_safety_guidance_is_a_bulleted_list() -> None:
     points = re.findall(r"<li>(.*?)</li>", block, re.S)
     assert len(points) == 4
     assert points[0].startswith("Prepared for Priya Sharma only")
-    assert any("call 112" in p for p in points)
+    assert points[-1] == (
+        "For chest pain or breathlessness, stop exercising and go to the nearest emergency department, "
+        "or call 112."
+    )
 
 

@@ -15,7 +15,6 @@ from app.screening.types import Instrument
 SOURCES: dict[str, str] = {
     "phq9": "Kroenke, Spitzer and Williams 2001. Referral at Moderate or above (SRS 4.1.3).",
     "gad7": "Spitzer, Kroenke, Williams and Lowe 2006. Referral at Moderate or above (SRS 4.1.3).",
-    "dass21": "Lovibond and Lovibond 1995. Referral at Severe or above on any subscale (SRS 4.1.3).",
 }
 
 

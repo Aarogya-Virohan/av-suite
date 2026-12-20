@@ -5,8 +5,7 @@ always be re-explained even after a definition changes. Tool 04 instruments
 register here the same way.
 
 Retired instruments stay registered so their past results still render,
-score and trend. They can no longer be sent (S-D-031: the founders dropped
-DASS-21 to keep the patient at 16 questions, PHQ-9 + GAD-7).
+score and trend. They can no longer be sent. None is retired today.
 """
 
 from __future__ import annotations
@@ -14,12 +13,11 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.screening.instruments.dass21 import DASS21
 from app.screening.instruments.gad7 import GAD7
 from app.screening.instruments.phq9 import PHQ9
 from app.screening.types import Instrument
 
-_ALL: tuple[Instrument, ...] = (PHQ9, GAD7, DASS21)
+_ALL: tuple[Instrument, ...] = (PHQ9, GAD7)
 
 INSTRUMENTS: Mapping[tuple[str, str], Instrument] = MappingProxyType(
     {(inst.id, inst.version): inst for inst in _ALL}
@@ -27,7 +25,7 @@ INSTRUMENTS: Mapping[tuple[str, str], Instrument] = MappingProxyType(
 
 LATEST: Mapping[str, Instrument] = MappingProxyType({inst.id: inst for inst in _ALL})
 
-RETIRED: frozenset[str] = frozenset({"dass21"})
+RETIRED: frozenset[str] = frozenset()
 
 
 def get_instrument(instrument_id: str, version: str | None = None) -> Instrument:

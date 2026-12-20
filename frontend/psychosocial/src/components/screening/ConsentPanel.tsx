@@ -6,6 +6,8 @@ import { Check, Copy, Loader2, MessageCircle, RotateCcw, UserX } from 'lucide-re
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
+import { dateText } from '@/lib/i18n';
+import { useMessageLanguage } from '@/lib/i18n/use-message-language';
 import type { ConsentRequest, ConsentRequestCreated, Patient, PatientConsent } from '@/lib/types';
 import { reconsentMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -26,13 +28,15 @@ function ConsentLinkReady({ patient, created }: { patient: Patient; created: Con
   const me = useMe();
   const [copied, setCopied] = useState(false);
   const url = typeof window === 'undefined' ? created.consent_path : `${window.location.origin}${BASE_PATH}${created.consent_path}`;
+  const { lang: patientLang, ready: langReady } = useMessageLanguage(patient.preferred_language);
   const message = reconsentMessage({
     firstName: patient.first_name,
     clinicName: me.active_workspace?.name ?? 'Your clinic',
     url,
-    expires: formatDate(created.request.expires_at),
+    expires: dateText(patientLang, created.request.expires_at),
+    lang: patientLang,
   });
-  const wa = whatsappLink(patient.phone, message);
+  const wa = langReady ? whatsappLink(patient.phone, message) : null;
   return (
     <div className="space-y-5">
       <div>
@@ -68,9 +72,9 @@ function ConsentLinkReady({ patient, created }: { patient: Patient; created: Con
           <MessageCircle className="h-4 w-4" aria-hidden="true" />
           Send on WhatsApp
         </a>
-      ) : (
+      ) : langReady ? (
         <InfoNote>No mobile number on file. Copy the link and send it yourself.</InfoNote>
-      )}
+      ) : null}
       <details className="rounded-xl border border-line-soft bg-canvas/60 p-3 text-sm">
         <summary className="cursor-pointer font-semibold text-ink-2">Message preview</summary>
         <p className="mt-2 whitespace-pre-line text-ink-2">{message}</p>

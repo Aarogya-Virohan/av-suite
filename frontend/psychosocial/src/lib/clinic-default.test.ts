@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { clinicDefaultRepeat, REPEAT_OPTIONS, repeatOptionsWith } from './schedule';
-import type { InstrumentSummary } from './types';
+import type { InstrumentId, InstrumentSummary } from './types';
 
-const inst = (id: 'phq9' | 'gad7' | 'dass21', short: string, weeks: number | null): InstrumentSummary => ({
-  id,
+// 'tst1' is a made-up screener that exists only in this test (no clinic default set).
+const inst = (id: string, short: string, weeks: number | null): InstrumentSummary => ({
+  id: id as InstrumentId,
   version: '1',
   short_name: short,
   name: short,
@@ -13,11 +14,11 @@ const inst = (id: 'phq9' | 'gad7' | 'dass21', short: string, weeks: number | nul
 });
 
 describe('clinicDefaultRepeat', () => {
-  const list = [inst('phq9', 'PHQ-9', 4), inst('gad7', 'GAD-7', 4), inst('dass21', 'DASS-21', null)];
+  const list = [inst('phq9', 'PHQ-9', 4), inst('gad7', 'GAD-7', 4), inst('tst1', 'TST-1', null)];
 
   it('prefills nothing when nothing is ticked or no default is set', () => {
     expect(clinicDefaultRepeat([], list)).toEqual({ weeks: null, mixed: false, hint: null });
-    expect(clinicDefaultRepeat(['dass21'], list)).toEqual({ weeks: null, mixed: false, hint: null });
+    expect(clinicDefaultRepeat(['tst1' as InstrumentId], list)).toEqual({ weeks: null, mixed: false, hint: null });
   });
 
   it('prefills a default the ticked screeners share', () => {
@@ -30,10 +31,10 @@ describe('clinicDefaultRepeat', () => {
   });
 
   it('prefills nothing and says why when the defaults differ', () => {
-    const r = clinicDefaultRepeat(['phq9', 'dass21'], list);
+    const r = clinicDefaultRepeat(['phq9', 'tst1' as InstrumentId], list);
     expect(r.weeks).toBeNull();
     expect(r.mixed).toBe(true);
-    expect(r.hint).toBe('Clinic defaults differ (PHQ-9 every 4 weeks, DASS-21 just once). Choose one for this link.');
+    expect(r.hint).toBe('Clinic defaults differ (PHQ-9 every 4 weeks, TST-1 just once). Choose one for this link.');
   });
 
   it('never prefills over a repeat the patient already has', () => {

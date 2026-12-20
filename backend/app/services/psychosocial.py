@@ -35,7 +35,7 @@ from app.models.psychosocial import (
 )
 from app.models.user import User
 from app.repositories.audit import AuditLogRepository
-from app.screening.consent import CONSENT_TEXT_VERSION
+from app.screening.consent import CONSENT_TEXT_VERSION, allowed_versions
 from app.screening import registry
 from app.screening.registry import get_instrument
 from app.screening.scoring import ScoringError, score
@@ -45,6 +45,7 @@ from app.exceptions import ResourceNotFoundError, WorkspaceSuspendedError
 from app.services.clinic_status import ensure_clinic_active
 from app.services.product_entitlements import active_entitlement_clause
 from app.services.usage_events import record_usage
+from app.utils.phone import display_phone
 
 # Screener links work for exactly 24 hours from sending (founder decision,
 # 6 Dec 2026). The server sets it; no client value is read.
@@ -170,7 +171,8 @@ def consent_satisfied(consent: PsychosocialConsent | None) -> bool:
     return (
         consent is not None
         and consent.status == "granted"
-        and consent.text_version == CONSENT_TEXT_VERSION
+        # One approved wording per language; a yes on either counts for both.
+        and consent.text_version in allowed_versions()
     )
 
 
@@ -889,7 +891,7 @@ async def answer_consent_request(
         if request.status == choice:
             return request
         raise error(status.HTTP_409_CONFLICT, "ALREADY_ANSWERED", "You have already answered this request.")
-    if accept and text_version != CONSENT_TEXT_VERSION:
+    if accept and text_version not in allowed_versions():
         raise error(
             status.HTTP_409_CONFLICT,
             "CONSENT_TEXT_CHANGED",
@@ -906,7 +908,7 @@ async def answer_consent_request(
                 patient_id=request.patient_id,
                 assignment_id=None,
                 status="granted",
-                text_version=CONSENT_TEXT_VERSION,
+                text_version=text_version,
                 recorded_at=now,
             )
         )
@@ -919,7 +921,7 @@ async def answer_consent_request(
         entity_type="psychosocial_consent_request",
         entity_id=request.id,
         details={"patient_id": str(request.patient_id)}
-        | ({"text_version": CONSENT_TEXT_VERSION} if accept else {}),
+        | ({"text_version": text_version} if accept else {}),
     )
     return request
 
@@ -932,6 +934,20 @@ def risk_answered(session: PsychosocialSession) -> bool:
     instrument = get_instrument(session.instrument_id, session.instrument_version)
     responses = session.responses or {}
     return any(responses.get(rule.item_id, 0) >= rule.min_value for rule in instrument.risk_item_rules)
+
+
+def show_support(sessions) -> bool:
+    """Support card from the next screen on: a saved risk answer (PHQ-9 item 9
+    at 1 or more), in a screener in progress or completed. Same rule as the
+    staff side (risk_item_rules); the page never learns which answer it was."""
+    return any(s.status in ("in_progress", "completed") and risk_answered(s) for s in sessions)
+
+
+async def show_support_for(db: AsyncSession, assignment_id: uuid.UUID) -> bool:
+    rows = (
+        await db.scalars(select(PsychosocialSession).where(PsychosocialSession.assignment_id == assignment_id))
+    ).all()
+    return show_support(rows)
 
 
 def needs_priority_review(session: PsychosocialSession) -> bool:
@@ -1191,9 +1207,21 @@ async def require_consent(db: AsyncSession, assignment: PsychosocialAssignment) 
         raise error(status.HTTP_403_FORBIDDEN, "CONSENT_REQUIRED", "Please confirm consent before starting.")
 
 
+async def patient_language(db: AsyncSession, clinic_id: uuid.UUID, patient_id: uuid.UUID) -> str | None:
+    """The language code the patient chose on the patient form, or None.
+
+    Returned to the public pages only to pick a start language. It is never
+    written from here.
+    """
+    from app.i18n import normalize_language
+
+    code = await db.scalar(select(Patient.preferred_language).where(Patient.id == patient_id, Patient.clinic_id == clinic_id))
+    return normalize_language(code)
+
+
 async def record_consent(db: AsyncSession, token: str, text_version: str) -> PsychosocialAssignment:
     assignment = await resolve_token(db, token)
-    if text_version != CONSENT_TEXT_VERSION:
+    if text_version not in allowed_versions():
         raise error(
             status.HTTP_409_CONFLICT,
             "CONSENT_TEXT_CHANGED",
@@ -1209,7 +1237,7 @@ async def record_consent(db: AsyncSession, token: str, text_version: str) -> Psy
             patient_id=assignment.patient_id,
             assignment_id=assignment.id,
             status="granted",
-            text_version=CONSENT_TEXT_VERSION,
+            text_version=text_version,
             recorded_at=utcnow(),
         )
     )
@@ -1221,7 +1249,7 @@ async def record_consent(db: AsyncSession, token: str, text_version: str) -> Psy
         action="psychosocial.consent_granted",
         entity_type="psychosocial_assignment",
         entity_id=assignment.id,
-        details={"patient_id": str(assignment.patient_id), "text_version": CONSENT_TEXT_VERSION},
+        details={"patient_id": str(assignment.patient_id), "text_version": text_version},
     )
     return assignment
 
@@ -1371,6 +1399,27 @@ async def submit_session(db: AsyncSession, token: str, instrument_id: str) -> Ps
 async def clinic_name(db: AsyncSession, clinic_id: uuid.UUID) -> str:
     clinic = await db.get(Clinic, clinic_id)
     return clinic.name if clinic else ""
+
+
+def usable_phone(raw: str | None) -> str | None:
+    """The clinic phone as a tel: number: digits and a leading + only.
+
+    None when no usable number is left (the support message then names the
+    clinic without a phone and shows no clinic call button).
+    """
+    text = (raw or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if not 6 <= len(digits) <= 15:
+        return None
+    return ("+" if text.startswith("+") else "") + digits
+
+
+async def clinic_phone(db: AsyncSession, clinic_id: uuid.UUID) -> str | None:
+    """The clinic's own phone for the patient support message, spaced for
+    reading (+91 98100 12345), or None when there is no usable number."""
+    clinic = await db.get(Clinic, clinic_id)
+    usable = usable_phone(clinic.phone) if clinic else None
+    return display_phone(usable) if usable else None
 
 
 async def user_names(db: AsyncSession, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:

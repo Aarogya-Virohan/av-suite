@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from app.i18n import translate
 from app.screening.registry import RETIRED, get_instrument
 from app.screening.scoring import score
 
@@ -70,6 +71,15 @@ RESOURCES: tuple[Resource, ...] = (
 )
 RESOURCES_BY_KEY = {r.key: r for r in RESOURCES}
 
+
+def resource_texts(resource: Resource, lang: str | None) -> tuple[str, str]:
+    """(title, description) in the patient's language; English per missing key."""
+    return (
+        translate(f"resource.{resource.key}.title", lang, default=resource.title),
+        translate(f"resource.{resource.key}.description", lang, default=resource.description),
+    )
+
+
 # Founders: 3 or 4 quick-fill chips under the advice box.
 ADVICE_CHIPS: tuple[str, ...] = (
     "Focus on the breathing exercises we practised.",
@@ -111,15 +121,23 @@ class SummaryLine:
     phrase: str
 
 
-def summary_line(instrument_id: str, instrument_version: str, responses: dict[str, int]) -> SummaryLine:
-    """Patient-friendly line for one completed screener. No flags, no band names."""
+def summary_line(
+    instrument_id: str, instrument_version: str, responses: dict[str, int], lang: str | None = None
+) -> SummaryLine:
+    """Patient-friendly line for one completed screener. No flags, no band names.
+
+    ``lang`` only changes the wording of the phrase; the score and the band
+    level come from the same scoring as ever.
+    """
     if instrument_id not in SHAREABLE_INSTRUMENTS or instrument_id in RETIRED:
         raise ValueError(f"{instrument_id} is not shareable")
     instrument = get_instrument(instrument_id, instrument_version)
     result = score(instrument, responses)
     (scale,) = result.scales  # PHQ-9 and GAD-7 have one scale each
     low, mild, elevated = _PHRASES[instrument_id]
-    phrase = low if scale.band_level == 0 else mild if scale.band_level == 1 else elevated
+    del low, mild, elevated  # English wording is the fallback copy in app/i18n/messages_en.py
+    tier = 0 if scale.band_level == 0 else 1 if scale.band_level == 1 else 2
+    phrase = translate(f"phrase.{instrument_id}.{tier}", lang)
     return SummaryLine(
         instrument_id=instrument_id,
         short_name=instrument.short_name,

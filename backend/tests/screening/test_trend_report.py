@@ -91,21 +91,20 @@ async def insert_completed(db, clinic_id, patient_id, assigned_by, instrument_id
 # ---------------------------------------------------------------------------
 # pure trend
 # ---------------------------------------------------------------------------
-def test_series_are_ordered_by_instrument_then_time():
+def test_series_are_ordered_by_instrument_then_time(made_up):
     sessions = [
         fake_session("gad7", 12, START + timedelta(days=40)),
         fake_session("phq9", 5, START + timedelta(days=60)),
         fake_session("phq9", 13, START),
-        fake_session("dass21", 30, START + timedelta(days=10)),
+        fake_session("tstmulti", 8, START + timedelta(days=10)),
         fake_session("phq9", 0, START, status="in_progress"),
     ]
     series = build_series(sessions)
     assert [(s.instrument_id, s.scale_id) for s in series] == [
         ("phq9", "total"),
         ("gad7", "total"),
-        ("dass21", "depression"),
-        ("dass21", "anxiety"),
-        ("dass21", "stress"),
+        ("tstmulti", "alpha"),
+        ("tstmulti", "beta"),
     ]
     phq = series[0]
     assert [p.score for p in phq.points] == [13, 5]  # oldest first, unfinished left out
@@ -113,19 +112,18 @@ def test_series_are_ordered_by_instrument_then_time():
     assert [p.referral for p in phq.points] == [True, False]
 
 
-def test_bands_and_referral_lines_match_published_thresholds():
+def test_bands_and_referral_lines_match_published_thresholds(made_up):
     sessions = [
         fake_session("phq9", 1, START),
         fake_session("gad7", 1, START),
-        fake_session("dass21", 1, START),
+        fake_session("tstmulti", 1, START),
     ]
     by_key = {(s.instrument_id, s.scale_id): s for s in build_series(sessions)}
     assert {k: s.referral_from for k, s in by_key.items()} == {
         ("phq9", "total"): 10,
         ("gad7", "total"): 10,
-        ("dass21", "depression"): 21,
-        ("dass21", "anxiety"): 15,
-        ("dass21", "stress"): 26,
+        ("tstmulti", "alpha"): 8,
+        ("tstmulti", "beta"): 5,
     }
     for s in by_key.values():
         assert s.bands[0].min_score == 0
@@ -246,13 +244,13 @@ async def test_report_pdf_download_and_audit(client, db_session, env, auth_heade
     assert denied.status_code == 403
 
 
-async def test_report_content(db_session, env):
+async def test_report_content(db_session, env, made_up):
     clinic_id = env["clinic"].id
     patient = await make_patient(db_session, clinic_id, first="Ishaan")
     therapist_id, admin_id = env["therapist"].id, env["admin"].id
     await insert_completed(db_session, clinic_id, patient.id, therapist_id, "phq9", 13, START)
     await insert_completed(db_session, clinic_id, patient.id, therapist_id, "gad7", 4, START + timedelta(days=2))
-    await insert_completed(db_session, clinic_id, patient.id, admin_id, "dass21", 30, START + timedelta(days=3))
+    await insert_completed(db_session, clinic_id, patient.id, admin_id, "tstmulti", 8, START + timedelta(days=3))
 
     full = await report.build_report_data(
         db_session, clinic_id=clinic_id, patient_id=patient.id, scope=CapabilityScope.ALL, user_id=therapist_id
@@ -261,7 +259,7 @@ async def test_report_content(db_session, env):
     assert f"Ishaan {patient.last_name}" in html
     assert "<strong>13</strong> / 27 &middot; Moderate" in html
     assert "<strong>4</strong> / 21 &middot; None-minimal" in html
-    assert "Depression: <strong>" in html
+    assert "Alpha: <strong>12</strong> / 12" in html and "Beta: <strong>2</strong> / 6" in html
     assert "Referral from 10" in html  # PHQ-9 trend chart
     assert "No referral actions recorded." in html
     assert "includes only the screenings sent by" not in html

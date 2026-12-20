@@ -22,7 +22,7 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   const drawer = page.getByRole('dialog', { name: 'Send a screener' });
   await drawer.getByText('PHQ-9').click();
   await drawer.getByText('GAD-7').click();
-  await expect(drawer.getByText(/DASS-21/)).toHaveCount(0); // retired, S-D-031
+  await expect(drawer.getByRole('checkbox')).toHaveCount(2); // PHQ-9 and GAD-7 only
   await shot(page, '02-assign-drawer');
   await drawer.getByRole('button', { name: 'Create link' }).click();
   const ready = page.getByRole('dialog', { name: 'Send the link' });
@@ -75,8 +75,10 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   await p.getByRole('button', { name: 'Send answers' }).click();
 
   await expect(p.getByRole('heading', { name: 'Thank you, that part is done' })).toBeVisible();
-  await expect(p.getByRole('heading', { name: "You don't have to face it alone" })).toBeVisible();
+  // S-D-043: question 9 was answered 1 or more, so the support card shows from the next screen on.
+  await expect(p.getByText(/^Support is always available to you\./)).toBeVisible();
   await expect(p.getByRole('link', { name: 'Call 14416' })).toHaveAttribute('href', 'tel:14416');
+  await expect(p.getByRole('link', { name: 'Call 112' })).toHaveAttribute('href', 'tel:112');
   await shot(p, '07-between-support');
   await p.getByRole('button', { name: 'Continue' }).click();
   await p.getByRole('button', { name: 'Start' }).click();
@@ -101,7 +103,9 @@ test('physio sends a screener, patient answers, physio reviews and logs a referr
   expect(patientProblems).toEqual([]);
   await p.goto(url);
   await expect(p.getByRole('heading', { name: 'Your answers have been received. Thank you.' })).toBeVisible();
-  await expect(p.getByRole('button')).toHaveCount(0);
+  // The language menu is the only button on this page (no way to answer again).
+  await expect(p.getByRole('button')).toHaveCount(1);
+  await expect(p.getByRole('button', { name: 'Language' })).toHaveCount(1);
   await patientCtx.close();
 
   // --- physio: Priority review pins the risk until it is opened -----------
@@ -306,8 +310,8 @@ test('admin sets a default repeat that prefills the send form and never override
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(page.getByText('PHQ-9: referral from Moderate (10 or more, out of 27)')).toBeVisible();
-  // DASS-21 is retired (S-D-031): not configurable, not offered.
-  await expect(page.getByText(/DASS-21/)).toHaveCount(0);
+  // PHQ-9 and GAD-7 only.
+  await expect(page.getByText(/: referral from /)).toHaveCount(2);
   await expect(page.getByText(/Question 9:/)).toBeVisible();
   await expect(page.getByText('Fixed', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
@@ -605,7 +609,7 @@ test('after a withdrawal the provider asks again and the patient opts back in', 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await phone.goto(new URL(url).pathname);
   await expect(phone.getByRole('heading', { name: 'Would you like to take part again?' })).toBeVisible();
-  await expect(phone.getByText(/Front desk staff cannot see your answers or scores/)).toBeVisible();
+  await expect(phone.getByText(/Only you and the authorised team at your clinic can see your answers/)).toBeVisible();
   const yes = phone.getByRole('button', { name: 'Yes, I agree' });
   await expect(yes).toBeDisabled();
   await phone.getByText('I have read this and I agree to take part again.').click();
@@ -659,6 +663,10 @@ test('provider shares a report after the consultation and the patient opens it',
   await drawer.getByLabel('Add clinical advice or next steps (This will be visible to the patient)').pressSequentially('\nSee you on Monday.');
   await drawer.getByText('Guide to sleep hygiene').click();
   await drawer.getByText('Tele-MANAS mental health helpline').click();
+  // S-D-043: never ticked in advance; the link is made only after the tick.
+  await expect(drawer.getByRole('checkbox', { name: 'I have explained this result to the patient' })).not.toBeChecked();
+  await expect(drawer.getByRole('button', { name: 'Create patient link' })).toBeDisabled();
+  await drawer.getByRole('checkbox', { name: 'I have explained this result to the patient' }).check();
   await shot(page, '33-share-form');
   await drawer.getByRole('button', { name: 'Create patient link' }).click();
   await expect(drawer.getByText('Report link ready')).toBeVisible();
@@ -682,7 +690,10 @@ test('provider shares a report after the consultation and the patient opens it',
   await expect(phone.getByText('PHQ-9 score: 18 out of 27')).toBeVisible();
   await expect(phone.getByText('Elevated indicators of low mood or tiredness.')).toBeVisible();
   await expect(phone.getByRole('link', { name: /Guide to sleep hygiene/ })).toHaveAttribute('href', /nhs\.uk/);
-  await expect(phone.getByRole('link', { name: 'Call 14416' })).toBeVisible();
+  // The Tele-MANAS resource the provider picked, and the support card every patient sees (S-D-043).
+  await expect(phone.getByRole('link', { name: 'Call 14416' })).toHaveCount(2);
+  await expect(phone.getByText(/^Support is always available to you\./)).toBeVisible();
+  await expect(phone.getByText(/^Try these simple activities to relax/)).toBeVisible();
   await expect(phone.getByText(/severe|moderate|risk|urgent|flag|referral/i)).toHaveCount(0);
   await shot(phone, '34-shared-report');
   await phone.close();

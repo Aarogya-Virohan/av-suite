@@ -5,13 +5,14 @@ import { CalendarClock, Clock, Paperclip, Phone, PhoneCall } from 'lucide-react'
 import { Avatar, Badge, type BadgeTone, Button, Card } from '../../../components/ui/brand';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { displayPhone } from '../../../lib/phone';
-import { staffLanguageName } from '../../../lib/i18n';
+import { staffLanguageName, useStaffLanguageNames } from '../../../lib/i18n';
 import { requestKind, STATUS_LABEL, type FormRequest } from '../requests';
 
 const TONE: Record<FormRequest['status'], BadgeTone> = { pending: 'warn', approved: 'ok', rejected: 'neutral' };
 
 /** One list for both kinds of patient form: visit requests and "please contact". */
 export function RequestQueue({ requests, onReview }: { requests: FormRequest[]; onReview: (req: FormRequest) => void }) {
+  useStaffLanguageNames();
   if (requests.length === 0) {
     return (
       <Card className="p-10 text-center">
