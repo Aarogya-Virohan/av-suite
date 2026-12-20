@@ -28,7 +28,7 @@
       "english_name": "Bengali",
       "direction": "ltr",
       "date_locale": "bn-IN-u-nu-latn",
-      "live": false
+      "live": true
     },
     {
       "code": "mr",
@@ -36,7 +36,7 @@
       "english_name": "Marathi",
       "direction": "ltr",
       "date_locale": "mr-IN-u-nu-latn",
-      "live": false
+      "live": true
     },
     {
       "code": "te",
@@ -44,7 +44,7 @@
       "english_name": "Telugu",
       "direction": "ltr",
       "date_locale": "te-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "ta",
@@ -52,7 +52,7 @@
       "english_name": "Tamil",
       "direction": "ltr",
       "date_locale": "ta-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "gu",
@@ -60,7 +60,7 @@
       "english_name": "Gujarati",
       "direction": "ltr",
       "date_locale": "gu-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "ur",
@@ -68,7 +68,7 @@
       "english_name": "Urdu",
       "direction": "rtl",
       "date_locale": "ur-IN-u-nu-latn",
-      "live": false
+      "live": true
     },
     {
       "code": "kn",
@@ -76,7 +76,7 @@
       "english_name": "Kannada",
       "direction": "ltr",
       "date_locale": "kn-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "or",
@@ -84,7 +84,7 @@
       "english_name": "Odia",
       "direction": "ltr",
       "date_locale": "or-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "ml",
@@ -92,7 +92,7 @@
       "english_name": "Malayalam",
       "direction": "ltr",
       "date_locale": "ml-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "pa",
@@ -100,7 +100,7 @@
       "english_name": "Punjabi",
       "direction": "ltr",
       "date_locale": "pa-IN",
-      "live": false
+      "live": true
     },
     {
       "code": "as",
@@ -108,7 +108,7 @@
       "english_name": "Assamese",
       "direction": "ltr",
       "date_locale": "as-IN-u-nu-latn",
-      "live": false
+      "live": true
     },
     {
       "code": "ne",
@@ -116,7 +116,7 @@
       "english_name": "Nepali",
       "direction": "ltr",
       "date_locale": "ne-NP-u-nu-latn",
-      "live": false
+      "live": true
     },
     {
       "code": "ar",
@@ -124,7 +124,7 @@
       "english_name": "Arabic",
       "direction": "rtl",
       "date_locale": "ar",
-      "live": false
+      "live": true
     },
     {
       "code": "ru",
@@ -132,7 +132,7 @@
       "english_name": "Russian",
       "direction": "ltr",
       "date_locale": "ru-RU",
-      "live": false
+      "live": true
     },
     {
       "code": "es",
@@ -140,7 +140,7 @@
       "english_name": "Spanish",
       "direction": "ltr",
       "date_locale": "es-ES",
-      "live": false
+      "live": true
     },
     {
       "code": "fr",
@@ -148,7 +148,7 @@
       "english_name": "French",
       "direction": "ltr",
       "date_locale": "fr-FR",
-      "live": false
+      "live": true
     }
   ]
 }
