@@ -245,8 +245,11 @@ async def test_public_response_adds_only_a_language_code(client, db_session, env
 async def test_unapproved_language_shows_english_text_and_says_which_language_it_is(
     client, db_session, env, therapist_auth_headers, monkeypatch
 ):
-    # Bengali has no official questionnaire texts; its consent entry is emptied for this test (S-D-043).
+    # Bengali is the language without official questionnaire texts here: its consent entry is emptied (S-D-043)
+    # and its PHQ-9 entry (LANG-FORMS) is removed for this test.
     monkeypatch.setitem(consent_mod.CONSENT_TEXTS, "bn", EMPTY)
+    for instrument_id in ("phq9", "gad7"):
+        monkeypatch.delitem(tr_mod.TRANSLATIONS, (instrument_id, "1.0.0", "bn"), raising=False)
     _patient, token = await screener_for(client, db_session, env, therapist_auth_headers, language="bn")
     for query in ("", "?lang=bn", "?lang=bn-IN", "?lang=zz9", "?lang=en"):
         data = (await client.get(f"{API}/screener/{token}{query}")).json()["data"]
