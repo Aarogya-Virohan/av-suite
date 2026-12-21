@@ -53,6 +53,8 @@ export const patientFormSchema = z
     gender: z.union([genderSchema, z.literal('')]).nullable(),
     chief_complaint: z.string().min(1, 'Chief complaint is required'),
     referral_source: z.string().nullable(),
+    // A code the backend offers (see PreferredLanguageField); empty means English.
+    preferred_language: z.string().nullable().optional(),
     status: patientStatusSchema,
   })
   .superRefine((values, ctx) => {
@@ -92,6 +94,7 @@ export function toPatientPayload(values: PatientFormValues) {
     referral_source: values.referral_source?.trim() ? values.referral_source.trim() : null,
     date_of_birth: values.date_of_birth ? values.date_of_birth : null,
     age: age ? Number(age) : null,
+    preferred_language: values.preferred_language ? values.preferred_language : null,
   };
 }
 

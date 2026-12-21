@@ -26,6 +26,7 @@ export function PatientFormFields({
   errors,
   idPrefix,
   copy = STAFF_FIELDS_COPY,
+  genderRowExtra,
 }: {
   register: UseFormRegister<PatientFormValues>;
   /** The date of birth fills in the age. */
@@ -34,6 +35,8 @@ export function PatientFormFields({
   errors: FieldErrors<PatientFormValues>;
   idPrefix: string;
   copy?: PatientFieldsCopy;
+  /** Staff screens put one more field next to Gender; the public form passes none. */
+  genderRowExtra?: React.ReactNode;
 }) {
   const id = (name: string) => `${idPrefix}-${name}`;
   const ageDobMissing = errors.age?.message === AGE_OR_DOB_MISSING;
@@ -114,6 +117,7 @@ export function PatientFormFields({
               <option value="other">{copy.otherGender}</option>
             </select>
           </div>
+          {genderRowExtra}
         </div>
 
         <div>

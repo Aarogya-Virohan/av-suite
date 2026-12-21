@@ -11,6 +11,7 @@ import { useUpdatePatient } from '../api';
 import { Patient } from '../../../types/api';
 import { Button } from '../../../components/ui/brand';
 import { PatientFormFields } from './PatientFormFields';
+import { PreferredLanguageField } from './PreferredLanguageField';
 
 interface EditPatientSlideOverProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ const fromPatient = (patient: Patient): PatientFormValues => ({
   gender: (patient.gender as PatientFormValues['gender']) ?? null,
   chief_complaint: patient.chief_complaint || '',
   referral_source: patient.referral_source ?? null,
+  preferred_language: patient.preferred_language ?? null,
   status: patient.status,
 });
 
@@ -56,10 +58,10 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
 
   const onSubmit = async (values: PatientFormValues) => {
     try {
-      await updatePatient.mutateAsync({
-        id: patient.id,
-        values: toPatientPayload(values) as Partial<PatientFormValues>,
-      });
+      const payload = toPatientPayload(values) as Partial<PatientFormValues>;
+      // Sent only when staff changed it, so saving an edit never touches a language already saved.
+      if ((payload.preferred_language ?? null) === (patient.preferred_language ?? null)) delete payload.preferred_language;
+      await updatePatient.mutateAsync({ id: patient.id, values: payload });
       toast.success(`Patient ${values.first_name} ${values.last_name} updated successfully`);
       onClose();
     } catch (err: any) {
@@ -71,7 +73,14 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
   return (
     <SlideOver isOpen={isOpen} onClose={onClose} title="Edit Patient" subtitle="Update existing patient record">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
-        <PatientFormFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="edit-patient" />
+        <PatientFormFields
+          register={register}
+          control={control}
+          setValue={setValue}
+          errors={errors}
+          idPrefix="edit-patient"
+          genderRowExtra={<PreferredLanguageField control={control} idPrefix="edit-patient" />}
+        />
         <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel

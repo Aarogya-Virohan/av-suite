@@ -21,6 +21,7 @@ import { cn } from '../../../../lib/cn';
 import { PriorityContactStrip } from '../../../../features/screening/PriorityContacts';
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 import { displayPhone } from '../../../../lib/phone';
+import { staffLanguageName, useStaffLanguageNames } from '../../../../lib/i18n';
 
 const TOOL_ICONS = {
   posture: Camera,
@@ -55,6 +56,7 @@ export default function PatientWorkspacePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('timeline');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const deletePatient = useDeletePatient();
+  useStaffLanguageNames();
 
   if (!canOpenWorkspace) {
     // AccessRestricted renders its own AppShell (wrapping it again drew two sidebars).
@@ -173,6 +175,13 @@ export default function PatientWorkspacePage() {
                   <span aria-hidden="true" className="max-sm:hidden">·</span>
                   <span>
                     Gender: <strong className="font-semibold capitalize text-ink-2">{patient.gender || 'Not set'}</strong>
+                  </span>
+                  <span aria-hidden="true" className="max-sm:hidden">·</span>
+                  <span>
+                    Preferred language:{' '}
+                    <strong className="font-semibold text-ink-2">
+                      {staffLanguageName(patient.preferred_language) || patient.preferred_language || 'Not set'}
+                    </strong>
                   </span>
                   {patient.date_of_birth && (
                     <>
