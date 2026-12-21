@@ -10,11 +10,38 @@ from app.schemas.patient_fields import NAME_PATTERN, PatientFields, check_age_ra
 from app.utils.phone import OptionalPhoneNumber
 
 
+def check_preferred_language(value):
+    """Staff-chosen language: "" or null -> null, else a code offered in this environment.
+
+    Uses offered_codes() so a language that is not live yet in production is
+    refused there (and accepted on staging), like the public pages.
+    """
+    from app.i18n import normalize_language, offered_codes
+
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Preferred language is not valid")
+    if not value.strip():
+        return None
+    code = normalize_language(value)
+    if code is None or code not in offered_codes():
+        raise ValueError("Preferred language is not available")
+    return code
+
+
 class PatientBase(PatientFields):
     status: Optional[str] = "active"
 
 class PatientCreate(PatientBase):
     user_id: Optional[uuid.UUID] = None
+    # Chosen by staff for a walk-in patient; empty means English.
+    preferred_language: Optional[str] = None
+
+    @field_validator("preferred_language", mode="before")
+    @classmethod
+    def validate_preferred_language(cls, v):
+        return check_preferred_language(v)
 
     @field_validator("age")
     @classmethod
@@ -43,6 +70,13 @@ class PatientUpdate(BaseModel):
     referral_source: Optional[str] = None
     status: Optional[str] = None
     age: Optional[int] = None
+    # null or "" clears it (the route keeps explicitly sent nulls).
+    preferred_language: Optional[str] = None
+
+    @field_validator("preferred_language", mode="before")
+    @classmethod
+    def validate_preferred_language(cls, v):
+        return check_preferred_language(v)
 
     @field_validator("age")
     @classmethod
@@ -99,7 +133,7 @@ class PatientRead(PatientBase):
     user_id: Optional[uuid.UUID]
     created_at: datetime
     updated_at: datetime
-    # Chosen by the patient on the patient form; staff do not set it.
+    # Set by the patient form or by staff in Add / Edit patient.
     preferred_language: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
