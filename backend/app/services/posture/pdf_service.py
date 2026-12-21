@@ -48,7 +48,8 @@ from app.services.posture.reference_ranges import (
     screening_range,
     source_lines,
 )
-from app.services.posture.signature_svg import render_signature_svg
+from app.services.pdf_text import bdi, bdi_html, block_dir, isolate, label, label_html, text_direction
+from app.services.posture.signature_svg import DEFAULT_HEIGHT, DEFAULT_WIDTH, render_signature_svg
 
 # Palette, "powered by" words and brand assets moved to app/services/brand.py
 # (14 Nov 2026) so the shared report letterhead does not import this module.
@@ -206,7 +207,7 @@ def _value_with_unit(value: Any, unit: str) -> str:
     return f"{_number(value)}{joiner}{_esc(unit)}"
 
 
-def _range_html(param_id: str) -> str:
+def _range_html(param_id: str, lang: str | None = None) -> str:
     """
     The Normal range cell. The embedded Inter subset has no \u2264 or \u2265,
     and WeasyPrint prints a blank for them, so the symbol alone is set in a
@@ -215,16 +216,23 @@ def _range_html(param_id: str) -> str:
     text = _esc(screening_range(param_id))
     for sym in ("\u2264", "\u2265"):
         text = text.replace(sym, f'<span class="sym">{sym}</span>')
-    return text
+    return bdi_html(text, lang)
 
 
-def _measurement_rows(measurements: list[dict]) -> str:
+def _severity_text(severity: str, stored: Any, lang: str | None) -> str:
+    """The finding badge: the label of the grade in the report's language; a grade this build
+    does not know prints the label stored with the report."""
+    if severity in SEVERITY_LABELS:
+        return _esc(label(f"pos.sev.{severity}", lang))
+    return bdi(stored, lang)
+
+
+def _measurement_rows(measurements: list[dict], lang: str | None = None) -> str:
     """Render the measurement table body for one view."""
 
     if not measurements:
         return (
-            '<tr><td colspan="4" class="empty">No measurements available '
-            "for this view.</td></tr>"
+            f'<tr><td colspan="4" class="empty">{_esc(label("pos.noMeasurements", lang))}</td></tr>'
         )
 
     rows: list[str] = []
@@ -247,16 +255,16 @@ def _measurement_rows(measurements: list[dict]) -> str:
             # again here would say the same thing twice and could drift.
             value_text = "&ndash;"
         else:
-            value_text = _value_with_unit(value, unit)
+            value_text = bdi_html(_value_with_unit(value, unit), lang)
 
         side_text = m.get("sideLabel")
 
         if side_text is None or severity in SIDE_HIDDEN_SEVERITIES:
-            param_cell = _esc(m.get("label"))
+            param_cell = bdi(m.get("label"), lang)
         else:
             param_cell = (
-                f'{_esc(m.get("label"))}'
-                f'<span class="side">{_esc(side_text)}</span>'
+                f'{bdi(m.get("label"), lang)}'
+                f'<span class="side">{bdi(side_text, lang)}</span>'
             )
 
         rows.append(
@@ -264,10 +272,10 @@ def _measurement_rows(measurements: list[dict]) -> str:
             <tr>
                 <td class="param">{param_cell}</td>
                 <td class="value">{value_text}</td>
-                <td class="range">{_range_html(str(m.get("paramId") or ""))}</td>
+                <td class="range">{_range_html(str(m.get("paramId") or ""), lang)}</td>
                 <td class="severity">
                     <span style="color:{colour};background:{background};">
-                        {_esc(m.get('severityLabel'))}
+                        {_severity_text(severity, m.get('severityLabel'), lang)}
                     </span>
                 </td>
             </tr>
@@ -298,7 +306,7 @@ UPLOAD_NOTE = (
 # titles already say which view each is.
 
 
-def _view_section(title: str, view: dict, key: str = "") -> str:
+def _view_section(title: str, view: dict, key: str = "", lang: str | None = None) -> str:
     """
     Render one anatomical plane, the annotated photograph beside its
     measurements. 19 October 2026, founders asked for bigger photographs:
@@ -313,7 +321,7 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
         image_block = f'<img class="plane-photo" src="{photo}" alt="{_esc(title)}" />'
     else:
         image_block = (
-            '<div class="photo-missing">Annotated image unavailable</div>'
+            f'<div class="photo-missing">{_esc(label("pos.imageUnavailable", lang))}</div>'
         )
 
 
@@ -322,7 +330,8 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
     # against the protocol (framing, camera height, distance), so the two
     # are not equally comparable across visits. Reports saved before
     # 3 October have no value and print nothing.
-    source_text = CAPTURE_SOURCE_TEXT.get(view.get("captureSource") or "", "")
+    source_key = {"camera": "pos.source.camera", "upload": "pos.source.upload"}.get(view.get("captureSource") or "")
+    source_text = label(source_key, lang) if source_key else ""
     # 27 October 2026: a guided capture is levelled from the phone's own
     # tilt reading. Said once, in the same line, only when it was applied.
     # A new report always carries the key; None there means the device could
@@ -330,13 +339,13 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
     level = view.get("levelCorrection")
     if view.get("captureSource") == "camera":
         if isinstance(level, dict) and isinstance(level.get("degrees"), (int, float)):
-            source_text += f", levelled by {abs(level['degrees']):.1f}°"
+            source_text = label("pos.source.cameraLevelled", lang, degrees=f"{abs(level['degrees']):.1f}")
         elif "levelCorrection" in view and level is None:
-            source_text += ", tilt not measured"
+            source_text = label("pos.source.cameraNoTilt", lang)
 
     details = []
     if source_text:
-        details.append(("Photograph", source_text))
+        details.append((_esc(label("pos.photograph", lang)), _esc(source_text)))
     details_html = "".join(
         f'<tr><td class="d-label">{label}</td><td class="d-value">{value}</td></tr>'
         for label, value in details
@@ -347,7 +356,8 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
 
     interpretation = _esc(view.get("interpretation"))
     summary = (
-        f'<div class="interpretation"><p class="tag">Summary</p><p>{interpretation}</p></div>'
+        f'<div class="interpretation"><p class="tag">{_esc(label("pos.summary", lang))}</p>'
+        f'<p{block_dir(view.get("interpretation"), lang)}>{interpretation}</p></div>'
         if interpretation
         else ""
     )
@@ -371,14 +381,14 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
                         </colgroup>
                         <thead>
                             <tr>
-                                <th>Parameter</th>
-                                <th class="num">Value</th>
-                                <th>{_esc(RANGE_HEADING)}</th>
-                                <th>Finding</th>
+                                <th>{_esc(label("pos.col.parameter", lang))}</th>
+                                <th class="num">{_esc(label("pos.col.value", lang))}</th>
+                                <th>{_esc(label("pos.col.range", lang))}</th>
+                                <th>{_esc(label("pos.col.finding", lang))}</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {_measurement_rows(view.get('measurements') or [])}
+                            {_measurement_rows(view.get('measurements') or [], lang)}
                         </tbody>
                     </table>
                     {summary}
@@ -390,7 +400,64 @@ def _view_section(title: str, view: dict, key: str = "") -> str:
     """
 
 
-def _biomech_signature_section(signature: dict | None) -> str:
+SIG_WIDTH_MM = 102.0  # the width of .sig-chart svg below
+
+
+def _signature_chart(signature: dict, lang: str | None) -> str:
+    from app.i18n import DEFAULT_LANGUAGE, pick_language
+
+    if pick_language(lang) == DEFAULT_LANGUAGE:
+        return render_signature_svg(signature)
+    labels: list[dict] = []
+    notes = {
+        "under review": label("pos.region.review", lang),
+        "not measured": label("pos.region.notMeasured", lang),
+    }
+    svg = render_signature_svg(signature, axis_labels=labels, note_texts=notes)
+    scale = SIG_WIDTH_MM / DEFAULT_WIDTH
+    box = 45.0  # mm, room for one label line beside its anchor point
+    items = []
+    for item in labels:
+        size_pt = item["size"] * scale * 72 / 25.4
+        left = item["x"] * scale
+        top = (item["y"] - item["size"] * 0.82) * scale
+        if item["anchor"] == "start":
+            x, align = left, "left"
+        elif item["anchor"] == "end":
+            x, align = left - box, "right"
+        else:
+            x, align = left - box / 2, "center"
+        text = item["text"]
+        items.append(
+            f'<div dir="{text_direction(text)}" style="position:absolute;left:{x:.2f}mm;top:{top:.2f}mm;'
+            f'width:{box}mm;text-align:{align};white-space:nowrap;font-size:{size_pt:.2f}pt;'
+            f'line-height:1.1;color:{item["fill"]};">{_esc(text)}</div>'
+        )
+    height_mm = DEFAULT_HEIGHT * scale
+    return (
+        f'<div dir="ltr" style="direction:ltr;position:relative;display:inline-block;vertical-align:top;width:{SIG_WIDTH_MM}mm;height:{height_mm:.2f}mm;">'
+        f'{svg}{"".join(items)}</div>'
+    )
+
+
+def _signature_legend(lang: str | None) -> str:
+    """The four ring names of the chart in the report's language. The names inside the drawing
+    stay English (Onkar, 21 Dec 2026, Q4 default); this line under it says what each ring means.
+    An English report needs no legend: its drawing already says it."""
+    from app.i18n import DEFAULT_LANGUAGE, pick_language
+
+    if pick_language(lang) == DEFAULT_LANGUAGE:
+        return ""
+    badges = "".join(
+        f'<span style="display:inline-block;margin:0 1.2mm;padding:0.3mm 1.8mm;border-radius:1.4mm;'
+        f'font-size:6.8pt;font-weight:600;color:{SEVERITY_STYLES[k][0]};background:{SEVERITY_STYLES[k][1]};">'
+        f'{_esc(label(f"pos.sev.{k}", lang))}</span>'
+        for k in ("none", "mild", "moderate", "severe")
+    )
+    return f'<p class="sig-legend" style="text-align:center;margin:0 0 1.5mm 0;">{badges}</p>'
+
+
+def _biomech_signature_section(signature: dict | None, lang: str | None = None) -> str:
     """
     Founders' Q5, 10 October 2026: the regional profile that replaces the
     global score. Redrawn here from the signature data, not taken from any
@@ -401,8 +468,9 @@ def _biomech_signature_section(signature: dict | None) -> str:
     if not signature or not signature.get("regions"):
         return ""
 
-    # Default size, the same drawing the web report shows.
-    svg = render_signature_svg(signature)
+    # Default size, the same drawing the web report shows. In another language the axis
+    # labels are set as HTML over the drawing (SVG text is not shaped for Indic scripts).
+    svg = _signature_chart(signature, lang)
 
     rows = []
     for r in signature["regions"]:
@@ -410,20 +478,20 @@ def _biomech_signature_section(signature: dict | None) -> str:
         if worst is None:
             params = r.get("parameters") or []
             if not params:
-                text = "No parameter"
+                text = label("pos.region.none", lang)
             elif any(p.get("severity") == "under_review" for p in params):
-                text = "Under review"
+                text = label("pos.region.review", lang)
             else:
-                text = "Not measured"
-            badge = f'<span class="sig-none">{text}</span>'
+                text = label("pos.region.notMeasured", lang)
+            badge = f'<span class="sig-none">{_esc(text)}</span>'
         else:
             colour, background = SEVERITY_STYLES[worst]
             badge = (
                 f'<span style="color:{colour};background:{background};">'
-                f"{_esc(SEVERITY_LABELS[worst])}</span>"
+                f"{_esc(label(f'pos.sev.{worst}', lang))}</span>"
             )
         rows.append(
-            f'<tr><td class="region">{_esc(r.get("label"))}</td>'
+            f'<tr><td class="region">{bdi(r.get("label"), lang)}</td>'
             f'<td class="grade">{badge}</td></tr>'
         )
 
@@ -435,12 +503,10 @@ def _biomech_signature_section(signature: dict | None) -> str:
 
     return f"""
     <section class="bio-signature">
-        <h2>Biomechanical Signature</h2>
+        <h2>{_esc(label("pos.signature.title", lang))}</h2>
         <div class="sig-chart">{svg}</div>
-        <p class="key">Each axis is one measurement. A point sits on the ring of
-        its grade, normal at the centre and severe at the edge, so a smaller
-        shape is a better result. A region shows the worst grade among its
-        measurements.</p>
+        {_signature_legend(lang)}
+        <p class="key">{_esc(label("pos.signature.key", lang))}</p>
         <table class="sig-regions">
             <tr>
                 <td class="sig-col"><table class="region-list">{"".join(left)}</table></td>
@@ -452,7 +518,7 @@ def _biomech_signature_section(signature: dict | None) -> str:
     """
 
 
-def _patient_box(report: dict) -> str:
+def _patient_box(report: dict, lang: str | None = None) -> str:
     """
     BR-l: the patient box every clinical report shares (same labels, same
     order). Height, which only the posture report records, follows on its
@@ -467,29 +533,34 @@ def _patient_box(report: dict) -> str:
         age = None
     height = patient.get("heightCm")
     height_line = (
-        f'<p class="pb-extra"><span>Height</span> {height:g}&nbsp;cm</p>'
+        f'<p class="pb-extra"><span>{_esc(label("pos.height", lang))}</span> '
+        f'{bdi_html(_esc(label("pos.heightCm", lang, value=f"{height:g}")).replace(" ", "&nbsp;"), lang, dir=text_direction(label("pos.heightCm", lang, value="1")))}</p>'
         if isinstance(height, (int, float)) and not isinstance(height, bool)
         else ""
     )
+    def iso(value: str) -> str:
+        # the letterhead escapes its values: Unicode isolates keep each one's own order
+        return isolate(value, lang)
+
     box = patient_box_html(
         PatientBox(
-            name=str(patient.get("name") or ""),
-            patient_id=str(patient.get("caseRef") or ""),
-            age_sex=age_sex_text(age, patient.get("gender")),
-            date=html.unescape(_display_date(patient.get("assessmentDate"))),
-            therapist=str(patient.get("clinician") or ""),
-            report_no=report_number(report),
+            name=iso(str(patient.get("name") or "")),
+            patient_id=iso(str(patient.get("caseRef") or "")),
+            age_sex=iso(age_sex_text(age, patient.get("gender"))),
+            date=iso(html.unescape(_display_date(patient.get("assessmentDate")))),
+            therapist=iso(str(patient.get("clinician") or "")),
+            report_no=iso(report_number(report)),
         )
     )
     return f"""
-    <p class="doc-title">{_esc(REPORT_TITLE)}</p>
+    <p class="doc-title">{_esc(label("pos.title", lang))}</p>
     {box}
     {height_line}
-    <p class="scope-line">{_esc(SCOPE_LINE)}</p>
+    <p class="scope-line">{_esc(label("pos.scope", lang))}</p>
     """
 
 
-def _screened_by_line(report: dict) -> str:
+def _screened_by_line(report: dict, lang: str | None = None) -> str:
     """RR-5: typed sign-off instead of a blank signature line."""
     patient = report.get("patient") or {}
     who = str(patient.get("clinician") or "").strip()
@@ -497,10 +568,11 @@ def _screened_by_line(report: dict) -> str:
     parts = [p for p in (who, when) if p]
     if not parts:
         return ""
-    return f'<p class="screened-by">Screened by: {_esc(" \u00b7 ".join(parts))}</p>'
+    names = bdi_html(_esc(" \u00b7 ".join(parts)), lang, dir=text_direction(parts[0]))
+    return f'<p class="screened-by">{label_html("pos.screenedBy", lang, names=names)}</p>'
 
 
-def _sources_section(views: dict | None, closing: str = "") -> str:
+def _sources_section(views: dict | None, closing: str = "", lang: str | None = None) -> str:
     """
     Normal ranges: basis and sources, its own short section on page 3 above
     the sign-off and disclaimer (Onkar's review, 17 November 2026), one line
@@ -514,14 +586,14 @@ def _sources_section(views: dict | None, closing: str = "") -> str:
     # page 3 is full the sign-off moves to the next page with those lines
     # and never stands alone on the last page.
     lines = [
-        f'<p class="src"><strong>{_esc(name)}:</strong> {_esc(text)}</p>'
+        f'<p class="src"{block_dir(text, lang)}><strong>{_esc(name)}:</strong> {_esc(text)}</p>'
         for name, text in source_lines(views)
     ]
     head, tail = lines[:-2], lines[-2:]
     return (
         '<div class="sources-section">'
-        f'<p class="sources-tag">{_esc(SOURCES_HEADING)}</p>'
-        f'<p class="src lead">{_esc(SCREENING_NOTE)}</p>'
+        f'<p class="sources-tag">{_esc(label("pos.sources.heading", lang))}</p>'
+        f'<p class="src lead">{_esc(label("pos.sources.note", lang))}</p>'
         f'{"".join(head)}<div class="keep-last">{"".join(tail)}{closing}</div></div>'
     )
 
@@ -567,23 +639,22 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
     any_upload = any(
         (views.get(k) or {}).get("captureSource") == "upload" for k in ("side", "front", "back")
     )
-    upload_note = f'<p class="side-note">{UPLOAD_NOTE}</p>' if any_upload else ""
+    upload_note = f'<p class="side-note">{_esc(label("pos.uploadNote", lang))}</p>' if any_upload else ""
 
     version_line = (
-        f'<p class="analysis-version">Analysis version {_esc(analysis_version)}. '
-        "Values and grades are only comparable with reports carrying the same "
-        "version.</p>"
+        f'<p class="analysis-version">'
+        f'{label_html("pos.version", lang, version=bdi_html(_esc(analysis_version), lang))}</p>'
         if analysis_version
         else ""
     )
 
     closing_html = f"""<div class="closing">
-{_screened_by_line(report)}
+{_screened_by_line(report, lang)}
 
 <div class="notes">
-    <p class="disclaimer-tag">Disclaimer</p>
-    <p class="disclaimer">{DISCLAIMER}</p>
-    <p class="side-note">{SIDE_NOTE}</p>
+    <p class="disclaimer-tag">{_esc(label("pos.disclaimer.title", lang))}</p>
+    <p class="disclaimer"><strong>{_esc(label("pos.disclaimer.body", lang))}</strong></p>
+    <p class="side-note">{_esc(label("pos.sideNote", lang))}</p>
     {upload_note}
     {version_line}
 </div>
@@ -978,16 +1049,16 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
 {clinical_band_html(brand)}
 {clinical_footer_html(brand, footer_reference(report_id))}
 
-{_patient_box(report)}
+{_patient_box(report, lang)}
 
-{_view_section("Sagittal (Side) Plane", views.get("side") or {}, "side")}
-{_view_section("Coronal (Front) Plane", views.get("front") or {}, "front")}
-{_view_section("Posterior (Back) Plane", views.get("back") or {}, "back")}
+{_view_section(label("pos.plane.side", lang), views.get("side") or {}, "side", lang)}
+{_view_section(label("pos.plane.front", lang), views.get("front") or {}, "front", lang)}
+{_view_section(label("pos.plane.back", lang), views.get("back") or {}, "back", lang)}
 
 <div class="summary-page">
-{_biomech_signature_section(report.get("signature"))}
+{_biomech_signature_section(report.get("signature"), lang)}
 
-{_sources_section(views, closing_html)}
+{_sources_section(views, closing_html, lang)}
 </div>
 
 </body>

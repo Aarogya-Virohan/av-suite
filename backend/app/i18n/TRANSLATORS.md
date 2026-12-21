@@ -8,8 +8,8 @@ Staff screens stay in English. Only what a patient reads is translated.
 
 ## How the files work
 
-* One folder per language: `backend/app/i18n/locales/<code>/`, with four files:
-  `screener.json`, `booking.json`, `whatsapp.json`, `report.json`.
+* One folder per language: `backend/app/i18n/locales/<code>/`, with five files:
+  `screener.json`, `booking.json`, `whatsapp.json`, `report.json`, `pdf.json`.
 * A file is a flat list: `"key": "text"`. Do not change a key. Translate only the text.
 * Keep every `{placeholder}` exactly as written, with the same spelling. You may move it
   inside the sentence. Do not add a placeholder that the English text does not have.
@@ -55,7 +55,7 @@ Texts marked **Sensitive** need a trained reviewer, not only a translator:
 
 1. Add the language to `backend/app/i18n/registry.json` (code, own name, English name,
    `ltr` or `rtl`, date locale, `"live": false`).
-2. Create `backend/app/i18n/locales/<code>/` with the four JSON files. Only keys of this
+2. Create `backend/app/i18n/locales/<code>/` with the five JSON files. Only keys of this
    guide, same placeholders.
 3. Run `pytest tests/test_i18n_files.py`. It checks every file.
 4. Open a patient page on staging with the language. Check a phone-size screen.
@@ -215,6 +215,82 @@ limit for buttons.
 * `wa.report.birthYear`: Message the clinic sends on WhatsApp (opens with the text ready to send). English: "For your privacy, the page will ask for your year of birth."
 * `wa.reopened.intro`: Message the clinic sends on WhatsApp (opens with the text ready to send). English: "The link {clinic} sent you for your questions is working again."
 * `wa.reopened.body`: Message the clinic sends on WhatsApp (opens with the text ready to send). English: "Please open the same link from our earlier message. It works until {expires}."
+* `wa.hiNoName`: Posture report message when the patient's name is not known. English: "Hi,"
+* `wa.rx.hello`: Prescription message, first line. English: "Hello {name},"
+* `wa.patientId`: Prescription and posture message, patient ID line. English: "Patient ID: {id}"
+* `wa.rx.body`: Prescription message. English: "Your home exercise programme from {clinic} is attached as a PDF. Please follow the sets an..."
+* `wa.pos.body`: Posture report message, no clinic or date known. English: "Your posture assessment report is attached as a PDF."
+* `wa.pos.bodyClinic`: Posture report message with the clinic name. English: "Your posture assessment report from {clinic} is attached as a PDF."
+* `wa.pos.bodyDate`: Posture report message with the report date. English: "Your posture assessment report dated {date} is attached as a PDF."
+* `wa.pos.bodyClinicDate`: Posture report message with clinic name and date. English: "Your posture assessment report from {clinic} dated {date} is attached as a PDF."
+* `wa.pos.closing`: Posture report message, last line. English: "Please go through it and bring any questions to your next session."
+* `wa.fallback.clinic`: Used in the prescription message when the clinic has no name. English: "your clinic"
+* `wa.fallback.patient`: Used in the prescription message when the patient has no name. English: "Patient"
+
+### PDF documents (`pdf.json`)
+
+The exercise prescription and the posture report are written in the patient's language. All numbers, dates and phone numbers stay in digits 0-9 in every language. Only the fixed labels are here; exercise names, descriptions and clinic notes stay as the clinic wrote them.
+
+* `rx.title`: Exercise prescription PDF. English: "Home Exercise Programme"
+* `rx.guidance`: Exercise prescription PDF. English: "Therapist guidance"
+* `rx.safety`: Exercise prescription PDF. English: "Safety"
+* `rx.sets`: Exercise prescription PDF. English: "Sets"
+* `rx.reps`: Exercise prescription PDF. English: "Reps"
+* `rx.hold`: Exercise prescription PDF. English: "Hold"
+* `rx.frequency`: Exercise prescription PDF. English: "Frequency"
+* `rx.note`: Exercise prescription PDF. English: "Therapist note"
+* `rx.noImage`: Exercise prescription PDF. English: "Image not available"
+* `rx.caregiver`: Exercise prescription PDF. English: "Caregiver-assisted"
+* `rx.side.left`: Label on the exercise prescription PDF. English: "Left side"
+* `rx.side.right`: Label on the exercise prescription PDF. English: "Right side"
+* `rx.clinicPhotos`: Exercise prescription PDF. English: "Clinic photos for {exercise}"
+* `rx.angle.front`: Label on the exercise prescription PDF. English: "Front"
+* `rx.angle.side`: Label on the exercise prescription PDF. English: "Side"
+* `rx.holdSeconds`: Hold time in the exercise table of the prescription PDF; write the unit after {seconds}, keep the number as digits 0-9. English: "{seconds} s"
+* `rx.safety.1`: Closing safety points of the exercise prescription PDF. (**Sensitive**) English: "Prepared for {patient} only; please do not share."
+* `rx.safety.2`: Closing safety points of the exercise prescription PDF. (**Sensitive**) English: "Breathe normally and do not hold your breath."
+* `rx.safety.3`: Closing safety points of the exercise prescription PDF. (**Sensitive**) English: "Stop and contact your physiotherapist if you feel sharp or increasing pain, pain spreading..."
+* `rx.safety.4`: Closing safety points of the exercise prescription PDF. (**Sensitive**) English: "For chest pain or breathlessness, stop exercising and go to the nearest emergency departme..."
+* `rx.patientFallback`: Exercise prescription PDF. English: "the patient"
+* `pos.title`: Posture report PDF. English: "Posture Screening Report"
+* `pos.scope`: Posture report PDF. English: "Screening scope: photo-based screening of standing posture only. It does not measure pain,..."
+* `pos.plane.side`: Posture report PDF. English: "Sagittal (Side) Plane"
+* `pos.plane.front`: Posture report PDF. English: "Coronal (Front) Plane"
+* `pos.plane.back`: Posture report PDF. English: "Posterior (Back) Plane"
+* `pos.col.parameter`: Column heading of the measurement table in the posture report PDF (a narrow column: keep it short). English: "Parameter"
+* `pos.col.value`: Column heading of the measurement table in the posture report PDF (a narrow column: keep it short). English: "Value"
+* `pos.col.range`: Column heading of the measurement table in the posture report PDF (a narrow column: keep it short). English: "Normal range"
+* `pos.col.finding`: Column heading of the measurement table in the posture report PDF (a narrow column: keep it short). English: "Finding"
+* `pos.summary`: Posture report PDF. English: "Summary"
+* `pos.photograph`: Posture report PDF. English: "Photograph"
+* `pos.source.camera`: Posture report PDF. English: "Guided camera capture"
+* `pos.source.upload`: Posture report PDF. English: "Uploaded photo"
+* `pos.source.cameraLevelled`: Posture report PDF. English: "Guided camera capture, levelled by {degrees}°"
+* `pos.source.cameraNoTilt`: Posture report PDF. English: "Guided camera capture, tilt not measured"
+* `pos.uploadNote`: Posture report PDF. English: "Views marked “Uploaded photo” were measured the same way as a guided capture, but without..."
+* `pos.noMeasurements`: Posture report PDF. English: "No measurements available for this view."
+* `pos.imageUnavailable`: Posture report PDF. English: "Annotated image unavailable"
+* `pos.signature.title`: Posture report PDF. English: "Biomechanical Signature"
+* `pos.signature.key`: Posture report PDF. English: "Each axis is one measurement. A point sits on the ring of its grade, normal at the centre..."
+* `pos.region.none`: Posture report PDF. English: "No parameter"
+* `pos.region.review`: Posture report PDF. English: "Under review"
+* `pos.region.notMeasured`: Posture report PDF. English: "Not measured"
+* `pos.sev.none`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "NORMAL"
+* `pos.sev.mild`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "MILD DEVIATION"
+* `pos.sev.moderate`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "MODERATE DEVIATION"
+* `pos.sev.severe`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "SEVERE DEVIATION"
+* `pos.sev.insufficient_data`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "INSUFFICIENT DATA – RETAKE PHOTO"
+* `pos.sev.not_available`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "PATIENT HEIGHT REQUIRED"
+* `pos.sev.under_review`: Grade label of a measurement in the posture report PDF (capital letters in languages that have them). English: "UNDER REVIEW"
+* `pos.disclaimer.title`: Posture report PDF. English: "Disclaimer"
+* `pos.disclaimer.body`: Disclaimer at the end of the posture report PDF; the founders' approved wording, translate it word for word. (**Sensitive**) English: "This screening report is generated from 2D photographs using automated landmark tracking...."
+* `pos.sideNote`: Posture report PDF. English: "Left and right refer to the patient's own sides."
+* `pos.version`: Posture report PDF. English: "Analysis version {version}. Values and grades are only comparable with reports carrying th..."
+* `pos.screenedBy`: Posture report PDF. English: "Screened by: {names}"
+* `pos.height`: Posture report PDF. English: "Height"
+* `pos.heightCm`: Patient height in the posture report PDF; keep {value} as digits 0-9. English: "{value} cm"
+* `pos.sources.heading`: Posture report PDF. English: "Normal ranges: basis and sources"
+* `pos.sources.note`: Posture report PDF. English: "Normal range is the band the AV screening grade treats as Normal. It is a screening range,..."
 
 ### Patient form (`booking.json`)
 

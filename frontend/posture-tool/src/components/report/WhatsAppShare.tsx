@@ -1,8 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { downloadPostureReportPdf } from "@/lib/api"
+import { downloadPostureReportPdf, fetchPatient } from "@/lib/api"
+import { loadWhatsAppTexts } from "@/lib/i18n/whatsapp-texts"
 import { normalisePhone, reportMessage, whatsappUrl } from "@/lib/whatsapp"
 import type { PostureReport } from "@/types/posture"
 
@@ -12,10 +13,40 @@ import type { PostureReport } from "@/types/posture"
  * PDF downloads on this device for staff to attach. WhatsApp opens first,
  * inside the click, so the browser does not treat it as a popup.
  */
-export default function WhatsAppShare({ report }: { report: PostureReport }) {
+export default function WhatsAppShare({
+  report,
+  language: given,
+}: {
+  report: PostureReport
+  /** The patient's preferred language (a code); the message is in it when it is offered, else English. */
+  language?: string | null
+}) {
   const [open, setOpen] = useState(false)
   const [phone, setPhone] = useState("")
   const [busy, setBusy] = useState(false)
+  // A saved report opened from the list has no picked patient: ask for the language of its patient.
+  const [fetched, setFetched] = useState<string | null>(null)
+  const patientId = report.patient?.patientId
+  const language = given ?? fetched
+
+  useEffect(() => {
+    if (given !== undefined || !open || !patientId) return
+    let cancelled = false
+    fetchPatient(patientId)
+      .then((p) => {
+        if (!cancelled) setFetched(p.preferredLanguage ?? null)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [given, open, patientId])
+
+  // The texts are fetched as soon as the panel is open, so the click itself stays synchronous
+  // (WhatsApp must open inside the click). Until they arrive the message is in English.
+  useEffect(() => {
+    if (open) void loadWhatsAppTexts(language)
+  }, [open, language])
 
   const typed = phone.trim() !== ""
   const normalised = normalisePhone(phone)
@@ -23,7 +54,7 @@ export default function WhatsAppShare({ report }: { report: PostureReport }) {
 
   async function send() {
     if (invalid) return
-    window.open(whatsappUrl(normalised, reportMessage(report)), "_blank", "noopener")
+    window.open(whatsappUrl(normalised, reportMessage(report, language)), "_blank", "noopener")
     setBusy(true)
     try {
       await downloadPostureReportPdf(report)

@@ -64,6 +64,8 @@ def patient_summary(patient: Patient, clinic: Any, today: date) -> dict[str, Any
         "name": patient.full_name,
         "age": patient_age(patient, today),
         "gender": gender_label(patient),
+        # A language code only (LANG-2b): the WhatsApp text and the PDF follow it.
+        "preferredLanguage": patient.preferred_language or None,
     }
 
 

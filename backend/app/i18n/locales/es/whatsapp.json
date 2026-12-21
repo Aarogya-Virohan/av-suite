@@ -10,5 +10,16 @@
   "wa.report.intro": "Su fisioterapeuta de {clinic} le ha enviado su informe reciente del cuestionario de bienestar y sus indicaciones. Para verlo, abra este enlace: {url}",
   "wa.report.birthYear": "Para proteger su privacidad, la página le pedirá su año de nacimiento.",
   "wa.reopened.intro": "El enlace de preguntas que le envió {clinic} vuelve a funcionar.",
-  "wa.reopened.body": "Abra el mismo enlace de nuestro mensaje anterior. Funciona hasta el {expires}."
+  "wa.reopened.body": "Abra el mismo enlace de nuestro mensaje anterior. Funciona hasta el {expires}.",
+  "wa.hiNoName": "Hola,",
+  "wa.rx.hello": "Hola {name},",
+  "wa.patientId": "ID de paciente: {id}",
+  "wa.rx.body": "Su programa de ejercicios en casa de {clinic} va adjunto en PDF. Siga las series y repeticiones indicadas y contáctenos si algo le duele.",
+  "wa.pos.body": "Su informe de evaluación postural va adjunto en PDF.",
+  "wa.pos.bodyClinic": "Su informe de evaluación postural de {clinic} va adjunto en PDF.",
+  "wa.pos.bodyDate": "Su informe de evaluación postural con fecha {date} va adjunto en PDF.",
+  "wa.pos.bodyClinicDate": "Su informe de evaluación postural de {clinic} con fecha {date} va adjunto en PDF.",
+  "wa.pos.closing": "Léalo y traiga sus preguntas a la próxima sesión.",
+  "wa.fallback.clinic": "su clínica",
+  "wa.fallback.patient": "Paciente"
 }

@@ -408,6 +408,8 @@ export interface PickerPatient {
   name: string
   age: number | null
   gender: string
+  /** A language code, or null; the WhatsApp text follows it (LANG-2b). */
+  preferredLanguage?: string | null
 }
 
 export interface SavedReportListing {
