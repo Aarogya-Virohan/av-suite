@@ -6205,6 +6205,8 @@ export interface components {
             status: string | null;
             /** User Id */
             user_id?: string | null;
+            /** Preferred Language */
+            preferred_language?: string | null;
         };
         /**
          * PatientDocumentCreate
@@ -6597,6 +6599,8 @@ export interface components {
             status?: string | null;
             /** Age */
             age?: number | null;
+            /** Preferred Language */
+            preferred_language?: string | null;
         };
         /**
          * PaymentCreate

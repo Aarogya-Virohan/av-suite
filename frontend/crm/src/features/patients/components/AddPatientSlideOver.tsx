@@ -13,6 +13,7 @@ import { hasCapability, usePermissionSubscription } from '../../../config/permis
 import { nameWithoutExtension } from '../documents';
 import { DocumentPicker, DocumentResults, type PendingDocument } from './NewPatientDocuments';
 import { PatientFormFields } from './PatientFormFields';
+import { PreferredLanguageField } from './PreferredLanguageField';
 
 interface AddPatientSlideOverProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ const EMPTY: PatientFormValues = {
   gender: null,
   chief_complaint: '',
   referral_source: null,
+  preferred_language: null,
   status: 'active',
 };
 
@@ -138,7 +140,10 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
-          <PatientFormFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="add-patient" />
+          <PatientFormFields register={register} control={control} setValue={setValue} errors={errors}
+            idPrefix="add-patient"
+            genderRowExtra={<PreferredLanguageField control={control} idPrefix="add-patient" />}
+          />
           {canUpload && <DocumentPicker value={documents} onChange={setDocuments} />}
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>

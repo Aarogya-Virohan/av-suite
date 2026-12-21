@@ -76,7 +76,9 @@ describe('one field definition', () => {
     );
     const staffFields = fieldIds(document.body, 'add-patient');
     expect(staffFields.length).toBeGreaterThanOrEqual(8);
-    expect(staffFields.filter((f) => !publicFields.includes(f))).toEqual([]);
+    // The patient picks the language from the page's language menu, so staff get a select for it.
+    const staffOnly = ['language'];
+    expect(staffFields.filter((f) => !publicFields.includes(f) && !staffOnly.includes(f))).toEqual([]);
     // every input Add Patient registers belongs to one of those fields
     const names = Array.from(document.body.querySelectorAll('form [name]'))
       .map((el) => el.getAttribute('name')!)
