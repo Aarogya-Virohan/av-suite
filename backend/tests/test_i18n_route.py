@@ -18,7 +18,7 @@ async def test_registry_needs_no_login_and_is_cached(client, staging, test_regis
     assert res.headers["cache-control"] == "public, max-age=300"
     body = res.json()
     assert body["default"] == "en" and body["version"] == i18n.version()
-    assert set(body["areas"]) == {"screener", "booking", "whatsapp", "report"}
+    assert set(body["areas"]) == {"screener", "booking", "whatsapp", "report", "pdf"}
     assert [lang["code"] for lang in body["languages"]] == list(i18n.language_codes())
     ab = next(lang for lang in body["languages"] if lang["code"] == "ab")
     assert ab["direction"] == "rtl" and ab["live"] is False

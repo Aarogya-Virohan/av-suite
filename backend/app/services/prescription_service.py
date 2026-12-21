@@ -10,6 +10,8 @@ from app.services.usage_events import record_usage
 from app.schemas.prescription import PrescriptionCreate, PrescriptionPatch
 from app.repositories.prescription import PrescriptionRepository
 from app.services.patient_number import format_patient_id
+from app.services.pdf_fonts import pdf_language
+from app.services.pdf_text import label
 from app.utils.whatsapp import build_whatsapp_link
 from app.services import exercise_images, exercise_media, exercise_photos
 from app.services.clinic_brand import display_doctor_name
@@ -181,6 +183,12 @@ def _sex_label(patient) -> str | None:
     return str(value).capitalize() if value else None
 
 
+def patient_language(patient) -> str:
+    """The language of the patient's PDF and WhatsApp text: their preferred language when it
+    is offered here, else English (Onkar, 21 Dec 2026). No menu: the staff do not choose."""
+    return pdf_language(getattr(patient, "preferred_language", None) if patient else None)[0]
+
+
 def _rx_doc(rx: Prescription) -> RxDoc:
     patient = rx.patient
     physio = rx.physio
@@ -211,6 +219,7 @@ def _rx_doc(rx: Prescription) -> RxDoc:
             )
         )
     return RxDoc(
+        lang=patient_language(patient),
         rx_id=str(rx.id),
         clinic_name=(rx.clinic.name if rx.clinic else ""),
         clinic_logo=(rx.clinic.branding_logo_url if rx.clinic else None),
@@ -400,19 +409,24 @@ async def load_prescription_pdf(
     raise ValueError("PDF could not be generated")
 
 
-def _build_prescription_message(patient_name: str, clinic_name: str, patient_id: str = "") -> str:
+def _build_prescription_message(
+    patient_name: str, clinic_name: str, patient_id: str = "", lang: str | None = None
+) -> str:
     """
-    WhatsApp text that goes with the prescription. It carries no link: the
-    download path needs a login, and a public link would put health data on
-    an open URL. The physiotherapist attaches the PDF in WhatsApp
+    WhatsApp text that goes with the prescription, in the patient's language (whatsapp
+    area). It carries no link: the download path needs a login, and a public link would
+    put health data on an open URL. The physiotherapist attaches the PDF in WhatsApp
     (decided by Onkar, 20 October 2026).
     """
-    id_line = f"Patient ID: {patient_id}\n\n" if patient_id else ""
+
+    def wa(key: str, **values: object) -> str:
+        return label(key, lang, area="whatsapp", **values)
+
+    id_line = f"{wa('wa.patientId', id=patient_id)}\n\n" if patient_id else ""
     return (
-        f"Hello {patient_name},\n\n"
+        f"{wa('wa.rx.hello', name=patient_name)}\n\n"
         f"{id_line}"
-        f"Your home exercise programme from {clinic_name} is attached as a PDF. "
-        "Please follow the sets and reps as prescribed and contact us if anything hurts."
+        f"{wa('wa.rx.body', clinic=clinic_name)}"
     )
 
 
@@ -429,15 +443,17 @@ async def generate_prescription_pdf_response(
     if not rx or not rx.patient:
         raise ValueError("Prescription not found")
 
+    lang = patient_language(rx.patient)
     patient_name = (
-        f"{rx.patient.first_name} {rx.patient.last_name}".strip() or "Patient"
+        f"{rx.patient.first_name} {rx.patient.last_name}".strip()
+        or label("wa.fallback.patient", lang, area="whatsapp")
     )
-    clinic_name = rx.clinic.name if rx.clinic else "your clinic"
+    clinic_name = rx.clinic.name if rx.clinic else label("wa.fallback.clinic", lang, area="whatsapp")
     patient_id = format_patient_id(
         rx.clinic.code if rx.clinic else None, rx.patient.display_number
     )
     whatsapp_link = build_whatsapp_link(
-        rx.patient.phone or "", _build_prescription_message(patient_name, clinic_name, patient_id)
+        rx.patient.phone or "", _build_prescription_message(patient_name, clinic_name, patient_id, lang)
     )
 
     return {

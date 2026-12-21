@@ -4,6 +4,7 @@ from fastapi import File
 from fastapi import Form
 from fastapi import UploadFile
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncio
@@ -26,6 +27,7 @@ from mediapipe.framework.formats import landmark_pb2
 from app.core.database import get_db
 from app.core.dependencies import PermissionContextDep, require_capability
 from app.core.upload_limits import payload_too_large, reject_oversized_request
+from app.models.patient import Patient
 from app.services import posture_report_store as store
 from app.services.clinic_brand import display_doctor_name
 from app.services.download_names import document_disposition
@@ -1223,7 +1225,9 @@ def _pdf_payload_ok(report: dict) -> bool:
     return True
 
 
-async def _pdf_response(perm_ctx, db: AsyncSession, report: dict) -> Response:
+async def _pdf_response(
+    perm_ctx, db: AsyncSession, report: dict, patient_id: uuid.UUID | None = None
+) -> Response:
     """Render a report dict to the PDF download and count it (posture_pdf)."""
 
     # The clinic on the letterhead is the signed-in clinic, read from the
@@ -1232,8 +1236,18 @@ async def _pdf_response(perm_ctx, db: AsyncSession, report: dict) -> Response:
         perm_ctx.clinic, await display_doctor_name(db, perm_ctx.clinic)
     )
 
+    # The PDF is written in the patient's preferred language when it is offered here, else
+    # English (Onkar, 21 Dec 2026). Looked up under the signed-in clinic only.
+    lang = None
+    if patient_id is not None:
+        lang = await db.scalar(
+            select(Patient.preferred_language).where(
+                Patient.id == patient_id, Patient.clinic_id == perm_ctx.clinic.id
+            )
+        )
+
     try:
-        pdf_bytes = await asyncio.to_thread(generate_posture_pdf, report, clinic)
+        pdf_bytes = await asyncio.to_thread(generate_posture_pdf, report, clinic, lang)
     except Exception:
         _logger.exception("Posture PDF generation failed")
         raise HTTPException(status_code=500, detail=PDF_FAILED)
@@ -1359,7 +1373,7 @@ async def _saved_report_pdf_response(
             report = copy.deepcopy(report)
             for name, photo in accepted.items():
                 report["views"][name]["photoUrl"] = photo
-    return await _pdf_response(perm_ctx, db, report)
+    return await _pdf_response(perm_ctx, db, report, row.patient_id)
 
 
 # =============================================================================

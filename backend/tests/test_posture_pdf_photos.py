@@ -41,9 +41,9 @@ def rendered_html(monkeypatch) -> list[str]:
     seen: list[str] = []
     real = posture_api.generate_posture_pdf
 
-    def spy(report, clinic=None):
-        seen.append(build_report_html(report, clinic))
-        return real(report, clinic)
+    def spy(report, clinic=None, lang=None):
+        seen.append(build_report_html(report, clinic, lang))
+        return real(report, clinic, lang)
 
     monkeypatch.setattr(posture_api, "generate_posture_pdf", spy)
     return seen
@@ -278,3 +278,26 @@ async def test_an_oversized_body_is_refused_early(client: AsyncClient, ctx):
     huge = "data:image/jpeg;base64," + "A" * (11 * 1024 * 1024)
     response = await client.post(URL, headers=headers, json={"reportId": report["reportId"], "photos": {"front": huge}})
     assert response.status_code == 413
+
+
+async def test_the_pdf_is_written_in_the_patients_preferred_language(
+    client: AsyncClient, ctx, db_session: AsyncSession, monkeypatch
+):
+    """LANG-2b: the saved report's patient decides the language; an unknown one gives English."""
+    headers, _, patient = ctx
+    report = await _make(client, headers, patient)
+    langs: list = []
+    real = posture_api.generate_posture_pdf
+
+    def spy(report, clinic=None, lang=None):
+        langs.append(lang)
+        return real(report, clinic, lang)
+
+    monkeypatch.setattr(posture_api, "generate_posture_pdf", spy)
+    for code in ("hi", "xx", None):
+        patient.preferred_language = code
+        await db_session.commit()
+        response = await client.post(URL, headers=headers, json={"reportId": report["reportId"]})
+        assert response.status_code == 200, response.text
+        assert response.content[:4] == b"%PDF"
+    assert langs == ["hi", "xx", None]

@@ -10,5 +10,16 @@
   "wa.report.intro": "Votre kinésithérapeute de {clinic} vous a envoyé votre dernier bilan de bien-être et ses conseils. Pour le voir, ouvrez ce lien : {url}",
   "wa.report.birthYear": "Pour protéger votre vie privée, la page vous demandera votre année de naissance.",
   "wa.reopened.intro": "Le lien de questions que {clinic} vous a envoyé fonctionne de nouveau.",
-  "wa.reopened.body": "Ouvrez le même lien que dans notre message précédent. Il fonctionne jusqu'au {expires}."
+  "wa.reopened.body": "Ouvrez le même lien que dans notre message précédent. Il fonctionne jusqu'au {expires}.",
+  "wa.hiNoName": "Bonjour,",
+  "wa.rx.hello": "Bonjour {name},",
+  "wa.patientId": "ID patient : {id}",
+  "wa.rx.body": "Votre programme d'exercices à domicile de {clinic} est joint en PDF. Merci de suivre les séries et répétitions prescrites et de nous contacter si quelque chose fait mal.",
+  "wa.pos.body": "Votre rapport d'évaluation posturale est joint en PDF.",
+  "wa.pos.bodyClinic": "Votre rapport d'évaluation posturale de {clinic} est joint en PDF.",
+  "wa.pos.bodyDate": "Votre rapport d'évaluation posturale daté du {date} est joint en PDF.",
+  "wa.pos.bodyClinicDate": "Votre rapport d'évaluation posturale de {clinic}, daté du {date}, est joint en PDF.",
+  "wa.pos.closing": "Merci de le lire et d'apporter vos questions à votre prochaine séance.",
+  "wa.fallback.clinic": "votre clinique",
+  "wa.fallback.patient": "Patient"
 }

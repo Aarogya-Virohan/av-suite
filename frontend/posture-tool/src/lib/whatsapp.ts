@@ -5,6 +5,7 @@
 // code added when missing.
 
 import { formatReportDate } from "./formatDate"
+import { waText } from "./i18n/whatsapp-texts"
 import type { PostureReport } from "@/types/posture"
 
 export function normalisePhone(phone: string | null | undefined): string | null {
@@ -18,17 +19,35 @@ export function normalisePhone(phone: string | null | undefined): string | null 
 // No grades or findings in the chat bubble (same rule as the Psychosocial
 // report message): only who, which clinic, which date, the Patient ID (the
 // clinic's CRM ID, POS-10) and that a PDF follows.
-export function reportMessage(report: PostureReport): string {
+export function reportMessage(report: PostureReport, lang?: string | null): string {
   const first = (report.patient?.name ?? "").trim().split(/\s+/)[0] ?? ""
   const clinic = report.branding?.clinicName?.trim()
   const date = formatReportDate(report.patient?.assessmentDate)
   const patientId = report.patient?.caseRef?.trim()
+  // The date stays as English-month Latin text with digits 0-9 (as on the PDF), isolated so a
+  // right to left message does not turn it round.
+  const rtl = RTL.test(waText(lang, "wa.pos.closing"))
+  const iso = (v: string) => (rtl ? isolate(v) : v)
+  const body = clinic
+    ? date
+      ? waText(lang, "wa.pos.bodyClinicDate", { clinic: iso(clinic), date: iso(date) })
+      : waText(lang, "wa.pos.bodyClinic", { clinic: iso(clinic) })
+    : date
+      ? waText(lang, "wa.pos.bodyDate", { date: iso(date) })
+      : waText(lang, "wa.pos.body")
   return [
-    first ? `Hi ${first},` : "Hi,",
-    `Your posture assessment report${clinic ? ` from ${clinic}` : ""}${date ? ` dated ${date}` : ""} is attached as a PDF.`,
-    ...(patientId ? [`Patient ID: ${patientId}`] : []),
-    "Please go through it and bring any questions to your next session.",
+    first ? waText(lang, "wa.hi", { firstName: iso(first) }) : waText(lang, "wa.hiNoName"),
+    body,
+    ...(patientId ? [waText(lang, "wa.patientId", { id: iso(patientId) })] : []),
+    waText(lang, "wa.pos.closing"),
   ].join("\n\n")
+}
+
+const RTL = /[\u0590-\u08FF]/
+
+// Left to right isolate around a Latin date or number inside a right to left message.
+function isolate(value: string): string {
+  return `\u2066${value}\u2069`
 }
 
 // With no number, wa.me opens WhatsApp's own contact picker.
