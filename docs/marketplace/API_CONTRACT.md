@@ -22,18 +22,21 @@ So a `url` in an answer is either absolute (`https://...`) or starts with
 
 ## Public: `/marketplace/public/store`
 
-No login. Limits are per IP address.
+No login. The GET limit is high because the website server calls for all
+visitors from few addresses. Every window must stay at 15 minutes or less: the
+limiter deletes rows older than that (`PRUNE_AFTER` in
+`services/platform_rate_limit.py`).
 
 | Method | Path | Limit | Request | Response |
 |---|---|---|---|---|
-| GET | /tools | 120 per 5 min | none | list[StoreToolOut] |
-| GET | /equipment | 120 per 5 min | none | StoreEquipmentOut |
-| GET | /equipment/{slug} | 120 per 5 min | none | StoreProductDetailOut |
-| GET | /posts?kind= | 120 per 5 min | query `kind`: article or newsletter (optional) | list[StorePostOut] |
-| GET | /posts/{slug} | 120 per 5 min | none | StorePostDetailOut |
-| GET | /site-items | 120 per 5 min | none | StoreSiteItemsOut |
-| POST | /newsletter | 5 per hour | NewsletterSignupIn | data: null |
-| POST | /newsletter/unsubscribe | 20 per hour | NewsletterUnsubscribeIn | data: null |
+| GET | /tools | 600 per 5 min per IP | none | list[StoreToolOut] |
+| GET | /equipment | 600 per 5 min per IP | none | StoreEquipmentOut |
+| GET | /equipment/{slug} | 600 per 5 min per IP | none | StoreProductDetailOut |
+| GET | /posts?kind= | 600 per 5 min per IP | query `kind`: article or newsletter (optional) | list[StorePostOut] |
+| GET | /posts/{slug} | 600 per 5 min per IP | none | StorePostDetailOut |
+| GET | /site-items | 600 per 5 min per IP | none | StoreSiteItemsOut |
+| POST | /newsletter | 10 per 15 min per IP and 5 per 15 min per email | NewsletterSignupIn | data: null |
+| POST | /newsletter/unsubscribe | 20 per 15 min per IP | NewsletterUnsubscribeIn | data: null |
 
 What the public sees:
 
