@@ -5,11 +5,31 @@ const isProduction = process.env.NODE_ENV === 'production';
 const apiOrigin = (process.env.NEXT_PUBLIC_API_URL || (isProduction ? '' : 'http://localhost:8000')).replace(/\/+$/, '');
 const devSocket = isProduction ? '' : 'ws://localhost:3006 wss://localhost:3006';
 
+/**
+ * Exact origin for img-src, or '' when the value is missing or is not a plain
+ * web address (no wildcard, no extra CSP text). http only for a local machine.
+ */
+function imageOrigin(value: string | undefined): string {
+  let origin: string;
+  try {
+    origin = new URL((value ?? '').trim()).origin;
+  } catch {
+    return '';
+  }
+  return /^(https:\/\/[a-z0-9.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/.test(origin) ? origin : '';
+}
+
+// Marketplace pictures: the Supabase bucket and the marketplace website.
+const imageOrigins = [...new Set([process.env.NEXT_PUBLIC_STORE_IMAGE_ORIGIN, process.env.NEXT_PUBLIC_MARKETPLACE_URL].map(imageOrigin))]
+  .filter(Boolean)
+  .map((origin) => ` ${origin}`)
+  .join('');
+
 const cspHeader = `
   default-src 'self';
   script-src 'self' 'unsafe-eval' 'unsafe-inline';
   style-src 'self' 'unsafe-inline';
-  img-src 'self' blob: data:;
+  img-src 'self' blob: data:${imageOrigins};
   font-src 'self';
   object-src 'none';
   base-uri 'self';
