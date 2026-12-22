@@ -10,6 +10,7 @@ from app.api.v1 import (
     platform_api,
     platform_clinic_admin,
     platform_two_step,
+    platform_store,
     two_step_login,
     exercises,
     exercise_templates,
@@ -28,6 +29,7 @@ from app.api.v1 import (
     analytics,
     users,
     marketplace,
+    marketplace_store,
     me,
     psychosocial,
     screener,
@@ -44,6 +46,7 @@ api_router.include_router(platform_api.router, prefix="/platform", tags=["Platfo
 api_router.include_router(platform_clinic_admin.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_auth.router, prefix="/platform", tags=["Platform authentication"])
 api_router.include_router(platform_two_step.router, prefix="/platform", tags=["Platform API"])
+api_router.include_router(platform_store.router, prefix="/platform/store", tags=["Platform API"])
 
 # --- Existing routers (unchanged) ---
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
@@ -79,6 +82,9 @@ api_router.include_router(settings.router, tags=["Settings"])
 api_router.include_router(analytics.router, tags=["Analytics"])
 api_router.include_router(
     marketplace.router, prefix="/marketplace", tags=["Marketplace"]
+)
+api_router.include_router(
+    marketplace_store.router, prefix="/marketplace/public/store", tags=["Marketplace store (public)"]
 )
 api_router.include_router(i18n.router, tags=["Patient texts (public)"])
 api_router.include_router(me.router, tags=["Platform Context"])

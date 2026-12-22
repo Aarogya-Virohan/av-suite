@@ -53,6 +53,18 @@ from app.models.subscription import (
     SubscriptionRefund,
     WebhookEvent,
 )
+from app.models.marketplace_store import (
+    StoreToolPage,
+    StoreCategory,
+    StoreBrand,
+    StoreProduct,
+    ContentPost,
+    StoreSiteItem,
+    NewsletterSignup,
+    StoreOrder,
+    StoreOrderItem,
+    LoginInvite,
+)
 
 __all__ = [
     "DocumentCounter",
@@ -120,6 +132,16 @@ __all__ = [
     "SubscriptionInvoice",
     "SubscriptionRefund",
     "SubscriptionDocumentCounter",
+    "StoreToolPage",
+    "StoreCategory",
+    "StoreBrand",
+    "StoreProduct",
+    "ContentPost",
+    "StoreSiteItem",
+    "NewsletterSignup",
+    "StoreOrder",
+    "StoreOrderItem",
+    "LoginInvite",
     "PlatformOperator",
     "PlatformAuditLog",
     "PlatformAuthRateLimit",
