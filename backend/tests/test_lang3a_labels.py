@@ -264,5 +264,14 @@ def test_the_normal_range_cell_is_translated_only_for_a_band_under_review(lang):
 
 
 @pytest.mark.parametrize("lang", [None, "en"])
-def test_english_range_cell_is_unchanged(lang):
+def test_english_range_cell_and_columns_are_unchanged(lang):
     assert report_language.range_text(UNDER_REVIEW_RANGE, lang) == UNDER_REVIEW_RANGE
+    assert pdf_service._column_css(lang) == ""
+
+
+@pytest.mark.parametrize("lang", OTHER)
+def test_other_languages_widen_the_parameter_column_within_the_same_table(lang):
+    css = pdf_service._column_css(lang)
+    assert "c-param { width: 43mm; }" in css
+    assert "c-finding { width: 35mm; }" in css
+    assert css in pdf_service.build_report_html(_report(), None, lang)

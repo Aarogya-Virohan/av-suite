@@ -212,6 +212,19 @@ def _value_with_unit(value: Any, unit: str) -> str:
     return f"{_number(value)}{joiner}{_esc(unit)}"
 
 
+def _column_css(lang: str | None) -> str:
+    """Translated measurement names run longer than the English ones, so a report in another
+    language gives the parameter column 6 mm from the finding column (Onkar, 23 December
+    2026), and a long grade wraps inside its pill. The four columns still add up to
+    120 mm. Empty for English."""
+    if i18n.pick_language(lang) == i18n.DEFAULT_LANGUAGE:
+        return ""
+    return """
+    .measurements col.c-param { width: 43mm; }
+    .measurements col.c-finding { width: 35mm; }
+    .measurements td.severity span { white-space: normal; }"""
+
+
 def _range_html(param_id: str, lang: str | None = None) -> str:
     """
     The Normal range cell. The embedded Inter subset has no \u2264 or \u2265,
@@ -782,7 +795,7 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
     .measurements col.c-param {{ width: 37mm; }}
     .measurements col.c-value {{ width: 17mm; }}
     .measurements col.c-range {{ width: 25mm; }}
-    .measurements col.c-finding {{ width: 41mm; }}
+    .measurements col.c-finding {{ width: 41mm; }}{_column_css(lang)}
     .measurements th {{
         white-space: nowrap;
     }}
