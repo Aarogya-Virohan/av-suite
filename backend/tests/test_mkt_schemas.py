@@ -1,4 +1,4 @@
-"""Marketplace contract (roadmap 1.12): schema rules, permissions, empty routers."""
+"""Marketplace contract (roadmap 1.12): schema rules, permissions, routes."""
 
 from __future__ import annotations
 
@@ -193,11 +193,22 @@ def test_support_reads_the_store_but_cannot_manage_it():
     assert "platform.store.manage" not in ROLE_PERMISSIONS["support"]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "prefix", ["/api/v1/platform/store", "/api/v1/marketplace/public/store"]
-)
-async def test_new_prefixes_have_no_routes_yet(client, prefix):
-    assert platform_store.router.routes == [] and marketplace_store.router.routes == []
-    for suffix in ("", "/tools", "/posts"):
-        assert (await client.get(prefix + suffix)).status_code == 404
+def test_new_prefixes_have_their_routes():
+    """MKT-API filled both routers: exactly the routes of the contract, nothing else."""
+
+    def routes(router):
+        return {f"{method} {route.path}" for route in router.routes for method in route.methods}
+
+    assert routes(marketplace_store.router) == {
+        "GET /tools", "GET /equipment", "GET /equipment/{slug}", "GET /posts", "GET /posts/{slug}",
+        "GET /site-items", "POST /newsletter", "POST /newsletter/unsubscribe",
+    }
+    assert routes(platform_store.router) == {
+        "GET /tools", "PATCH /tools/{tool_id}",
+        "GET /categories", "POST /categories", "PATCH /categories/{category_id}",
+        "GET /brands", "POST /brands", "PATCH /brands/{brand_id}",
+        "GET /products", "POST /products", "GET /products/{product_id}", "PATCH /products/{product_id}",
+        "GET /posts", "POST /posts", "GET /posts/{post_id}", "PATCH /posts/{post_id}", "DELETE /posts/{post_id}",
+        "GET /site-items", "POST /site-items", "PATCH /site-items/{item_id}", "DELETE /site-items/{item_id}",
+        "POST /images", "GET /newsletter",
+    }
