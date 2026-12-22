@@ -7,6 +7,7 @@ PLATFORM_PERMISSION_REGISTRY = frozenset({
     "platform.organizations.read", "platform.organizations.manage",
     "platform.entitlements.manage", "platform.operators.manage",
     "platform.audit.read", "platform.usage.read",
+    "platform.store.read", "platform.store.manage",
 })
 ROLE_PERMISSIONS = {
     "owner": PLATFORM_PERMISSION_REGISTRY,

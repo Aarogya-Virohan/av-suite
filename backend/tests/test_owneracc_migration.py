@@ -148,7 +148,7 @@ async def test_sql_rule_matches_clinic_owner_id_and_up_down_up():
         finally:
             await conn.close()
 
-        out = _alembic(url, "upgrade", "head")
+        out = _alembic(url, "upgrade", REVISION)
         assert "0 rows deleted" in out, out
         conn = await asyncpg.connect(dsn)
         try:
