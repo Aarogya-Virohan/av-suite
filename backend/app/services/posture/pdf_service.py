@@ -30,6 +30,7 @@ from typing import Any
 
 from weasyprint import HTML
 
+from app import i18n
 from app.services.posture.classifier import SEVERITY_LABELS
 from app.services.report_letterhead import (
     ClinicBrand,
@@ -48,6 +49,7 @@ from app.services.posture.reference_ranges import (
     screening_range,
     source_lines,
 )
+from app.services.posture.report_language import range_text, translate_report
 from app.services.pdf_text import bdi, bdi_html, block_dir, isolate, label, label_html, text_direction
 from app.services.posture.signature_svg import DEFAULT_HEIGHT, DEFAULT_WIDTH, render_signature_svg
 
@@ -167,11 +169,12 @@ def _present(value: Any) -> bool:
     return value is not None and str(value).strip() != ""
 
 
-def _display_date(value: Any) -> str:
+def _display_date(value: Any, lang: str | None = None) -> str:
     """
     "2026-10-11" -> "11 Oct 2026". ISO dates read as a database value on a
     clinical document, and 11/10 against 10/11 is ambiguous across readers.
-    Anything that is not an ISO date is printed as it came.
+    Anything that is not an ISO date is printed as it came. In a language other
+    than English it is DD/MM/YYYY.
     """
 
     if not _present(value):
@@ -180,6 +183,8 @@ def _display_date(value: Any) -> str:
         d = date.fromisoformat(str(value)[:10])
     except ValueError:
         return _esc(value)
+    if i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return d.strftime("%d/%m/%Y")
     return f"{d.day} {_MONTHS[d.month - 1]} {d.year}"
 
 
@@ -207,13 +212,26 @@ def _value_with_unit(value: Any, unit: str) -> str:
     return f"{_number(value)}{joiner}{_esc(unit)}"
 
 
+def _column_css(lang: str | None) -> str:
+    """Translated measurement names run longer than the English ones, so a report in another
+    language gives the parameter column 6 mm from the finding column (Onkar, 23 December
+    2026), and a long grade wraps inside its pill. The four columns still add up to
+    120 mm. Empty for English."""
+    if i18n.pick_language(lang) == i18n.DEFAULT_LANGUAGE:
+        return ""
+    return """
+    .measurements col.c-param { width: 43mm; }
+    .measurements col.c-finding { width: 35mm; }
+    .measurements td.severity span { white-space: normal; }"""
+
+
 def _range_html(param_id: str, lang: str | None = None) -> str:
     """
     The Normal range cell. The embedded Inter subset has no \u2264 or \u2265,
     and WeasyPrint prints a blank for them, so the symbol alone is set in a
     system face that has it (Liberation Sans on the server image).
     """
-    text = _esc(screening_range(param_id))
+    text = _esc(range_text(screening_range(param_id), lang))
     for sym in ("\u2264", "\u2265"):
         text = text.replace(sym, f'<span class="sym">{sym}</span>')
     return bdi_html(text, lang)
@@ -546,11 +564,12 @@ def _patient_box(report: dict, lang: str | None = None) -> str:
         PatientBox(
             name=iso(str(patient.get("name") or "")),
             patient_id=iso(str(patient.get("caseRef") or "")),
-            age_sex=iso(age_sex_text(age, patient.get("gender"))),
-            date=iso(html.unescape(_display_date(patient.get("assessmentDate")))),
+            age_sex=iso(age_sex_text(age, patient.get("gender"), lang)),
+            date=iso(html.unescape(_display_date(patient.get("assessmentDate"), lang))),
             therapist=iso(str(patient.get("clinician") or "")),
             report_no=iso(report_number(report)),
-        )
+        ),
+        lang=lang,
     )
     return f"""
     <p class="doc-title">{_esc(label("pos.title", lang))}</p>
@@ -564,7 +583,7 @@ def _screened_by_line(report: dict, lang: str | None = None) -> str:
     """RR-5: typed sign-off instead of a blank signature line."""
     patient = report.get("patient") or {}
     who = str(patient.get("clinician") or "").strip()
-    when = html.unescape(_display_date(patient.get("assessmentDate"))).strip()
+    when = html.unescape(_display_date(patient.get("assessmentDate"), lang)).strip()
     parts = [p for p in (who, when) if p]
     if not parts:
         return ""
@@ -619,6 +638,7 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
     clinic as built by the route: {"name", "logoSrc", "details"}.
     """
 
+    report = translate_report(report, lang)
     views = report.get("views") or {}
     report_id = report_number(report)
 
@@ -664,7 +684,7 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
     css = with_script_fonts(f"""
     {_font_faces()}
 
-    {clinical_page_css(brand)}
+    {clinical_page_css(brand, lang=lang)}
     body {{ font-size: 9.3pt; }}
     .pb-extra {{ margin: -2mm 0 4mm 0; font-size: 8.6pt; }}
     .pb-extra span {{ color: {MUTED}; font-weight: 600; margin-inline-end: 2mm; }}
@@ -775,7 +795,7 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
     .measurements col.c-param {{ width: 37mm; }}
     .measurements col.c-value {{ width: 17mm; }}
     .measurements col.c-range {{ width: 25mm; }}
-    .measurements col.c-finding {{ width: 41mm; }}
+    .measurements col.c-finding {{ width: 41mm; }}{_column_css(lang)}
     .measurements th {{
         white-space: nowrap;
     }}
@@ -1047,7 +1067,7 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
 <body>
 
 {clinical_band_html(brand)}
-{clinical_footer_html(brand, footer_reference(report_id))}
+{clinical_footer_html(brand, footer_reference(report_id), lang=lang)}
 
 {_patient_box(report, lang)}
 

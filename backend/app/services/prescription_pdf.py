@@ -39,6 +39,7 @@ from app.services.brand import (
     RULE_SOFT,
     font_faces,
 )
+from app import i18n
 from app.schemas.age_dob import current_age
 from app.services.pdf_text import bdi, block_dir, isolate, label, label_html
 from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
@@ -206,8 +207,30 @@ def ist_date(value: datetime | None) -> date:
     return value.astimezone(IST).date()
 
 
-def display_date(d: date) -> str:
+def display_date(d: date, lang: str | None = None) -> str:
+    """"1 Dec 2026" in English; DD/MM/YYYY in every other language."""
+    if i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return d.strftime("%d/%m/%Y")
     return d.strftime("%d %b %Y").lstrip("0")
+
+
+# The frequencies the Exercise Library offers (DosageFields.tsx), lower case -> text key.
+FREQUENCY_KEYS = {
+    "daily": "rx.freq.daily",
+    "twice daily": "rx.freq.twiceDaily",
+    "3 times daily": "rx.freq.threeTimesDaily",
+    "every other day": "rx.freq.everyOtherDay",
+    "as needed": "rx.freq.asNeeded",
+    "once daily": "rx.freq.onceDaily",
+}
+
+
+def frequency_text(stored: str, lang: str | None) -> str:
+    """A listed frequency in the patient's language; English and any other text as stored."""
+    key = FREQUENCY_KEYS.get((stored or "").strip().lower())
+    if key and i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return label(key, lang)
+    return stored
 
 
 def age_on(dob: date, on: date) -> int:
@@ -354,11 +377,12 @@ def _patient_box(doc: RxDoc, on: date) -> str:
         PatientBox(
             name=iso(doc.patient_name),
             patient_id=iso(doc.patient_id or ""),
-            age_sex=iso(age_sex_text(age, doc.patient_sex)),
-            date=iso(display_date(on)),
+            age_sex=iso(age_sex_text(age, doc.patient_sex, lang)),
+            date=iso(display_date(on, lang)),
             therapist=iso(doc.physio_name or ""),
             report_no=iso(document_number(doc)),
-        )
+        ),
+        lang=lang,
     )
 
 
@@ -427,7 +451,7 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
     {f'<p class="ex-flags">{flags}</p>' if flags else ""}
     {instructions}
     <table class="dose grid"><tr><th>{_esc(label("rx.sets", lang))}</th><th>{_esc(label("rx.reps", lang))}</th><th>{_esc(label("rx.hold", lang))}</th><th>{_esc(label("rx.frequency", lang))}</th></tr>
-      <tr><td>{bdi(item.sets, lang, force="ltr")}</td><td>{bdi(item.reps, lang, force="ltr")}</td><td>{hold}</td><td>{bdi(item.frequency, lang)}</td></tr></table>
+      <tr><td>{bdi(item.sets, lang, force="ltr")}</td><td>{bdi(item.reps, lang, force="ltr")}</td><td>{hold}</td><td>{bdi(frequency_text(item.frequency, lang), lang)}</td></tr></table>
     {note}
   </div></td>
 </tr></table>
@@ -469,7 +493,7 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
 
     css = with_script_fonts(f"""
 {font_faces()}
-{clinical_page_css(brand)}
+{clinical_page_css(brand, lang=doc.lang)}
 p {{ margin: 0; }}
 .ex-card {{ width: 100%; height: {card_h}mm; border-collapse: collapse; table-layout: fixed;
   border: 0.3mm solid {RULE_SOFT}; border-radius: 2.5mm; margin: 0;
@@ -517,7 +541,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 </style></head>
 <body>
 {clinical_band_html(brand)}
-{clinical_footer_html(brand, document_number(doc))}
+{clinical_footer_html(brand, document_number(doc), lang=doc.lang)}
 <p class="doc-title">{_esc(label("rx.title", doc.lang))}</p>
 {_patient_box(doc, on)}
 {cards}
