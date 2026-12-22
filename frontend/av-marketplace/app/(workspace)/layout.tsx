@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { PlatformShell } from '../components/layout/PlatformShell';
-import { PlatformProvider } from '../components/platform/PlatformProvider';
+import { PlatformShell } from '../../components/layout/PlatformShell';
+import { PlatformProvider } from '../../components/platform/PlatformProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
