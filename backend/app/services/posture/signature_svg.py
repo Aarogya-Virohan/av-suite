@@ -139,7 +139,18 @@ def render_signature_svg(
     signature: dict[str, Any],
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
+    axis_labels: list[dict[str, Any]] | None = None,
+    note_texts: dict[str, str] | None = None,
 ) -> str:
+    """The signature drawing as SVG.
+
+    By default every axis label is an SVG ``<text>``. WeasyPrint does not shape Indic scripts
+    inside SVG text (the letters print unjoined and in the wrong order), so a caller that
+    writes the report in another language passes a list as ``axis_labels``: the axis labels
+    are then left out of the SVG and appended to the list as ``{x, y, size, anchor, fill,
+    text}`` for the caller to set as HTML over the drawing, where every script is shaped.
+    ``note_texts`` replaces the "under review" / "not measured" notes under an axis label.
+    """
     params = [p for r in signature.get("regions") or [] for p in r.get("parameters") or []]
     cx, cy = width / 2, height / 2
     # Room for a two line label above and below the outer ring.
@@ -203,16 +214,20 @@ def render_signature_svg(
         # line name printed ragged (seen 17 Nov 2026).
         rows = [(line, LABEL_SIZE) for line in name_lines]
         if not measured:
-            note = "under review" if p.get("severity") == "under_review" else "not measured"
-            rows.append((note, LABEL_SIZE - 2))
+            key = "under review" if p.get("severity") == "under_review" else "not measured"
+            rows.append(((note_texts or {}).get(key, key), LABEL_SIZE - 2))
         for k, (line, size) in enumerate(rows):
             tw = _text_w(line, size)
             bx0 = lx - tw if anchor == "end" else (lx - tw / 2 if anchor == "middle" else lx)
             by = y0 + k * LABEL_SIZE * 1.05
             label_boxes.append((bx0, by - size * 0.8, bx0 + tw, by + size * 0.25))
+            fill = "#1f2a44" if measured else GREY
+            if axis_labels is not None:
+                axis_labels.append({"x": lx, "y": by, "size": size, "anchor": anchor, "fill": fill, "text": line})
+                continue
             parts.append(
                 f'<text x="{lx:.1f}" y="{y0 + k * LABEL_SIZE * 1.05:.1f}" font-size="{size}" '
-                f'text-anchor="{anchor}" fill="{"#1f2a44" if measured else GREY}" '
+                f'text-anchor="{anchor}" fill="{fill}" '
                 f'font-family="{FONT}">{escape(line)}</text>'
             )
         if measured:

@@ -337,7 +337,8 @@ class BookingService:
         self, patient: Patient, req: AppointmentRequest, payload: AppointmentRequestApprovePayload
     ) -> None:
         """An existing record is never overwritten: only empty fields are filled.
-        The language is the patient's own latest choice, so it is set."""
+        The language too: a link fills it only when it is empty, so a language
+        that staff set on the patient is kept."""
 
         changes: dict[str, object] = {}
         _, last = _name_parts(req)
@@ -359,7 +360,7 @@ class BookingService:
         if age is not None and patient.age is None and patient.date_of_birth is None:
             changes["age"] = age
         language = getattr(req, "preferred_language", None)
-        if language:
+        if language and not (patient.preferred_language or "").strip():
             changes["preferred_language"] = language
         if changes:
             await self.patient_repository.update(patient, changes)

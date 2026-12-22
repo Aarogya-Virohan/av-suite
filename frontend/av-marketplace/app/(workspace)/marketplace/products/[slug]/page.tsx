@@ -13,9 +13,9 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
-import { usePlatform } from '../../../../components/platform/PlatformProvider';
-import { ApiError, disableProduct, enableProduct, getInstalledProducts, getMarketplaceProducts, installProduct } from '../../../../lib/api-client';
-import { getProductWorksWith, presentMarketplaceProduct, type PlatformProduct } from '../../../../data/products';
+import { usePlatform } from '../../../../../components/platform/PlatformProvider';
+import { ApiError, disableProduct, enableProduct, getInstalledProducts, getMarketplaceProducts, installProduct } from '../../../../../lib/api-client';
+import { getProductWorksWith, presentMarketplaceProduct, type PlatformProduct } from '../../../../../data/products';
 
 interface ProductDetailPageProps {
   params: Promise<{ slug: string }>;

@@ -77,7 +77,7 @@ def english_files() -> dict[str, dict[str, str]]:
 
 def test_registry_shape():
     reg = json.loads((HERE / "registry.json").read_text(encoding="utf-8"))
-    assert set(reg["areas"]) == {"screener", "booking", "whatsapp", "report"}
+    assert set(reg["areas"]) == {"screener", "booking", "whatsapp", "report", "pdf"}
     codes = [entry["code"] for entry in reg["languages"]]
     # the 18 planned languages stay, in this order; a later language may be added at the end
     assert codes[:18] == "en hi bn mr te ta gu ur kn or ml pa as ne ar ru es fr".split()
@@ -103,7 +103,7 @@ def live_files_problems(root: Path, languages: list[dict], areas: list[str]) -> 
     ]
 
 
-def test_every_live_language_has_all_four_files():
+def test_every_live_language_has_all_five_files():
     assert live_files_problems(LOCALES, i18n.all_languages(), list(i18n.areas())) == []
 
 
@@ -150,7 +150,7 @@ def test_a_language_without_files_passes(tmp_path):
 
 
 def test_the_check_catches_mistakes(tmp_path):
-    english = {"screener": {"a": "Hello {name}", "n.other": "{count} items"}, "report": {}, "booking": {}, "whatsapp": {}}
+    english = {"screener": {"a": "Hello {name}", "n.other": "{count} items"}, "report": {}, "booking": {}, "whatsapp": {}, "pdf": {}}
     folder = tmp_path / "xx"
     folder.mkdir()
     (folder / "screener.json").write_text(
@@ -176,6 +176,7 @@ def test_frontend_english_copies_are_the_backend_files():
         "frontend/psychosocial/src/lib/i18n/en/report.json": "report",
         "frontend/psychosocial/src/lib/i18n/en/whatsapp.json": "whatsapp",
         "frontend/crm/src/lib/i18n/en/booking.json": "booking",
+        "frontend/posture-tool/src/lib/i18n/en/whatsapp.json": "whatsapp",
     }
     for rel, area in pairs.items():
         assert json.loads((REPO / rel).read_text(encoding="utf-8")) == english_files()[area], rel

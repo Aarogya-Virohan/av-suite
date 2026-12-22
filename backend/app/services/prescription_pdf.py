@@ -39,7 +39,10 @@ from app.services.brand import (
     RULE_SOFT,
     font_faces,
 )
+from app import i18n
 from app.schemas.age_dob import current_age
+from app.services.pdf_text import bdi, block_dir, isolate, label, label_html
+from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 from app.services.report_letterhead import (
     ClinicBrand,
     PatientBox,
@@ -79,9 +82,16 @@ SAFETY_NOTE = " ".join(SAFETY_POINTS)
 
 
 def safety_points(patient_name: str) -> list[str]:
-    """RR-7: the safety points, with the patient's name filled in."""
+    """RR-7: the safety points, with the patient's name filled in (English)."""
     name = (patient_name or "the patient").strip() or "the patient"
     return [point.format(patient=name) for point in SAFETY_POINTS]
+
+
+def safety_points_html(patient_name: str, lang: str | None) -> list[str]:
+    """The safety points in the patient's language, as HTML: the name is isolated so it
+    keeps its own direction inside the sentence."""
+    name = (patient_name or "").strip() or label("rx.patientFallback", lang)
+    return [label_html(f"rx.safety.{n}", lang, patient=bdi(name, lang)) for n in range(1, len(SAFETY_POINTS) + 1)]
 
 
 def safety_note(patient_name: str) -> str:
@@ -163,6 +173,8 @@ class RxDoc:
     document_number: str | None = None
     patient_age: int | None = None
     patient_sex: str | None = None
+    # Language of the document (registry code). Sets lang and dir on <html>; English when empty.
+    lang: str = "en"
 
 
 # --------------------------------------------------------------------------
@@ -195,8 +207,30 @@ def ist_date(value: datetime | None) -> date:
     return value.astimezone(IST).date()
 
 
-def display_date(d: date) -> str:
+def display_date(d: date, lang: str | None = None) -> str:
+    """"1 Dec 2026" in English; DD/MM/YYYY in every other language."""
+    if i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return d.strftime("%d/%m/%Y")
     return d.strftime("%d %b %Y").lstrip("0")
+
+
+# The frequencies the Exercise Library offers (DosageFields.tsx), lower case -> text key.
+FREQUENCY_KEYS = {
+    "daily": "rx.freq.daily",
+    "twice daily": "rx.freq.twiceDaily",
+    "3 times daily": "rx.freq.threeTimesDaily",
+    "every other day": "rx.freq.everyOtherDay",
+    "as needed": "rx.freq.asNeeded",
+    "once daily": "rx.freq.onceDaily",
+}
+
+
+def frequency_text(stored: str, lang: str | None) -> str:
+    """A listed frequency in the patient's language; English and any other text as stored."""
+    key = FREQUENCY_KEYS.get((stored or "").strip().lower())
+    if key and i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return label(key, lang)
+    return stored
 
 
 def age_on(dob: date, on: date) -> int:
@@ -332,69 +366,92 @@ def _patient_box(doc: RxDoc, on: date) -> str:
     # The same age as every other screen: from the date of birth when there is
     # one (on the day of the prescription), else the stored age.
     age = current_age(doc.patient_age, doc.patient_dob, on)
+    # The letterhead escapes its values, so on a page that runs right to left each value
+    # is isolated with Unicode isolates (a name, an ID, a date and a number keep their own order).
+    lang = doc.lang
+
+    def iso(value: str) -> str:
+        return isolate(value or "", lang)
+
     return patient_box_html(
         PatientBox(
-            name=doc.patient_name,
-            patient_id=doc.patient_id or "",
-            age_sex=age_sex_text(age, doc.patient_sex),
-            date=display_date(on),
-            therapist=doc.physio_name or "",
-            report_no=document_number(doc),
-        )
+            name=iso(doc.patient_name),
+            patient_id=iso(doc.patient_id or ""),
+            age_sex=iso(age_sex_text(age, doc.patient_sex, lang)),
+            date=iso(display_date(on, lang)),
+            therapist=iso(doc.physio_name or ""),
+            report_no=iso(document_number(doc)),
+        ),
+        lang=lang,
     )
 
 
-def _photos_html(item: RxItem) -> str:
+def _photos_html(item: RxItem, lang: str = "en") -> str:
     """The library picture. The clinic's own photos print in their own block."""
     if item.image_src:
         return f'<img src="{item.image_src}" alt="" />'
-    return '<div class="noimg">Image not available</div>'
+    return f'<div class="noimg">{_esc(label("rx.noImage", lang))}</div>'
 
 
-def _clinic_photos_html(item: RxItem) -> str:
+def _angle_label(angle: str, lang: str) -> str:
+    key = f"rx.angle.{angle.strip().lower()}"
+    if angle.strip().lower() in ("front", "side"):
+        return label(key, lang)
+    return angle.capitalize()
+
+
+def _clinic_photos_html(item: RxItem, lang: str = "en") -> str:
     """The clinic's own photos of this exercise, under its card (issue 2)."""
     pairs = [(src, angle) for src, angle in zip(item.photo_srcs, item.photo_angles or [""] * len(item.photo_srcs)) if src][:2]
     if not pairs:
         return ""
     cells = "".join(
         f'<td><img src="{src}" alt="" />'
-        + (f'<p class="cp-cap">{_esc(angle.capitalize())}</p>' if angle else "")
+        + (f'<p class="cp-cap">{bdi(_angle_label(angle, lang), lang)}</p>' if angle else "")
         + "</td>"
         for src, angle in pairs
     )
     return (
         '<div class="clinic-photos">'
-        f'<p class="cp-title">Clinic photos for {_esc(display_title(item.title))}</p>'
+        f'<p class="cp-title">{label_html("rx.clinicPhotos", lang, exercise=bdi(display_title(item.title), lang))}</p>'
         f'<table class="pair"><tr>{cells}</tr></table></div>'
     )
 
 
-def _exercise_card(index: int, item: RxItem) -> str:
+def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
     """BR-j: picture on the left half, name, description and dose on the right."""
-    hold = f"{item.hold}&nbsp;s" if item.hold else "&ndash;"
+    # The hold is a number and a unit in the patient's language ("5 s"); digits stay 0-9 and
+    # the pair is isolated, so a unit that falls back to English still reads "5 s" in an
+    # Urdu or Arabic page.
+    hold = bdi(label("rx.holdSeconds", lang, seconds=item.hold), lang).replace(" ", "&nbsp;") if item.hold else "&ndash;"
     note = (
-        f'<p class="ex-note"><span>Therapist note</span>{_esc(item.note)}</p>'
+        f'<div class="ex-note"><p class="lbl">{_esc(label("rx.note", lang))}</p>'
+        f'<p{block_dir(item.note, lang)}>{_esc(item.note)}</p></div>'
         if item.note
         else ""
     )
     # Only the brief description prints (plan C3).
-    instructions = f'<p class="ex-instr">{_esc(item.instructions)}</p>' if item.instructions else ""
+    instructions = (
+        f'<p class="ex-instr"{block_dir(item.instructions, lang)}>{_esc(item.instructions)}</p>'
+        if item.instructions
+        else ""
+    )
     flags = ""
     if item.side in ("left", "right"):
-        flags += f'<span class="ex-flag">{_esc(item.side.capitalize())} side</span>'
+        flags += f'<span class="ex-flag">{_esc(label(f"rx.side.{item.side}", lang))}</span>'
     if item.rx_mode == "CAREGIVER":
-        flags += f'<span class="ex-flag">{_esc(CAREGIVER_LABEL)}</span>'
-    part = f'<p class="ex-part">{_esc(item.body_part)}</p>' if item.body_part else ""
+        flags += f'<span class="ex-flag">{_esc(label("rx.caregiver", lang))}</span>'
+    part = f'<p class="ex-part">{bdi(item.body_part, lang)}</p>' if item.body_part else ""
     return f"""
 <table class="ex-card"><tr>
-  <td class="ex-img"><div class="in">{_photos_html(item)}</div></td>
+  <td class="ex-img"><div class="in">{_photos_html(item, lang)}</div></td>
   <td class="ex-body"><div class="in">
-    <p class="ex-title"><span class="ex-num">{index}.</span> {_esc(display_title(item.title))}</p>
+    <p class="ex-title"><span class="ex-num">{bdi(f"{index}.", lang, force="ltr")}</span> {bdi(display_title(item.title), lang)}</p>
     {part}
     {f'<p class="ex-flags">{flags}</p>' if flags else ""}
     {instructions}
-    <table class="dose grid"><tr><th>Sets</th><th>Reps</th><th>Hold</th><th>Frequency</th></tr>
-      <tr><td>{item.sets}</td><td>{item.reps}</td><td>{hold}</td><td>{_esc(item.frequency)}</td></tr></table>
+    <table class="dose grid"><tr><th>{_esc(label("rx.sets", lang))}</th><th>{_esc(label("rx.reps", lang))}</th><th>{_esc(label("rx.hold", lang))}</th><th>{_esc(label("rx.frequency", lang))}</th></tr>
+      <tr><td>{bdi(item.sets, lang, force="ltr")}</td><td>{bdi(item.reps, lang, force="ltr")}</td><td>{hold}</td><td>{bdi(frequency_text(item.frequency, lang), lang)}</td></tr></table>
     {note}
   </div></td>
 </tr></table>
@@ -422,23 +479,21 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
     on = ist_date(doc.prescribed_on)
     brand = clinic_brand(doc)
     cards = "".join(
-        f'<div class="ex-item">{_exercise_card(i + 1, it)}{_clinic_photos_html(it)}</div>'
+        f'<div class="ex-item">{_exercise_card(i + 1, it, doc.lang)}{_clinic_photos_html(it, doc.lang)}</div>'
         for i, it in enumerate(doc.items)
     )
     card_h = _CARD_H_MM[per_page]
     img_h = card_image_height_mm(per_page)
     notes = (
-        f'<div class="guidance"><p class="strip">Therapist guidance</p><p>{_esc(doc.physio_notes)}</p></div>'
+        f'<div class="guidance"><p class="strip">{_esc(label("rx.guidance", doc.lang))}</p>'
+        f'<p{block_dir(doc.physio_notes, doc.lang)}>{_esc(doc.physio_notes)}</p></div>'
         if doc.physio_notes
         else ""
     )
 
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8" />
-<title>{_esc(DOC_TITLE)} - {_esc(doc.patient_name)}</title>
-<style>
+    css = with_script_fonts(f"""
 {font_faces()}
-{clinical_page_css(brand)}
+{clinical_page_css(brand, lang=doc.lang)}
 p {{ margin: 0; }}
 .ex-card {{ width: 100%; height: {card_h}mm; border-collapse: collapse; table-layout: fixed;
   border: 0.3mm solid {RULE_SOFT}; border-radius: 2.5mm; margin: 0;
@@ -452,7 +507,7 @@ p {{ margin: 0; }}
 .ex-card td {{ vertical-align: top; padding: 0; }}
 .ex-card td.ex-img, .ex-card td.ex-body {{ width: 50%; }}
 .ex-img .in {{ height: {img_h}mm; padding: {_CARD_PAD_MM}mm; text-align: center; }}
-.ex-body .in {{ padding: {_CARD_PAD_MM}mm {_CARD_PAD_MM}mm {_CARD_PAD_MM}mm 4mm; }}
+.ex-body .in {{ padding: {_CARD_PAD_MM}mm; padding-inline-start: 4mm; }}
 .ex-img img {{ max-width: 100%; max-height: {img_h}mm; width: auto; height: auto; }}
 .pair {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
 .pair td {{ width: 50%; padding: 0 0.8mm; text-align: center; vertical-align: middle; }}
@@ -464,28 +519,36 @@ p {{ margin: 0; }}
 .ex-part {{ font-size: 8pt; font-weight: 600; color: {MUTED}; margin-top: 0.8mm !important; }}
 .ex-flags {{ margin-top: 1.6mm !important; }}
 .ex-flag {{ display: inline-block; font-size: 8pt; font-weight: 600; color: {INK}; background: {BAND_TINT};
-  border: 0.2mm solid {RULE_SOFT}; border-radius: 1.4mm; padding: 0.4mm 1.8mm; margin-right: 1.4mm; }}
+  border: 0.2mm solid {RULE_SOFT}; border-radius: 1.4mm; padding: 0.4mm 1.8mm; margin-inline-end: 1.4mm; }}
 .ex-instr {{ font-size: 9.5pt; line-height: 1.45; margin-top: 2.4mm !important; }}
 table.dose {{ width: 100%; border-collapse: collapse; margin-top: 3mm; }}
-table.dose th, table.dose td {{ padding: 1.2mm 2mm; border: 0.2mm solid {RULE_SOFT}; text-align: left; }}
+table.dose th, table.dose td {{ padding: 1.2mm 2mm; border: 0.2mm solid {RULE_SOFT}; text-align: start; }}
 table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .ex-note {{ margin-top: 2.4mm !important; font-size: 9.5pt; }}
-.ex-note span {{ display: block; font-size: 7.6pt; font-weight: 600; color: {MUTED}; }}
+.ex-note .lbl {{ font-size: 7.6pt; font-weight: 600; color: {MUTED}; }}
 .closing {{ page-break-inside: avoid; margin-top: 5mm; }}
 .guidance {{ margin-bottom: 4mm; }}
-.safety {{ font-size: 9.5pt; border-left: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0 0 0 7mm; }}
+.safety {{ font-size: 9.5pt; border-inline-start: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0; padding-inline-start: 7mm; }}
 .safety li {{ margin: 0 0 1.2mm 0; }}
+{PDF_LANGUAGE_CSS}
+""")
+
+    return f"""<!DOCTYPE html>
+{html_open_tag(doc.lang)}<head><meta charset="utf-8" />
+<title>{_esc(label("rx.title", doc.lang))} - {_esc(doc.patient_name)}</title>
+<style>
+{css}
 </style></head>
 <body>
 {clinical_band_html(brand)}
-{clinical_footer_html(brand, document_number(doc))}
-<p class="doc-title">{_esc(DOC_TITLE)}</p>
+{clinical_footer_html(brand, document_number(doc), lang=doc.lang)}
+<p class="doc-title">{_esc(label("rx.title", doc.lang))}</p>
 {_patient_box(doc, on)}
 {cards}
 <div class="closing">
   {notes}
-  <p class="strip">Safety</p>
-  <ul class="safety">{"".join(f"<li>{_esc(p)}</li>" for p in safety_points(doc.patient_name))}</ul>
+  <p class="strip">{_esc(label("rx.safety", doc.lang))}</p>
+  <ul class="safety">{"".join(f"<li>{p}</li>" for p in safety_points_html(doc.patient_name, doc.lang))}</ul>
 </div>
 </body></html>
 """

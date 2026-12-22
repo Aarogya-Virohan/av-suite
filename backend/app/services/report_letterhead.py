@@ -35,6 +35,7 @@ from app.services.brand import (
     MUTED,
     brand_data_uri,
 )
+from app.services.pdf_text import bdi, bdi_html, label, text_direction
 
 logger = logging.getLogger(__name__)
 
@@ -506,7 +507,19 @@ def _fit_box(data_uri: str, box_w: float, box_h: float) -> tuple[float, float]:
     return round(w * scale, 2), round(h * scale, 2)
 
 
-def clinical_page_css(brand: ClinicBrand, *, watermark: bool = True) -> str:
+def _css_string(text: str) -> str:
+    """``text`` as a quoted CSS string that is also safe inside a <style> block."""
+    return '"' + re.sub(r'[\\"<\n\r\f]', lambda m: f"\\{ord(m[0]):X} ", text) + '"'
+
+
+def _page_count_css(lang: str | None) -> str:
+    """The CSS ``content`` of the page count; the language sets the word order."""
+    counters = {"{page}": "counter(page)", "{pages}": "counter(pages)"}
+    pieces = re.split(r"(\{page\}|\{pages\})", label("doc.pageOf", lang))
+    return " ".join(counters.get(piece) or _css_string(piece) for piece in pieces if piece)
+
+
+def clinical_page_css(brand: ClinicBrand, *, watermark: bool = True, lang: str | None = None) -> str:
     """
     @page rules and the shared styles of the clinical letterhead, footer,
     patient box and tinted strips. The page body is white; the caller adds
@@ -570,7 +583,7 @@ h1, h2, h3, .heading {{ font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
   margin: 0 1.6mm 0.3mm 0; }}
 .cl-bottom .powered b {{ color: #ffffff; font-weight: 700; }}
 .cl-bottom .pages {{ text-align: right; }}
-.cl-bottom .pages::after {{ content: "Page " counter(page) " of " counter(pages); }}
+.cl-bottom .pages::after {{ content: {_page_count_css(lang)}; }}
 
 .patient-box {{ width: 100%; border-collapse: collapse; border: 0.3mm solid {RULE_STRONG};
   border-radius: 2.5mm; margin: 0 0 4mm 0; }}
@@ -613,7 +626,7 @@ def clinical_band_html(brand: ClinicBrand) -> str:
     )
 
 
-def clinical_footer_html(brand: ClinicBrand, document_number: str) -> str:
+def clinical_footer_html(brand: ClinicBrand, document_number: str, *, lang: str | None = None) -> str:
     """
     Footer of every clinical page (Onkar 27 Nov 00:12): on white, the report
     number small and left, then the clinic block centred (name bold,
@@ -629,7 +642,13 @@ def clinical_footer_html(brand: ClinicBrand, document_number: str) -> str:
         for i, line in enumerate(lines)
     )
     number = document_number.strip()
-    report_no = f'<p class="reportno">Report No. <b>{html.escape(number)}</b></p>' if number else '<p class="reportno">&nbsp;</p>'
+    report_no = '<p class="reportno">&nbsp;</p>'
+    if number:
+        # The footer itself runs left to right (brand rule); only the words and the number
+        # inside this line take the direction of the language.
+        words = label("doc.reportNo", lang)
+        inner = f"{html.escape(words)} <b>{bdi(number, lang, force='ltr')}</b>"
+        report_no = f'<p class="reportno">{bdi_html(inner, lang, dir=text_direction(words))}</p>'
     mark = av_mark_white_data_uri()
     mark_html = f'<img src="{mark}" alt="" />' if mark else ""
     return f"""<div class="cl-footer"><div class="cl-clinic">{report_no}{block}</div>
@@ -651,23 +670,29 @@ class PatientBox:
     report_no: str = ""
 
 
-def age_sex_text(age: int | None, sex: str | None) -> str:
-    parts = [f"{age} Y" if isinstance(age, int) and age >= 0 else "", (sex or "").strip().capitalize()]
-    return " / ".join(p for p in parts if p)
+def age_sex_text(age: int | None, sex: str | None, lang: str | None = None) -> str:
+    stored = (sex or "").strip()
+    if stored.lower() in ("male", "female", "other"):
+        stored = label(f"doc.sex.{stored.lower()}", lang)
+    else:
+        stored = stored.capitalize()
+    years = label("doc.ageYears", lang, age=age) if isinstance(age, int) and age >= 0 else ""
+    return " / ".join(p for p in (years, stored) if p)
 
 
-def patient_box_html(box: PatientBox) -> str:
+def patient_box_html(box: PatientBox, *, lang: str | None = None) -> str:
     """Three rows, two columns. An empty value prints as an en dash, so the
     grid never shifts between reports."""
 
-    def cell(label: str, value: str, extra: str = "") -> str:
+    def cell(key: str, value: str, extra: str = "") -> str:
         shown = html.escape(value.strip()) if value and value.strip() else "&ndash;"
-        return f'<td><span class="k">{label}</span><span class="v{extra}">{shown}</span></td>'
+        name = html.escape(label(f"doc.{key}", lang))
+        return f'<td><span class="k">{name}</span><span class="v{extra}">{shown}</span></td>'
 
     rows = (
-        (cell("Patient name", box.name, " name"), cell("Patient ID", box.patient_id)),
-        (cell("Age / Sex", box.age_sex), cell("Date", box.date)),
-        (cell("Treating therapist", box.therapist), cell("Report No.", box.report_no)),
+        (cell("patientName", box.name, " name"), cell("patientId", box.patient_id)),
+        (cell("ageSex", box.age_sex), cell("date", box.date)),
+        (cell("therapist", box.therapist), cell("reportNo", box.report_no)),
     )
     return '<table class="patient-box">' + "".join(f"<tr>{a}{b}</tr>" for a, b in rows) + "</table>"
 

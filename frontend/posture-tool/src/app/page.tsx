@@ -669,7 +669,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
               >
                 {savedView ? "Back" : "New assessment"}
               </button>
-              <WhatsAppShare report={report} />
+              <WhatsAppShare report={report} language={patient?.preferredLanguage} />
               <button
                 type="button"
                 disabled={pdfBusy}

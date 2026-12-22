@@ -4,8 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
-import { ApiError, createSession } from '../../lib/api-client';
-import { usePlatform } from '../../components/platform/PlatformProvider';
+import { ApiError, createSession } from '../../../lib/api-client';
+import { usePlatform } from '../../../components/platform/PlatformProvider';
 
 export default function LoginPage() {
   const router = useRouter();

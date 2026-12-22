@@ -325,3 +325,37 @@ A one-line index of every decision, and the points to review before deploy, duri
 - Languages: Hindi and the 16 other registry languages have the full consent text and the new patient texts. Approved by Onkar on 19 Dec 2026 without native readers. Check: translation, then a separate back-translation to English without the source, compared sentence by sentence; differences in meaning fixed. The official-text rule for PHQ-9 / GAD-7 is unchanged: those stay in English with a notice outside Hindi. The Urdu WhatsApp greeting is now "آداب".
 - Share: the provider ticks "I have explained this result to the patient" before sharing; the server refuses a share without it (`EXPLAIN_FIRST`) and the audit entry `psychosocial.report_shared` records it. "Live" flags of the registry are not changed. No migration.
 - Decided by: Onkar for the founders, 19 Dec 2026 (approved English texts, all languages); lane HELP-TEXT.
+
+## S-D-044 Only the clinic owner sees screening answers by default (19 Dec 2026)
+- Context: every admin of a clinic could see the patients' screening answers. The admin template gave `screening.view` and `screening.refer`, and migration `psyadm20261209` also stored them for the active admins of clinics with Psychosocial on.
+- Owner: the clinic's admin who is `org_owner` of the clinic's organisation, else its oldest admin membership (`app/services/clinic_owner.clinic_owner_id`). One rule for the access switch, the owner badge, the password reset and the two-step reset.
+- Choice: the admin template no longer holds `screening.view` and `screening.refer`. Only the clinic owner can switch "See screening answers" on for an admin (403 `OWNER_ONLY` otherwise); switching it off stays possible. "Apply standard access" neither gives nor removes it.
+- Owner account: someone other than the owner cannot change the owner's tools, access or permissions, apply standard access to the owner, or delete the owner (403 `OWNER_PROTECTED`). The owner's password and two-step sign-in can only be reset by AV support (403 `OWNER_RESET_PLATFORM_ONLY`).
+- CRM: an Owner badge in User Management, the access switch locked for anyone but the owner, and a "Please contact today" list on the dashboard and the patient page (from `GET /psychosocial/priority`: risk results nobody has opened yet; it shows only the patient, the time and a link).
+- Data: migration `owneracc20261220` (on `mfaprep20261216`) deletes the `screening.view` and `screening.refer` rows with scope "all" or "own" of every admin who is not the owner of that clinic. A "none" row and every other row stay. The downgrade changes nothing; the owner can give the access back in Settings > User Management.
+- Production, 21 Dec 2026: the migration log said "2 rows deleted for 1 admins (not the owner) in 1 clinics". A dump was taken before the merge. Checked on production the same night: an admin who is not the owner sees "Screening answers are not turned on for you"; the owner sees the answers; after the owner switched the access on, the admin saw them; it was switched off again.
+- Shipped in #142.
+- Decided by: Onkar, 19 Dec 2026; lane OWNER-ACCESS.
+
+## S-D-045 Publisher texts of PHQ-9 / GAD-7 are kept as printed (20 Dec 2026)
+- Context: the official PHQ-9 and GAD-7 texts from https://www.phqscreeners.com were added for the patient languages that have a publisher file (#143, after the Hindi texts of S-D-042).
+- Choice: the publisher's wording is kept as printed. Only clear printing errors are corrected: a missing, wrong or stray letter, or a joined word. No word is replaced by another. Printed double spaces become single spaces.
+- Corrections: for the languages of #143, commit `d059ff8` (20 Dec 2026). Hindi GAD-7 item 4 "मे" -> "में" (S-D-042). Urdu GAD-7 (added with #144): the quote mark printed for the tanween in تقریباً and فوراً, the missing hamza in تناو, the joined ہوجانا split, and the first two lines of the licence note, printed in the wrong order, swapped.
+- Not changed: scoring, item ids, values, bands and the question 9 flag. Scoring never reads the translations. No migration.
+- Rule in code: `app/screening/instruments/translations.py` (module docstring).
+- Shipped in #143 (into `feat/lang`), in production with #136 (21 Dec 2026). Patients are offered these languages since #145 (21 Dec 2026).
+- Decided by: Onkar, 20 Dec 2026.
+
+## S-D-046 Our own translation where the publisher has no text (20 Dec 2026)
+- Context: the publisher has PHQ-9 only in Bengali, Assamese and Odia, GAD-7 only in Urdu, and neither in Nepali. A patient who picks a language must not get an English form (Onkar, 18 Dec 2026).
+- Choice (founders, option B, 20 Dec 2026): our own translation fills only the missing lines.
+  - GAD-7 in Bengali, Assamese and Odia: items 1 to 7 are ours. The instructions, answer options, difficulty question, its options and the licence line are the publisher's own PHQ-9 lines of the same language.
+  - GAD-7 in Urdu: only the difficulty question and its options are ours (the publisher's GAD-7 files have no difficulty question).
+  - PHQ-9 in Urdu: items 1 to 9 and the difficulty question are ours. The instructions, answer options and licence line are the publisher's own GAD-7 lines in Urdu.
+  - PHQ-9 and GAD-7 in Nepali: every line is ours.
+- Method: made with AI, without native readers (Onkar, 19 Dec 2026): two separate translations, merged, a back-translation to English made without the source, compared sentence by sentence, then a separate review. Question 9 is plain, keeps both parts and has no examples.
+- Marking: every entry with at least one line of ours has `own=True`. Only tests read it; no page, API answer or PDF shows it. These texts are never called official or validated anywhere (founders, 20 Dec 2026).
+- Not changed: scoring, item ids, values, bands and the question 9 flag. No migration.
+- Still open: send the texts and the method to the publisher (questions@phqscreeners.com), as the publisher asks for every new translation. The email must say that AI was used.
+- Shipped in #144 (into `feat/lang`), in production with #136 (21 Dec 2026). Patients are offered these languages since #145 made every registry language live (21 Dec 2026).
+- Decided by: founders (option B) and Onkar, 20 Dec 2026; lane LANG-OWN.
