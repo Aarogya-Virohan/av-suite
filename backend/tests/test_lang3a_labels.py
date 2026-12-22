@@ -18,7 +18,9 @@ import pytest
 from app.api.v1 import posture as api
 from app.services.pdf_text import LRI, PDI, label
 from app.services.posture import pdf_service, report_language
+from app.services.posture.classifier import BANDS_UNDER_REVIEW
 from app.services.posture.reference_ranges import LABELS as REF_LABELS
+from app.services.posture.reference_ranges import UNDER_REVIEW_RANGE
 from app.services.posture.report_builder import SIDE_WORDING, measurement, summarise_view
 from app.services.posture.signature import REGIONS, build_signature
 from app.services.prescription_pdf import FREQUENCY_KEYS, build_prescription_html, display_date
@@ -248,3 +250,19 @@ def test_the_summary_rebuild_says_what_summarise_view_says():
         for combo in itertools.product(grades, repeat=size):
             rows = [{"label": f"m{i}", "severity": s} for i, s in enumerate(combo)]
             assert report_language.summary_text(rows, "en") == summarise_view(rows), combo
+
+
+@pytest.mark.parametrize("lang", OTHER)
+def test_the_normal_range_cell_is_translated_only_for_a_band_under_review(lang):
+    shown = report_language.range_text(UNDER_REVIEW_RANGE, lang)
+    assert shown == label("pos.range.review", lang) != UNDER_REVIEW_RANGE
+    assert report_language.range_text("\u2264 10 mm", lang) == "\u2264 10 mm"
+    param_id = next(iter(BANDS_UNDER_REVIEW))
+    cell = pdf_service._range_html(param_id, lang)
+    assert html.escape(shown) in cell
+    assert UNDER_REVIEW_RANGE not in cell
+
+
+@pytest.mark.parametrize("lang", [None, "en"])
+def test_english_range_cell_is_unchanged(lang):
+    assert report_language.range_text(UNDER_REVIEW_RANGE, lang) == UNDER_REVIEW_RANGE

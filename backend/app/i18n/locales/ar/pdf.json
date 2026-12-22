@@ -117,5 +117,6 @@
   "pos.sum.noneMeasured": "تعذّر قياس أي معيار في هذا المنظر.",
   "pos.sum.review": "النطاق الطبيعي قيد المراجعة، بلا تصنيف: {names}.",
   "pos.sum.notMeasured": "لم يُقَس: {names}.",
-  "pos.sum.separator": "، "
+  "pos.sum.separator": "، ",
+  "pos.range.review": "قيد المراجعة"
 }

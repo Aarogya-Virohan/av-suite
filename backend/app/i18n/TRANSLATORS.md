@@ -350,6 +350,7 @@ The exercise prescription and the posture report are written in the patient's la
 * `pos.sum.review`: Summary line under each view of the posture report PDF. (**Sensitive**) English: "Band under review, not graded: {names}."
 * `pos.sum.notMeasured`: Summary line under each view of the posture report PDF. (**Sensitive**) English: "Not measured: {names}."
 * `pos.sum.separator`: Separator between measurement names in the summary line, with its space. English: ", "
+* `pos.range.review`: Normal range cell of the posture report PDF table when the band is under review. Keep it short, the column is narrow. English: "Under review"
 
 ### Patient form (`booking.json`)
 

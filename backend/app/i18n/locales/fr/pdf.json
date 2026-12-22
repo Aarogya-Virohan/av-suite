@@ -117,5 +117,6 @@
   "pos.sum.noneMeasured": "Aucun paramètre n’a pu être mesuré sur cette vue.",
   "pos.sum.review": "Plage en cours d’examen, non évaluée : {names}.",
   "pos.sum.notMeasured": "Non mesuré : {names}.",
-  "pos.sum.separator": ", "
+  "pos.sum.separator": ", ",
+  "pos.range.review": "À l’étude"
 }

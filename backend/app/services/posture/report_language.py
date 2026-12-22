@@ -14,6 +14,7 @@ from typing import Any
 
 from app import i18n
 from app.services.pdf_text import isolate, label
+from app.services.posture.reference_ranges import UNDER_REVIEW_RANGE
 from app.services.posture.report_builder import summarise_view
 
 # Exact English text -> key in the ``pdf`` text files.
@@ -65,6 +66,14 @@ def _name(value: Any, keys: dict[str, str], lang: str | None) -> Any:
     if isinstance(value, str) and value in keys:
         return label(keys[value], lang)
     return value
+
+
+def range_text(text: str, lang: str | None) -> str:
+    """A Normal range cell in ``lang``. Only the stored words for a band under review are
+    text; a range with numbers prints as it is."""
+    if text == UNDER_REVIEW_RANGE and i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return label("pos.range.review", lang)
+    return text
 
 
 def summary_text(measurements: list[dict[str, Any]], lang: str | None) -> str:

@@ -49,7 +49,7 @@ from app.services.posture.reference_ranges import (
     screening_range,
     source_lines,
 )
-from app.services.posture.report_language import translate_report
+from app.services.posture.report_language import range_text, translate_report
 from app.services.pdf_text import bdi, bdi_html, block_dir, isolate, label, label_html, text_direction
 from app.services.posture.signature_svg import DEFAULT_HEIGHT, DEFAULT_WIDTH, render_signature_svg
 
@@ -218,7 +218,7 @@ def _range_html(param_id: str, lang: str | None = None) -> str:
     and WeasyPrint prints a blank for them, so the symbol alone is set in a
     system face that has it (Liberation Sans on the server image).
     """
-    text = _esc(screening_range(param_id))
+    text = _esc(range_text(screening_range(param_id), lang))
     for sym in ("\u2264", "\u2265"):
         text = text.replace(sym, f'<span class="sym">{sym}</span>')
     return bdi_html(text, lang)
