@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, Check, RefreshCw, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { ProductCard } from '../../components/platform/ProductCard';
-import { marketplaceCategories, presentMarketplaceProduct, type MarketplaceCategory, type PlatformProduct } from '../../data/products';
-import { ApiError, getInstalledProducts, getMarketplaceProducts } from '../../lib/api-client';
+import { ProductCard } from '../../../components/platform/ProductCard';
+import { marketplaceCategories, presentMarketplaceProduct, type MarketplaceCategory, type PlatformProduct } from '../../../data/products';
+import { ApiError, getInstalledProducts, getMarketplaceProducts } from '../../../lib/api-client';
 
 type SortOrder = 'recommended' | 'a-z';
 

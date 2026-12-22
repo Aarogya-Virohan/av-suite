@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, CalendarDays, RefreshCw } from 'lucide-react';
-import { usePlatform } from '../../components/platform/PlatformProvider';
-import { ProductCard } from '../../components/platform/ProductCard';
-import { presentActiveProduct } from '../../data/products';
+import { usePlatform } from '../../../components/platform/PlatformProvider';
+import { ProductCard } from '../../../components/platform/ProductCard';
+import { presentActiveProduct } from '../../../data/products';
 
 export default function PlatformHomePage() {
   const { context, loading, error, refresh } = usePlatform();
