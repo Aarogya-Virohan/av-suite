@@ -76,6 +76,13 @@ function fieldFromLoc(loc: unknown): string | undefined {
   return typeof last === 'string' ? last : undefined;
 }
 
+/** loc without its leading "body" / "query". */
+function pathFromLoc(loc: unknown): (string | number)[] | null {
+  if (!Array.isArray(loc)) return null;
+  const parts = loc.filter((p): p is string | number => typeof p === 'string' || typeof p === 'number').slice(1);
+  return parts.length > 0 ? parts : null;
+}
+
 function mapValidationDetail(detail: unknown[]): Mapped {
   const first = (detail[0] ?? {}) as { loc?: unknown; msg?: unknown; type?: unknown };
   const field = fieldFromLoc(first.loc);
@@ -122,7 +129,11 @@ export function toPlatformApiError(status: number, body: unknown): PlatformApiEr
 
   if (Array.isArray(b.detail) && b.detail.length > 0) {
     const mapped = mapValidationDetail(b.detail);
-    return new PlatformApiError(status, { code: PLATFORM_ERROR_CODES.VALIDATION_ERROR, message: mapped.message, field: mapped.field ?? null });
+    return new PlatformApiError(
+      status,
+      { code: PLATFORM_ERROR_CODES.VALIDATION_ERROR, message: mapped.message, field: mapped.field ?? null },
+      pathFromLoc((b.detail[0] as { loc?: unknown } | null)?.loc),
+    );
   }
 
   // FastAPI HTTPException with a structured detail: {code, message}.

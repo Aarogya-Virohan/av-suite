@@ -55,6 +55,8 @@ import {
   type SeedOperator,
   type SeedOrganization,
 } from './seed';
+import { MockStore } from './store';
+import type { MockStoreState } from './store-seed';
 
 const TOKEN_TTL_SECONDS = 480 * 60; // PLATFORM_JWT_EXPIRE_MINUTES
 const REASON_MAX = 1000;
@@ -154,6 +156,8 @@ export interface MockBackendState {
   sessions: [string, { operatorId: string; version: number; expiresAt: number }][];
   tokenVersions: [string, number][];
   counter: number;
+  /** Absent in a state saved before the marketplace screens existed. */
+  store?: MockStoreState;
 }
 
 export class MockPlatformBackend {
@@ -178,10 +182,12 @@ export class MockPlatformBackend {
   private readonly sessions = new Map<string, { operatorId: string; version: number; expiresAt: number }>();
   private readonly tokenVersions = new Map<string, number>();
   private counter = 0;
+  private readonly store: MockStore;
 
   constructor(options: MockBackendOptions = {}) {
     this.now = options.now ?? (() => new Date());
     const state = options.state;
+    this.store = new MockStore(this.now(), state?.store);
     if (state && state.version === 2) {
       this.operators = state.operators;
       this.usageProfile = state.usageProfile;
@@ -219,6 +225,7 @@ export class MockPlatformBackend {
       sessions: [...this.sessions.entries()],
       tokenVersions: [...this.tokenVersions.entries()],
       counter: this.counter,
+      store: this.store.state,
     };
   }
 
@@ -226,6 +233,13 @@ export class MockPlatformBackend {
   api(getToken: () => string | null): PlatformApi {
     const auth = (permission: PlatformPermission) => this.authorize(getToken(), permission);
     return {
+      ...this.store.api({
+        auth,
+        now: this.now,
+        newId: (kind) => this.newId(kind),
+        page,
+        productKeys: () => this.catalog.map((p) => p.key),
+      }),
       login: async (body) => item(this.login(body.email, body.password)),
       verifyMfa: async (body) => item(this.verifyMfa(body.challenge_token, body.code)),
       changePassword: async (body) => item(this.changePassword(getToken(), body)),
