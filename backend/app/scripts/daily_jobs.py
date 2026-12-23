@@ -53,7 +53,13 @@ async def run_jobs(jobs: list[Job], *, apply: bool) -> int:
             logger.error("Job %s failed (%s)", job.name, type(exc).__name__)
             failed += 1
             continue
-        logger.info("Job %s done: failed=%d", job.name, outcome.failed)
+        logger.info(
+            "Job %s done (%s): failed=%d %s",
+            job.name,
+            "apply" if apply else "dry run",
+            outcome.failed,
+            " ".join(f"{k}={v}" for k, v in outcome.counts.items()),
+        )
         failed += outcome.failed
     return 1 if failed else 0
 
