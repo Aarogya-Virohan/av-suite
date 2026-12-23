@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { accountTools, installedKeys, type Answer } from '../../lib/account';
+import { accountTools, installedKeys, toolsHomeUrl, type Answer } from '../../lib/account';
 import { toolCartItem } from '../../lib/cart';
 import type { StoreImage, StoreTool } from '../../lib/store-types';
 import { errorCode, isRecord, text } from '../../lib/values';
@@ -44,6 +44,13 @@ function Row({ image, name, note, children }: { image: StoreImage | null; name: 
   return <div className="rw"><Picture image={image} /><div><b>{name}</b><small>{note}</small></div>{children}</div>;
 }
 
+/** Only for a clinic with at least one active tool, and only when the CRM address is set. */
+export function OpenTools({ crmUrl, owned }: { crmUrl: string | null; owned: unknown[] | null }) {
+  const href = toolsHomeUrl(crmUrl);
+  if (!href || !owned?.length) return null;
+  return <div className="open-tools"><a className="b b1" href={href} rel="noopener noreferrer">Open my tools</a><small>You may need to sign in once more.</small></div>;
+}
+
 export function Account({ hasSession, store, crmUrl }: { hasSession: boolean; store: StoreTool[] | null; crmUrl: string | null }) {
   const [view, setView] = useState<View>({ name: hasSession ? 'loading' : 'signed-out' });
   const [problem, setProblem] = useState('');
@@ -62,19 +69,19 @@ export function Account({ hasSession, store, crmUrl }: { hasSession: boolean; st
     else setProblem('Sign out did not work. Please try again.');
   }
 
+  const loaded = view.name === 'ready' && view.installed.status === 200;
+  const owned = loaded ? accountTools(view.installed.data, view.mine, store ?? []) : null;
   const [title, lead] = view.name === 'ready' ? [view.clinic, 'Your AV Suite account.'] : HEAD[view.name];
   const head = (
     <section className="ah"><div className="w">
       <div><h1>{title}</h1><p className="lead">{lead}</p>{problem && <p role="status">{problem}</p>}</div>
       {view.name === 'signed-out' && <Link className="b b1" href="/login">Sign in</Link>}
       {view.name === 'crm' && crmUrl && <a className="b b1" href={crmUrl} rel="noopener noreferrer">Open the CRM</a>}
-      {view.name !== 'signed-out' && view.name !== 'loading' && <button type="button" className="b b2" onClick={() => void signOut()}>Sign out</button>}
+      {view.name !== 'signed-out' && view.name !== 'loading' && <div className="acts"><OpenTools crmUrl={crmUrl} owned={owned} /><button type="button" className="b b2" onClick={() => void signOut()}>Sign out</button></div>}
     </div></section>
   );
   if (view.name !== 'ready') return <>{head}<section className="w end" /></>;
 
-  const loaded = view.installed.status === 200;
-  const owned = loaded ? accountTools(view.installed.data, view.mine, store ?? []) : null;
   const keys = installedKeys(view.installed.data);
   const more = store && store.filter((tool) => !tool.productKey || !keys.includes(tool.productKey));
   return (

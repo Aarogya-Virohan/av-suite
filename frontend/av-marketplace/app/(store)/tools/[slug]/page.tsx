@@ -16,12 +16,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ToolPage({ params }: Props) {
   const { slug } = await params;
   const tools = await getTools();
-  if (!tools) return <main className="tv"><section className="ah"><div className="w"><Quiet list={null} /></div></section></main>;
+  if (!tools) return <main><section className="ah"><div className="w"><Quiet list={null} /></div></section></main>;
   const tool = tools.find((entry) => entry.slug === slug);
   if (!tool) notFound();
   return (
-    <main className="tv">
-      <section className="pic">
+    <main>
+      <section className={`pic${tool.dark ? ' dk' : ''}`}>
         <Picture image={tool.image} />
         <div className="buy">
           <h1>{tool.name}</h1><p>{tool.summary}</p>

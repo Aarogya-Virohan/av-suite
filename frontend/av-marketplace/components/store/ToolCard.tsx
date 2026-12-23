@@ -17,8 +17,8 @@ function followPointer(event: PointerEvent<HTMLElement>) {
 export function ToolCard({ tool, size }: { tool: StoreTool; size: 'third' | 'half' | 'full' }) {
   return (
     <article className={`t ${size}${tool.dark ? ' dk' : ''}`} onPointerMove={followPointer}>
-      <Picture image={tool.image} />
       <div className="h"><h3><Link href={`/tools/${tool.slug}`}>{tool.name}</Link></h3><p>{tool.summary}</p></div>
+      <Picture image={tool.image} />
       <div className="f">
         <span>{tool.comingSoon ? 'In development' : tool.price?.plan ?? 'Monthly plan'}<small>{tool.comingSoon ? 'Not on sale yet' : tool.price?.text ?? 'Price at launch'}</small></span>
         {tool.comingSoon ? <em className="soon">Coming soon</em> : <AddButton item={toolCartItem(tool)} />}

@@ -25,9 +25,9 @@ export default async function StoreLayout({ children }: Readonly<{ children: Rea
       <body>
         <CartProvider catalogue={cartCatalogue(tools, equipment)}>
           {banner && <Banner item={banner} />}
-          <SiteHeader preview={!launched} />
+          <SiteHeader />
           {children}
-          <SiteFooter />
+          <SiteFooter sites={siteItems && siteItems.websites} preview={!launched} />
         </CartProvider>
       </body>
     </html>

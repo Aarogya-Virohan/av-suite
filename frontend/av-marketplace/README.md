@@ -13,7 +13,7 @@ The public store (home, tools, equipment, blog), `/login` and `/account`.
 |---|---|---|
 | `BACKEND_API_URL` | server | API origin, without a path |
 | `NEXT_PUBLIC_API_URL` | browser, set before the build | API origin for sign-in and the newsletter. The API must list this website in `CORS_ORIGINS` |
-| `NEXT_PUBLIC_CRM_APP_URL` | set before the build | Address of the CRM, for the "Open the CRM" button |
+| `NEXT_PUBLIC_CRM_APP_URL` | set before the build | Address of the CRM, for the "Open my tools" and "Open the CRM" buttons |
 | `STORE_LAUNCHED` | server | `true` lets search engines in and hides the "sample content" labels |
 
 ## Run locally
