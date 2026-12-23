@@ -2,13 +2,196 @@ import jwt
 import pytest
 from datetime import datetime, timezone
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
 
 from app.core.config import settings
+from app.enums.permission import CapabilityScope
 from app.enums.document import DocumentCategory
 from app.enums.billing import InvoiceStatus
+from app.models.appointment import Appointment
 from app.models.billing import Invoice
 from app.models.document import PatientDocument
+from app.models.user_permission import UserPermission
+
+
+@pytest.mark.asyncio
+async def test_appointment_recycle_bin_lifecycle_preserves_scope_and_identity(
+    client,
+    db_session,
+    therapist_auth_headers,
+    auth_headers,
+):
+    """A therapist can delete their appointment; an authorized clinic admin restores it."""
+    therapist_claims = jwt.decode(
+        therapist_auth_headers["Authorization"].split(" ", 1)[1],
+        options={"verify_signature": False},
+    )
+    admin_claims = jwt.decode(
+        auth_headers["Authorization"].split(" ", 1)[1],
+        options={"verify_signature": False},
+    )
+    therapist_id = therapist_claims["sub"]
+    clinic_id = therapist_claims["clinic_id"]
+    assert admin_claims["clinic_id"] == clinic_id
+    db_session.add_all(
+        UserPermission(
+            user_id=UUID(therapist_id),
+            clinic_id=UUID(clinic_id),
+            capability_key=key,
+            scope=CapabilityScope.OWN,
+        )
+        for key in (
+            "appointments.create",
+            "appointments.view",
+            "appointments.delete",
+        )
+    )
+    await db_session.commit()
+
+    patient = await client.post(
+        f"{settings.API_V1_PREFIX}/patients",
+        json={
+            "first_name": "Recycle Appointment",
+            "last_name": "Lifecycle",
+            "phone": "9876501234",
+            "age": 35,
+        },
+        headers=auth_headers,
+    )
+    assert patient.status_code in (200, 201), patient.text
+    patient_id = patient.json()["data"]["id"]
+
+    scheduled_at = "2026-11-01T10:00:00Z"
+    created = await client.post(
+        f"{settings.API_V1_PREFIX}/appointments",
+        json={
+            "patient_id": patient_id,
+            "therapist_id": therapist_id,
+            "scheduled_at": scheduled_at,
+            "duration_minutes": 45,
+        },
+        headers=therapist_auth_headers,
+    )
+    assert created.status_code == 201, created.text
+    appointment = created.json()
+    appointment_id = appointment["id"]
+
+    # A second same-clinic appointment belongs to the admin and must remain
+    # outside the therapist's OWN-scoped list throughout this lifecycle.
+    other = await client.post(
+        f"{settings.API_V1_PREFIX}/appointments",
+        json={
+            "patient_id": patient_id,
+            "therapist_id": admin_claims["sub"],
+            "scheduled_at": "2026-11-02T10:00:00Z",
+            "duration_minutes": 30,
+        },
+        headers=auth_headers,
+    )
+    assert other.status_code == 201, other.text
+    other_id = other.json()["id"]
+
+    active = await client.get(
+        f"{settings.API_V1_PREFIX}/appointments", headers=therapist_auth_headers
+    )
+    assert active.status_code == 200, active.text
+    active_ids = [item["id"] for item in active.json()["items"]]
+    assert appointment_id in active_ids
+    assert other_id not in active_ids
+
+    deleted = await client.delete(
+        f"{settings.API_V1_PREFIX}/appointments/{appointment_id}",
+        headers=therapist_auth_headers,
+    )
+    assert deleted.status_code == 200, deleted.text
+
+    active_after_delete = await client.get(
+        f"{settings.API_V1_PREFIX}/appointments", headers=therapist_auth_headers
+    )
+    assert active_after_delete.status_code == 200, active_after_delete.text
+    assert appointment_id not in [item["id"] for item in active_after_delete.json()["items"]]
+
+    # Recycle-bin access is restricted to authorized staff. The owner can list
+    # and restore it; another clinic cannot see or restore this appointment.
+    denied_bin = await client.get(
+        f"{settings.API_V1_PREFIX}/recycle-bin",
+        params={"resource_type": "appointment"},
+        headers=therapist_auth_headers,
+    )
+    assert denied_bin.status_code == 403
+
+    recycle = await client.get(
+        f"{settings.API_V1_PREFIX}/recycle-bin",
+        params={"resource_type": "appointment"},
+        headers=auth_headers,
+    )
+    assert recycle.status_code == 200, recycle.text
+    matching = [item for item in recycle.json()["items"] if item["id"] == appointment_id]
+    assert len(matching) == 1
+    assert matching[0]["deleted_at"]
+    assert matching[0]["deleted_by"] == therapist_id
+
+    other_clinic = await client.post(
+        f"{settings.API_V1_PREFIX}/auth/register",
+        json={
+            "clinic_name": "Appointment Restore Isolation",
+            "email": f"appointment-restore-{uuid4().hex}@avtest.com",
+            "password": "Password123!",
+            "first_name": "Synthetic",
+            "last_name": "Admin",
+        },
+    )
+    assert other_clinic.status_code in (200, 201), other_clinic.text
+    foreign_headers = {
+        "Authorization": f"Bearer {other_clinic.json()['data']['access_token']}",
+        "Content-Type": "application/json",
+    }
+    foreign_bin = await client.get(
+        f"{settings.API_V1_PREFIX}/recycle-bin",
+        params={"resource_type": "appointment"},
+        headers=foreign_headers,
+    )
+    assert foreign_bin.status_code == 200, foreign_bin.text
+    assert appointment_id not in [item["id"] for item in foreign_bin.json()["items"]]
+    foreign_restore = await client.post(
+        f"{settings.API_V1_PREFIX}/recycle-bin/appointment/{appointment_id}/restore",
+        headers=foreign_headers,
+    )
+    assert foreign_restore.status_code == 404
+
+    restored = await client.post(
+        f"{settings.API_V1_PREFIX}/recycle-bin/appointment/{appointment_id}/restore",
+        headers=auth_headers,
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == appointment_id
+    assert restored.json()["restored"] is True
+
+    active_after_restore = await client.get(
+        f"{settings.API_V1_PREFIX}/appointments", headers=therapist_auth_headers
+    )
+    assert active_after_restore.status_code == 200, active_after_restore.text
+    matching_active = [
+        item for item in active_after_restore.json()["items"] if item["id"] == appointment_id
+    ]
+    assert len(matching_active) == 1
+    restored_appointment = matching_active[0]
+    assert restored_appointment["patient_id"] == appointment["patient_id"]
+    assert restored_appointment["therapist_id"] == therapist_id
+    assert restored_appointment["scheduled_at"].startswith(scheduled_at[:16])
+    assert restored_appointment["duration_minutes"] == 45
+
+    db_session.expire_all()
+    stored = await db_session.get(Appointment, UUID(appointment_id))
+    assert stored is not None
+    assert stored.clinic_id == UUID(clinic_id)
+    assert stored.therapist_id == UUID(therapist_id)
+    assert stored.deleted_at is None
+    assert await db_session.scalar(
+        select(func.count()).select_from(Appointment).where(Appointment.id == UUID(appointment_id))
+    ) == 1
 
 
 @pytest.mark.asyncio
