@@ -157,8 +157,10 @@ with the server's own total and never charged.
 }
 ```
 
-`already_active` holds product ids that are in use now but end within 7 days.
-The payment does not start later because of them; it can be shown as a note.
+`already_active` holds product ids that are in use now but did not block the
+checkout: they end within 7 days, or they are free access with an end date (see
+"Rules for an existing clinic"). The paid period does not start later because of
+them; it can be shown as a note.
 
 Then open Razorpay Checkout with `razorpay_subscription_id` and
 `razorpay_key_id`, and send its answer to the confirm route:
@@ -187,10 +189,21 @@ route gives the same answer for a new clinic.
   one is not changed.
 - One chosen tool in use for more than 7 more days, without an end date, or in a
   subscription that still collects money refuses the whole cart
-  (`ALREADY_ACTIVE`).
+  (`ALREADY_ACTIVE`, which names only the refused tools).
+- Exception for `tools` checkouts: free access with an end date. A tool in use
+  for more than 7 more days can still be bought when that access was not paid
+  for and ends within 28 days (monthly cart) or 365 days (yearly cart). Paid
+  access, access without an end date and longer free access stay refused, and so
+  does every tool in a subscription that still collects money. The Exercise
+  Library has two parts, the library and the prescription tool; each part with
+  more than 7 days left must meet this.
+- The paid period starts at once. Remaining free days are not added on top.
 - When a payment failed and the old subscription stopped, all its tools are
   bought again together (`TOOLS_MISSING` names the ones to add). The old
   subscription is cancelled after the new payment.
+- If a tool named by `TOOLS_MISSING` is itself `ALREADY_ACTIVE`, adding it does
+  not help. The way out: cancel the old subscription in My account, then buy
+  again.
 - One checkout is open per clinic. The same cart gives the same checkout back;
   another cart closes the unpaid one.
 
@@ -232,7 +245,7 @@ route gives the same answer for a new clinic.
 | Status | Code | `details` | What to do |
 |---|---|---|---|
 | 409 | ALREADY_ACTIVE | `tools`: `[{id, name}]` (empty `details` for a `plan_id`) | Remove these tools |
-| 409 | TOOLS_MISSING | `tools`: `[{id, name}]` | Offer to add them, or AV support |
+| 409 | TOOLS_MISSING | `tools`: `[{id, name}]` | Offer to add them. If one of them is then ALREADY_ACTIVE: cancel the old subscription in My account, then buy again. Or AV support |
 | 409 | CHECKOUT_IN_PROGRESS | | Try again in a moment |
 | 422 | BILLING_STATE_REQUIRED | `field`: billing_state | Ask for the state |
 | 401 / 403 | (existing login, role and suspended-clinic answers) | | Clinic admin only |
