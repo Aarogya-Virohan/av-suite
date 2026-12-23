@@ -159,8 +159,116 @@ def test_revision_sits_on_the_payments_revision_and_there_is_one_head():
     script = ScriptDirectory.from_config(AlembicConfig(str(BACKEND_DIR / "alembic.ini")))
     assert script.get_revision(REVISION).down_revision == PARENT
     # Later revisions chain on top (owneracc20261220); there is still one head.
-    assert len(script.get_heads()) == 1
     assert script.get_revision("owneracc20261220").down_revision == REVISION
+    assert script.get_revision("aether20261218").down_revision == "elnew20261223"
+    assert len(script.get_heads()) == 1
+    assert script.get_heads() == ["aetherrls20261223"]
+
+
+@pytest.mark.asyncio
+async def test_aether_rls_upgrade_downgrade_and_non_bypass_tenant_scope():
+    admin_dsn, name, url, dsn = await _make_db(_source())
+    role = f"aether_rls_test_{uuid.uuid4().hex[:10]}"
+    try:
+        _alembic(url, "upgrade", "head")
+        conn = await asyncpg.connect(dsn)
+        try:
+            status = await conn.fetch(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname='public' AND c.relname = ANY($1)",
+                [
+                    "aether_runtime_control",
+                    "aether_token_reservations",
+                    "aether_conversations",
+                    "aether_provider_leases",
+                ],
+            )
+            assert len(status) == 4
+            assert all(row["relrowsecurity"] and row["relforcerowsecurity"] for row in status)
+
+            clinic_a, clinic_b = await _clinic(conn), await _clinic(conn)
+            user_a, user_b = await _user(conn, clinic_a), await _user(conn, clinic_b)
+            reservation_id = uuid.uuid4()
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.aether_clinic_id', $1, true), "
+                    "set_config('app.aether_user_id', $2, true)",
+                    str(clinic_b),
+                    str(user_b),
+                )
+                await _insert(
+                    conn,
+                    "aether_token_reservations",
+                    {
+                        "id": reservation_id,
+                        "clinic_id": clinic_b,
+                        "user_id": user_b,
+                        "idempotency_key": uuid.uuid4(),
+                        "call_index": 0,
+                        "budget_day": datetime.now(timezone.utc).date(),
+                        "request_hash": "a" * 64,
+                        "reserved_tokens": 100,
+                        "state": "uncertain",
+                    },
+                )
+            await conn.execute(f'CREATE ROLE "{role}"')
+            await conn.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+            await conn.execute(f'GRANT SELECT ON aether_token_reservations TO "{role}"')
+            role_security = await conn.fetchrow(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1", role
+            )
+            assert not role_security["rolsuper"] and not role_security["rolbypassrls"]
+            await conn.execute(f'SET ROLE "{role}"')
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.aether_clinic_id', $1, true), "
+                    "set_config('app.aether_user_id', $2, true)",
+                    str(clinic_a),
+                    str(user_a),
+                )
+                hidden = await conn.fetchval(
+                    "SELECT count(*) FROM aether_token_reservations WHERE id=$1", reservation_id
+                )
+            assert hidden == 0
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('app.aether_clinic_id', $1, true), "
+                    "set_config('app.aether_user_id', $2, true)",
+                    str(clinic_b),
+                    str(user_b),
+                )
+                visible = await conn.fetchval(
+                    "SELECT count(*) FROM aether_token_reservations WHERE id=$1", reservation_id
+                )
+            assert visible == 1
+            await conn.execute("RESET ROLE")
+        finally:
+            await conn.close()
+
+        _alembic(url, "downgrade", "aether20261218")
+        conn = await asyncpg.connect(dsn)
+        try:
+            assert not await conn.fetchval(
+                "SELECT relrowsecurity FROM pg_class WHERE oid='aether_token_reservations'::regclass"
+            )
+        finally:
+            await conn.close()
+        _alembic(url, "upgrade", "head")
+    finally:
+        # Grants created in the temporary database make the test role own
+        # dependent ACL entries. Remove those before dropping the global role.
+        cleanup = await asyncpg.connect(dsn)
+        try:
+            await cleanup.execute(f'DROP OWNED BY "{role}"')
+        finally:
+            await cleanup.close()
+        admin = await asyncpg.connect(admin_dsn)
+        try:
+            await admin.execute(f'DROP ROLE IF EXISTS "{role}"')
+        finally:
+            await admin.close()
+        await _drop_db(admin_dsn, name)
 
 
 @pytest.mark.asyncio
@@ -395,7 +503,7 @@ async def test_every_constraint_and_index_has_a_given_name(mfadb):
         names = {
             r[0]
             for r in await conn.fetch(
-                "SELECT conname FROM pg_constraint WHERE conrelid = ANY($1::regclass[])",
+                "SELECT conname FROM pg_constraint WHERE conrelid = ANY($1::regclass[]) AND contype <> 'n'",
                 list(NEW_TABLES),
             )
         }
