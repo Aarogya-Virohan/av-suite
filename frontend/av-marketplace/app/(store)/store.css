@@ -264,3 +264,22 @@ details p{color:var(--sub);margin-top:6px}
 .body aside b{font-size:19px}
 .body details{margin-top:8px}
 @media(max-width:560px){.art{padding-top:150px}}
+/* ---- banner, links in articles, sign-in ---- */
+.strip{display:flex;align-items:center;justify-content:space-between;gap:6px 20px;margin-top:10px;padding:4px 6px 4px 18px;border-radius:14px;background:var(--mist);font-size:14px}
+.strip a,.strip button{font-weight:600;color:var(--teal)}
+.strip button{flex:none;min-height:40px;padding:0 14px;border:0;background:none}
+.body a{color:var(--teal);font-weight:600;overflow-wrap:anywhere}
+.net .none{color:#bcd8d4;padding:0}
+.pn .none{padding:0}
+.pn>p{color:var(--sub)}
+.si{margin-bottom:12px;padding-bottom:clamp(48px,7vw,96px)}
+.si .w{align-items:start}
+.si .si-text{flex:1 1 320px}
+.si .pn{flex:0 1 460px;background:#fff}
+.si form,.si-list{display:grid;gap:14px}
+.si h2{margin:0}
+.si label{display:grid;gap:6px;font-weight:600}
+.si input{min-height:48px;border:0;border-radius:14px;padding:0 16px;background:#fff;box-shadow:inset 0 0 0 1px #07282c33;font-weight:400}
+.si .b{white-space:normal}
+.si-note{min-height:1.6em;margin-top:14px}
+@media(max-width:700px){.si .pn{flex-basis:100%}}

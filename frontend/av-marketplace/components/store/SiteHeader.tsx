@@ -11,14 +11,14 @@ const links = [
   { href: '/#questions', label: 'Help', match: '' },
 ];
 
-export function SiteHeader() {
+export function SiteHeader({ preview }: { preview: boolean }) {
   const { count, open } = useCart();
   const path = usePathname();
   return (
     <>
       <nav className="w sites" aria-label="Our websites">
         <Link href="/#websites">Aarogya Virohan</Link><b>Marketplace</b><Link href="/#websites">Evidence Sphere</Link>
-        <span>Preview with sample content</span>
+        {preview && <span>Preview with sample content</span>}
       </nav>
       <header className="site-header">
         <div className="bar">

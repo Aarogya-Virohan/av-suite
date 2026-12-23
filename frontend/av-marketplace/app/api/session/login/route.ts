@@ -1,58 +1,33 @@
-import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { getBackendApiUrl, privateJson, readJson } from '../../../../lib/server/backend';
+import { isSameOrigin, SESSION_COOKIE_NAME, sessionCookie, tokenSecondsLeft } from '../../../../lib/server/session';
+import { isRecord } from '../../../../lib/values';
 
-import {
-  backendErrorResponse,
-  getBackendApiUrl,
-  isRecord,
-  readJson,
-  SESSION_COOKIE_NAME,
-} from '../../../../lib/server/backend';
-
+/** Keeps a token the browser got from the API in an httpOnly cookie. */
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) return privateJson({ detail: 'Not allowed.' }, 403);
   const body: unknown = await request.json().catch(() => null);
-  if (
-    !isRecord(body)
-    || typeof body.email !== 'string'
-    || typeof body.password !== 'string'
-    || !body.email.trim()
-    || !body.password
-  ) {
-    return Response.json({ detail: 'Enter your email and password.' }, { status: 400 });
-  }
+  const token = isRecord(body) && typeof body.token === 'string' ? body.token : '';
+  if (tokenSecondsLeft(token) === null) return privateJson({ detail: 'Please sign in again.' }, 401);
 
+  let answer: Response;
   try {
-    const backendResponse = await fetch(getBackendApiUrl('auth/login'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ email: body.email, password: body.password }),
+    answer = await fetch(getBackendApiUrl('me'), {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
       cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
     });
-    const payload: unknown = await readJson(backendResponse);
-    if (!backendResponse.ok) {
-      return backendErrorResponse(backendResponse.status, payload);
-    }
-
-    const envelopeData = isRecord(payload) ? payload.data : null;
-    const token = isRecord(envelopeData) ? envelopeData.access_token : null;
-    if (typeof token !== 'string' || !token) {
-      return Response.json(
-        { detail: 'The platform returned an invalid sign-in response.' },
-        { status: 502 },
-      );
-    }
-
-    const response = NextResponse.json({ data: { authenticated: true } });
-    response.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-    });
-    return response;
   } catch {
-    return Response.json(
-      { detail: 'The platform service is unavailable. Check the backend configuration.' },
-      { status: 503 },
-    );
+    return privateJson({ detail: 'Not available right now.' }, 503);
   }
+  if (answer.status !== 200) {
+    // A 403 carries the reason (for example a password that has to be changed first).
+    if (answer.status === 403) return privateJson(await readJson(answer), 403);
+    return answer.status === 401 ? privateJson({ detail: 'Please sign in again.' }, 401) : privateJson({ detail: 'Not available right now.' }, 503);
+  }
+
+  const maxAge = tokenSecondsLeft(token);
+  if (maxAge === null) return privateJson({ detail: 'Please sign in again.' }, 401);
+  (await cookies()).set(SESSION_COOKIE_NAME, token, { ...sessionCookie, maxAge });
+  return privateJson({ data: { authenticated: true } });
 }
