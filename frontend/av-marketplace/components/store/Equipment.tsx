@@ -1,14 +1,16 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { image, type StoreProduct } from '../../data/store';
+import { productCartItem } from '../../lib/cart';
+import type { StoreProduct } from '../../lib/store-types';
 import { AddButton } from './Cart';
+import { Picture } from './Picture';
 
 function ProductCard({ product }: { product: StoreProduct }) {
   return (
     <article className="p">
-      <i><img src={image(product.image)} alt={product.name} loading="lazy" /></i>
-      <div><small>{product.category}</small><h3>{product.name}</h3><span>Price at launch<AddButton slug={product.slug} name={product.name} quiet /></span></div>
+      <i><Picture image={product.image} alt={product.image?.alt || product.name} loading="lazy" /></i>
+      <div><small>{product.category}</small><h3>{product.name}</h3><span>Price at launch<AddButton item={productCartItem(product)} quiet /></span></div>
     </article>
   );
 }
@@ -36,8 +38,8 @@ export function EquipmentRail({ products, children }: { products: StoreProduct[]
 export function EquipmentGrid({ products }: { products: StoreProduct[] }) {
   const [category, setCategory] = useState('All');
   const [brand, setBrand] = useState('All brands');
-  const categories = ['All', ...new Set(products.map((product) => product.category))];
-  const brands = ['All brands', ...new Set(products.map((product) => product.brand))];
+  const categories = ['All', ...new Set(products.map((product) => product.category).filter(Boolean))];
+  const brands = ['All brands', ...new Set(products.map((product) => product.brand).filter(Boolean))];
   const shown = products.filter((product) => (category === 'All' || product.category === category) && (brand === 'All brands' || product.brand === brand));
   return (
     <>

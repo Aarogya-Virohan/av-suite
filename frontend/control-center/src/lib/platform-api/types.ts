@@ -501,3 +501,6 @@ export interface Overview {
   usage_last_30_days: number;
   recent_audit: AuditLog[];
 }
+
+/* Marketplace (/platform/store) */
+export * from './store-types';

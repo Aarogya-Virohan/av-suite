@@ -1,15 +1,9 @@
-import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { privateJson } from '../../../../lib/server/backend';
+import { isSameOrigin, SESSION_COOKIE_NAME, sessionCookie } from '../../../../lib/server/session';
 
-import { SESSION_COOKIE_NAME } from '../../../../lib/server/backend';
-
-export async function POST() {
-  const response = NextResponse.json({ data: { authenticated: false } });
-  response.cookies.set(SESSION_COOKIE_NAME, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
-  return response;
+export async function POST(request: Request) {
+  if (!isSameOrigin(request)) return privateJson({ detail: 'Not allowed.' }, 403);
+  (await cookies()).set(SESSION_COOKIE_NAME, '', { ...sessionCookie, maxAge: 0 });
+  return privateJson({ data: { authenticated: false } });
 }

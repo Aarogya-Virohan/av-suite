@@ -1,25 +1,33 @@
 import type { Metadata } from 'next';
 import '@fontsource-variable/plus-jakarta-sans';
 import './store.css';
+import { Banner } from '../../components/store/Banner';
 import { CartProvider } from '../../components/store/Cart';
 import { SiteFooter } from '../../components/store/SiteFooter';
 import { SiteHeader } from '../../components/store/SiteHeader';
+import { cartCatalogue } from '../../lib/cart';
+import { getEquipment, getSiteItems, getTools, isLaunched } from '../../lib/server/store-api';
 
-export const metadata: Metadata = {
-  title: { default: 'Aarogya Virohan Marketplace', template: '%s | Aarogya Virohan Marketplace' },
-  description: 'Software and equipment for physiotherapy clinics.',
-  // Sample content for now. Remove at launch so search engines can list the site.
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: { default: 'Aarogya Virohan Marketplace', template: '%s | Aarogya Virohan Marketplace' },
+    description: 'Software and equipment for physiotherapy clinics.',
+    // Sample content until launch, so search engines must not list the site.
+    ...(await isLaunched() ? {} : { robots: { index: false, follow: false } }),
+  };
+}
 
-export default function StoreLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function StoreLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [tools, equipment, siteItems, launched] = await Promise.all([getTools(), getEquipment(), getSiteItems(), isLaunched()]);
+  const banner = siteItems?.banners[0];
   return (
     <html lang="en">
       <body>
-        <CartProvider>
+        <CartProvider catalogue={cartCatalogue(tools, equipment)}>
+          {banner && <Banner item={banner} />}
           <SiteHeader />
           {children}
-          <SiteFooter />
+          <SiteFooter sites={siteItems && siteItems.websites} preview={!launched} />
         </CartProvider>
       </body>
     </html>
