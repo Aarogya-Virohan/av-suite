@@ -55,10 +55,10 @@ export default async function HomePage() {
       </section>
 
       <section className="net" id="websites"><div className="w g">
-        <div><h2>More from Aarogya Virohan</h2><p className="lead">The same team, on its other websites.</p></div>
+        <div><h2>More from Aarogya Virohan</h2><p>The same team, on its other websites.</p></div>
         <Quiet list={sites} />
         {sites?.map((site) => {
-          const body = <><h3>{site.title}</h3><p>{site.text}</p><b>{site.url ? site.buttonLabel ?? 'Visit website' : 'Link coming soon'}</b></>;
+          const body = <><div><h3>{site.title}</h3><p>{site.text}</p></div><b>{site.url ? site.buttonLabel ?? 'Visit website' : 'Link coming soon'}</b></>;
           return site.url ? <a key={site.title} className="site" href={site.url} rel="noopener noreferrer">{body}</a> : <div key={site.title} className="site">{body}</div>;
         })}
       </div></section>

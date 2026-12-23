@@ -1,6 +1,6 @@
 // What /account shows, built from GET /marketplace/installed and /subscriptions/mine.
 import type { StoreImage, StoreTool } from './store-types';
-import { isRecord, text } from './values';
+import { isRecord, safeUrl, text } from './values';
 
 export interface AccountTool { key: string; name: string; image: StoreImage | null; note: string }
 
@@ -25,6 +25,14 @@ function paidUntil(mine: unknown): Map<string, string> {
     }
   }
   return dates;
+}
+
+/** The CRM page that lists every tool of the clinic, or null without an address. */
+export function toolsHomeUrl(crmUrl: string | null): string | null {
+  const address = safeUrl(crmUrl);
+  if (!address) return null;
+  const url = new URL(address);
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}/home`;
 }
 
 export interface Answer { status: number; data: unknown }
