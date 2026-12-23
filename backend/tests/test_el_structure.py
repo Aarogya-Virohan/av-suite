@@ -1,7 +1,8 @@
 """EL structure, Rx modes and Self-Epley side (EL-D-012..EL-D-016).
 
-- exercise_structure.py and the frozen data of revision e7c3a9f1b5d2 agree:
-  9 domains, 51 categories, same parent for every category, fixed ids.
+- exercise_structure.py and the frozen data agree: the 9 domains and 51
+  categories of revision e7c3a9f1b5d2 plus the 9 categories of revision
+  elnew20261223, same parent for every category, fixed ids.
 - New bank exercises: fixed ids, titles unique and not equal to an existing
   prod title, rx_mode values only PATIENT / CAREGIVER / BLOCKED, Self-Epley is
   the only row that needs a side.
@@ -48,6 +49,7 @@ API = settings.API_V1_PREFIX
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "alembic" / "versions" / "e7c3a9f1b5d2_el_structure_domains_categories_rx_mode.py"
 DATA = ROOT / "alembic" / "data" / "el_structure_20nov.py"
+NEW_DATA = ROOT / "alembic" / "data" / "el_new_20261223.py"
 
 
 def _load(path: Path, name: str):
@@ -65,9 +67,16 @@ async def test_structure_matches_migration_data() -> None:
     mig = _load(MIGRATION, "el_mig")
     assert mig.NAMESPACE == cats.CATEGORY_NAMESPACE
     assert tuple(data.DOMAINS) == st.DOMAIN_NAMES
-    assert len(st.DOMAIN_NAMES) == 9 and len(st.CATEGORY_NAMES) == 51
-    assert len(set(st.CATEGORY_NAMES)) == 51
-    assert [tuple(x) for x in data.CATEGORIES] == [(d, c) for d, cs in st.DOMAINS for c in cs]
+    assert len(st.DOMAIN_NAMES) == 9 and len(st.CATEGORY_NAMES) == 60
+    assert len(set(st.CATEGORY_NAMES)) == 60
+    new = _load(NEW_DATA, "el_new_data")
+    code = [(d, c) for d, cs in st.DOMAINS for c in cs]
+    assert new.CATEGORIES == code
+    # Without the 9 of elnew20261223 it is the November list, in the same order.
+    added = {n for g, n, _ in new.NEW_VALUES if g == "category"}
+    assert len(added) == 9
+    assert len(data.CATEGORIES) == 51
+    assert [tuple(x) for x in data.CATEGORIES] == [(d, c) for d, c in code if c not in added]
     for d, cs in st.DOMAINS:
         for c in cs:
             assert st.CATEGORY_PARENT[st.structure_id("category", c)] == st.structure_id("domain", d)
@@ -168,7 +177,7 @@ async def test_categories_endpoint_has_domain_and_parent(client: AsyncClient, db
     assert [g["key"] for g in groups][:3] == ["domain", "category", "joint_region"]
     assert [v["name"] for v in groups[0]["values"]] == list(st.DOMAIN_NAMES)
     cat_values = groups[1]["values"]
-    assert len(cat_values) == 51
+    assert len(cat_values) == 60
     body = next(v for v in cat_values if v["name"] == "Bodyweight")
     assert body["parent_id"] == str(st.structure_id("domain", "Strength & Power"))
     assert body["count"] >= 1

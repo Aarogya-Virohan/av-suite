@@ -417,7 +417,7 @@ async def test_defaults_and_delete_rules(mktdb):
 async def test_downgrade_is_refused_when_a_paid_order_exists(order):
     admin_dsn, name, url, dsn = await _make_db(_source())
     try:
-        _alembic(url, "upgrade", "head")
+        _alembic(url, "upgrade", REVISION)
         conn = await asyncpg.connect(dsn)
         try:
             await _order_item(conn, order_id=await _order(conn, **order))

@@ -276,6 +276,25 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-019] 538 new exercises, 9 categories, 4 filter values
+
+- **Date**: 2026-12-23
+- **Context**: The founders' sheet has 538 exercises that are not in the library (sha256 `4a10b722...`). Onkar 23 Dec: 67 rows waiting for the founders and 21 pelvic rows without pictures stay out; they are not in the input file.
+- **Decision**:
+  - Revision `elnew20261223` (after `mktstore20261223`) reads only `backend/alembic/data/el_new_20261223.py`, built by `backend/scripts/el_new/build_el_new.py`: global rows, free, no video, no side, `bank_key` = bank id.
+  - **Id rule for new bank exercises**: `uuid5(CATEGORY_NAMESPACE, "exercise:<bank id>")`, e.g. `exercise:MOB-HIP-02236-v1`, with the namespace of EL-D-005. Use it for every later bank import. The 1,404 rows of EL-D-012 keep their ids.
+  - A row with the same id and `bank_key` is already added and left alone. The same `bank_key` or the same title (case and spaces ignored) on any other global exercise, hidden ones too, stops the whole migration and names the rows.
+  - 9 new categories (60 in all), alphabetical inside their domain: Injury-prevention warm-ups, Paediatric condition-specific, Paediatric handling & positioning, Running retraining (Functional, Gait & ADL); Developmental motor skills, Postural reactions (Neuromuscular Control); Chest physiotherapy, NDT-informed handling, Therapist-assisted stretching (Therapist-applied Techniques).
+  - New filter values: position Running, Held by carer; equipment Rebounder, Bolster or wedge. Equipment "Toys", off since `eltags20261210`, is on again (same row). 184 filter values in all. Of the other values only `sort_order` changes.
+  - `body_part` from the sheet's joint region, only values the November rows use: Total body = Whole body, Hips = Hip, Cervical = Neck, Lumbar = Lower Back, Ankle and Foot = Ankle & Foot, Wrist and Hand = Hand, Core & pelvis and Pelvic floor = Pelvis, Legs = Balance & Gait (as the November gait rows); Shoulder, Thoracic, Knee, Elbow, Arms keep their name.
+  - Movement comes from the title rules only (`title_movements`): 129 titles match, 120 are written. 9 are left out (`MOVEMENT_DROP` in the generator, with the reason). Empty position, equipment, objective and movement cells stay empty.
+  - The dose prints in the dose table, so it is removed from 10 home descriptions; a repeated sentence is removed from 2 (`EDITS` in the generator). Numbers that belong to the technique, intensity or safety stay.
+  - The sheet's adult / child column is not written: the Age group filter has no values (10 Dec 2026).
+- **Rollback**: `alembic downgrade mktstore20261223` removes the links, values and exercises of this revision, switches "Toys" off and puts `sort_order` back. An exercise used in a prescription, a template or a clinic photo stays as HIDDEN; a new value a clinic put on its own exercise is switched off, not deleted. Upgrading again brings both back.
+- **Affected Files**: `backend/alembic/versions/20261223_el_new.py`, `backend/alembic/data/el_new_20261223.py`, `backend/scripts/el_new/build_el_new.py`, `app/services/exercise_structure.py`, `exercise_categories.py`, tests
+
+---
+
 ## [EL-D-020] Exercises done by the therapist go on a prescription, in an "In clinic" part
 
 - **Date**: 2026-12-23
