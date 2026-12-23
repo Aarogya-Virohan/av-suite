@@ -37,6 +37,20 @@ async def advisory_lock(session: AsyncSession, first: int, second: int) -> None:
         )
 
 
+async def set_aether_rls_scope(
+    session: AsyncSession, clinic_id: UUID, user_id: UUID
+) -> None:
+    """Set transaction-local tenant context used by Aether ledger policies."""
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(
+            text(
+                "SELECT set_config('app.aether_clinic_id', :clinic_id, true), "
+                "set_config('app.aether_user_id', :user_id, true)"
+            ),
+            {"clinic_id": str(clinic_id), "user_id": str(user_id)},
+        )
+
+
 async def assistant_enabled() -> bool:
     async with AsyncSessionLocal() as session:
         return bool(
@@ -48,24 +62,13 @@ async def assistant_enabled() -> bool:
 
 @asynccontextmanager
 async def enabled_response_guard() -> AsyncIterator[bool]:
-    """Serialize final answer delivery with changes to the singleton switch.
-
-    The row lock is acquired only after provider I/O and token settlement have
-    completed. Holding it while sending the short response gives switch-off and
-    answer delivery a clear database order. A read-only transaction is rolled
-    back on exit to release the lock without writing.
-    """
+    """Check the switch then close the database session before response send."""
     async with AsyncSessionLocal() as session:
-        await session.begin()
-        try:
-            enabled = await session.scalar(
-                select(AetherRuntimeControl.enabled)
-                .where(AetherRuntimeControl.id == 1)
-                .with_for_update()
-            )
-            yield bool(enabled)
-        finally:
-            await session.rollback()
+        enabled = await session.scalar(
+            select(AetherRuntimeControl.enabled).where(AetherRuntimeControl.id == 1)
+        )
+        await session.rollback()
+    yield bool(enabled)
 
 
 async def reserve_tokens(
@@ -82,6 +85,7 @@ async def reserve_tokens(
     budget_day = current.astimezone(BUDGET_TZ).date()
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             await advisory_lock(
                 session,
                 _lock_key(f"idempotency:{clinic_id}:{user_id}"),
@@ -110,26 +114,20 @@ async def reserve_tokens(
             control = await session.get(AetherRuntimeControl, 1)
             if control is None or not control.enabled:
                 raise RuntimeError("assistant_disabled")
-            uncertain = await session.scalar(
-                select(func.count())
-                .select_from(AetherTokenReservation)
-                .where(
-                    AetherTokenReservation.clinic_id == clinic_id,
-                    (AetherTokenReservation.state == "uncertain")
-                    | (
-                        (AetherTokenReservation.state == "reserved")
-                        & (
-                            AetherTokenReservation.created_at
-                            < current
-                            - timedelta(
-                                seconds=settings.AETHER_PROVIDER_TIMEOUT_SECONDS + 120
-                            )
-                        )
-                    ),
-                )
-            )
-            if uncertain:
-                raise RuntimeError("accounting_uncertain")
+            if call_index == 0:
+                questions_today = await session.scalar(
+                    select(func.count(func.distinct(AetherTokenReservation.idempotency_key)))
+                    .where(
+                        AetherTokenReservation.clinic_id == clinic_id,
+                        AetherTokenReservation.budget_day == budget_day,
+                        AetherTokenReservation.call_index == 0,
+                        AetherTokenReservation.state.in_(
+                            ("reserved", "settled", "uncertain", "refused")
+                        ),
+                    )
+                ) or 0
+                if questions_today >= settings.AETHER_DAILY_QUESTION_LIMIT:
+                    raise RuntimeError("question_budget_exhausted")
             usage = (
                 await session.scalar(
                     select(
@@ -141,10 +139,9 @@ async def reserve_tokens(
                                         AetherTokenReservation.actual_input_tokens
                                         + AetherTokenReservation.actual_output_tokens,
                                     ),
-                                    (
-                                        AetherTokenReservation.state.in_(
-                                            ("reserved", "uncertain")
-                                        ),
+                                    (AetherTokenReservation.state.in_(
+                                        ("reserved", "uncertain")
+                                    ),
                                         AetherTokenReservation.reserved_tokens,
                                     ),
                                     else_=0,
@@ -196,6 +193,7 @@ async def record_refused_request(
     current = now or datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             await advisory_lock(
                 session,
                 _lock_key(f"idempotency:{clinic_id}:{user_id}"),
@@ -216,13 +214,33 @@ async def record_refused_request(
                     if existing.request_hash != request_hash
                     else "duplicate_idempotency"
                 )
+            current = now or datetime.now(timezone.utc)
+            budget_day = current.astimezone(BUDGET_TZ).date()
+            await advisory_lock(
+                session,
+                _lock_key(str(clinic_id)),
+                _lock_key(f"{clinic_id}:{budget_day}"),
+            )
+            questions_today = await session.scalar(
+                select(func.count(func.distinct(AetherTokenReservation.idempotency_key)))
+                .where(
+                    AetherTokenReservation.clinic_id == clinic_id,
+                    AetherTokenReservation.budget_day == budget_day,
+                    AetherTokenReservation.call_index == 0,
+                    AetherTokenReservation.state.in_(
+                        ("reserved", "settled", "uncertain", "refused")
+                    ),
+                )
+            ) or 0
+            if questions_today >= settings.AETHER_DAILY_QUESTION_LIMIT:
+                raise RuntimeError("question_budget_exhausted")
             session.add(
                 AetherTokenReservation(
                     clinic_id=clinic_id,
                     user_id=user_id,
                     idempotency_key=idempotency_key,
                     call_index=0,
-                    budget_day=current.astimezone(BUDGET_TZ).date(),
+                    budget_day=budget_day,
                     request_hash=request_hash,
                     reserved_tokens=0,
                     state="refused",
@@ -231,10 +249,16 @@ async def record_refused_request(
 
 
 async def settle_tokens(
-    reservation_id: UUID, input_tokens: int | None, output_tokens: int | None
+    reservation_id: UUID,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    *,
+    clinic_id: UUID,
+    user_id: UUID,
 ) -> bool:
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             reservation = await session.scalar(
                 select(AetherTokenReservation)
                 .where(AetherTokenReservation.id == reservation_id)
@@ -262,6 +286,7 @@ async def check_idempotency(
     clinic_id: UUID, user_id: UUID, key: UUID, request_hash: str
 ) -> None:
     async with AsyncSessionLocal() as session:
+        await set_aether_rls_scope(session, clinic_id, user_id)
         row = await session.scalar(
             select(AetherTokenReservation)
             .where(
@@ -279,9 +304,12 @@ async def check_idempotency(
             )
 
 
-async def release_pre_send(reservation_id: UUID) -> None:
+async def release_pre_send(
+    reservation_id: UUID, *, clinic_id: UUID, user_id: UUID
+) -> None:
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             await session.execute(
                 update(AetherTokenReservation)
                 .where(
@@ -292,9 +320,12 @@ async def release_pre_send(reservation_id: UUID) -> None:
             )
 
 
-async def mark_uncertain(reservation_id: UUID) -> None:
+async def mark_uncertain(
+    reservation_id: UUID, *, clinic_id: UUID, user_id: UUID
+) -> None:
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             await session.execute(
                 update(AetherTokenReservation)
                 .where(
@@ -359,6 +390,7 @@ async def admit_conversation(
     current = now or datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             await advisory_lock(
                 session,
                 _lock_key(str(clinic_id)),
@@ -440,6 +472,7 @@ async def release_conversation(
     now = datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            await set_aether_rls_scope(session, clinic_id, user_id)
             row = await session.scalar(
                 select(AetherConversation)
                 .where(
@@ -464,6 +497,10 @@ async def cleanup_expired() -> dict[str, int]:
     cutoff = datetime.now(timezone.utc) - CLEANUP_GRACE
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            if session.get_bind().dialect.name == "postgresql":
+                await session.execute(
+                    text("SELECT set_config('app.aether_maintenance', 'true', true)")
+                )
             conv = await session.execute(
                 delete(AetherConversation).where(
                     AetherConversation.expires_at < cutoff,
@@ -479,7 +516,7 @@ async def cleanup_expired() -> dict[str, int]:
                     AetherProviderLease.expires_at < cutoff
                 )
             )
-            # Only reconciled and released rows are eligible; unresolved accounting is permanent.
+            # Old unresolved rows remain as an audit ledger but do not consume a later day.
             token = await session.execute(
                 delete(AetherTokenReservation).where(
                     AetherTokenReservation.created_at

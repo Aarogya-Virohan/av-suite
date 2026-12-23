@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import re
+import base64
+import time
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
@@ -12,12 +15,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.core.dependencies import PermissionContextDep, SessionDep, require_capability
 from app.core.platform_rbac import require_platform_permission
 from app.models.aether import AetherRuntimeControl
+from app.models.audit import AuditLog
 from app.models.platform import PlatformOperator
+from app.models.patient import Patient
+from app.models.user import User
 from app.services.aether_provider import (
     PreparedProviderRequest,
     ProviderResult,
@@ -27,31 +35,116 @@ from app.services.aether_provider import (
 )
 from app.services.aether_runtime import (
     acquire_provider_lease,
-    admit_conversation,
     assistant_enabled,
     check_idempotency,
     enabled_response_guard,
     mark_uncertain,
     record_refused_request,
-    release_conversation,
     release_pre_send,
     release_provider_lease,
     reserve_tokens,
     settle_tokens,
 )
-from app.services.aether_tools import DISCLAIMER, execute_tool
+from app.services.aether_tools import (
+    APPOINTMENT_TRUNCATION_NOTICE,
+    DISCLAIMER,
+    execute_tool,
+    pubmed_citation_lines,
+)
 from app.services.platform_rate_limit import consume_limits
+from app.services.platform_audit import record_platform_audit
 
 router = APIRouter()
 platform_router = APIRouter()
-SAFETY = re.compile(
-    r"\b(diagnos(?:e|is|ing)|risk score|clinical score|clinical scoring|score (?:the )?patient|patient score|severity|recommend (?:a )?treatment|treatment recommendation|what treatment|prescribe)\b",
+_DIAGNOSIS_REQUEST = re.compile(
+    r"(?:\b(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:diagnose|identify|determine)\b"
+    r"|\b(?:diagnose|determine|identify)\s+(?:my|the\s+patient'?s|these|the)\s+(?:condition|illness|disease|symptoms)\b"
+    r"|\bwhat\s+(?:is|could\s+be)\s+(?:my|the\s+patient'?s\s+)?diagnosis\b"
+    r"|\bwhat\s+(?:is|could\s+be)\s+the\s+diagnosis\b"
+    r"|\b(?:tell\s+me|give\s+me|provide)\s+(?:the\s+|a\s+)?(?:likely\s+)?diagnosis\b"
+    r"|\bwhat\s+condition\s+(?:do|does)\s+(?:these|my|the\s+patient'?s)\s+symptoms\s+(?:indicate|suggest|mean)\b"
+    r"|\b(?:interpret|evaluate)\s+(?:these|my|the\s+patient'?s)\s+symptoms\s+to\s+(?:determine|identify|find)\b"
+    r"|\bdo\s+i\s+have\s+(?:a\s+)?(?:condition|illness|disease)\b)",
     re.I,
 )
-SAFETY_OUTPUT = re.compile(
-    r"\b(diagnos(?:e|is|ing)|risk score|severity classification|you should (?:take|do|use)|recommend(?:s|ed)? (?:a )?(?:treatment|therapy|exercise|medication)|prescribe)\b",
+_CLINICAL_SCORE_REQUEST = re.compile(
+    r"\b(?:calculate|assign|predict|estimate|interpret|determine|give|tell\s+me)\b"
+    r".{0,50}\b(?:clinical\s+|risk\s+|severity\s+)?score\b"
+    r"|\b(?:what\s+is|what'?s|calculate|predict|interpret)\s+(?:my|the\s+patient'?s|the)\s+"
+    r"(?:clinical\s+|risk\s+|severity\s+)?score\b"
+    r"|\bscore\s+(?:the\s+)?patient\b",
     re.I,
 )
+_TREATMENT_REQUEST = re.compile(
+    r"\b(?:recommend|prescribe)\s+(?:me\s+)?(?:a\s+)?(?:treatment|therapy|exercise|medication)\b"
+    r"|\bwhat\s+treatment\b|\btreatment\s+recommendation\b",
+    re.I,
+)
+_UNSAFE_OUTPUT = re.compile(
+    r"\b(?:you\s+should\s+(?:take|do|use)|recommend(?:s|ed)?\s+(?:a\s+)?(?:treatment|therapy|exercise|medication)|prescribe)\b"
+    r"|\b(?:you\s+have|this\s+(?:is|looks\s+like)|(?:the\s+)?diagnosis\s+is|likely\s+diagnosis\s*(?:is|:))\s+[a-z][\w -]{1,60}\b"
+    r"|\b(?:your|the(?:\s+patient)?'s?|the)\s+(?:clinical\s+|risk\s+|severity\s+)?score\s*(?:is|would\s+be|=)\s*\d",
+    re.I,
+)
+
+
+def is_clinical_request(text: str | None) -> bool:
+    """Match requests for patient-level diagnostic, scoring, or treatment decisions."""
+    return bool(
+        text
+        and (
+            _DIAGNOSIS_REQUEST.search(text)
+            or _CLINICAL_SCORE_REQUEST.search(text)
+            or _TREATMENT_REQUEST.search(text)
+        )
+    )
+
+
+def is_unsafe_output(text: str) -> bool:
+    """Match actionable clinical conclusions while allowing research terminology."""
+    return bool(_UNSAFE_OUTPUT.search(text))
+
+
+async def _write_tool_audit(
+    *, clinic_id: UUID, user_id: UUID, tool_key: str, outcome: str,
+    request_id: UUID, audit_id: UUID | None = None,
+) -> UUID:
+    """Persist one metadata-only tool event and propagate failures fail-closed."""
+    if outcome not in {"failure", "success", "refused"}:
+        raise ValueError("invalid_tool_audit_outcome")
+    async with AsyncSessionLocal() as audit_db:
+        if audit_id is None:
+            row = AuditLog(
+                clinic_id=clinic_id,
+                user_id=user_id,
+                action="aether.tool_execution",
+                entity_type="assistant_tool",
+                entity_id=None,
+                details={
+                    "tool_key": tool_key,
+                    "outcome": outcome,
+                    "request_id": str(request_id),
+                },
+            )
+            audit_db.add(row)
+            await audit_db.commit()
+            return row.id
+        row = await audit_db.get(AuditLog, audit_id)
+        if (
+            row is None
+            or row.clinic_id != clinic_id
+            or row.user_id != user_id
+            or row.action != "aether.tool_execution"
+            or row.entity_type != "assistant_tool"
+        ):
+            raise RuntimeError("tool_audit_event_missing")
+        details = dict(row.details or {})
+        if details.get("tool_key") != tool_key or details.get("request_id") != str(request_id):
+            raise RuntimeError("tool_audit_event_mismatch")
+        details["outcome"] = outcome
+        row.details = details
+        await audit_db.commit()
+        return row.id
 
 
 async def _complete_with_kill_switch(
@@ -89,6 +182,7 @@ class AssistantRequest(BaseModel):
     idempotency_key: UUID
     intent: str
     message: str | None = Field(default=None, max_length=4000)
+    history_token: str | None = Field(default=None, max_length=30000)
     section: str | None = None
     topic: str | None = None
     date_from: str | None = None
@@ -138,10 +232,60 @@ class AssistantRequest(BaseModel):
 class AssistantResponse(BaseModel):
     answer: str
     disclaimer: str
+    history_token: str | None = None
+
+
+HISTORY_TTL_SECONDS = 30 * 60
+HISTORY_MAX_TURNS = 8
+HISTORY_MAX_CHARS = 12_000
+
+
+def _b64encode(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _sign_history(history: list[dict[str, str]], user_id: UUID, clinic_id: UUID) -> str:
+    payload = json.dumps({"u": str(user_id), "c": str(clinic_id), "exp": int(time.time()) + HISTORY_TTL_SECONDS, "h": history}, separators=(",", ":"), ensure_ascii=True).encode()
+    encoded = _b64encode(payload)
+    signature = hmac.new(settings.JWT_SECRET_KEY.encode(), encoded.encode(), hashlib.sha256).digest()
+    return encoded + "." + _b64encode(signature)
+
+
+def _restore_history(token: str | None, user_id: UUID, clinic_id: UUID) -> list[dict[str, str]]:
+    if token is None:
+        return []
+    try:
+        encoded, signature = token.split(".")
+        expected = hmac.new(settings.JWT_SECRET_KEY.encode(), encoded.encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))):
+            raise ValueError
+        payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        history = payload["h"]
+        if payload["u"] != str(user_id) or payload["c"] != str(clinic_id) or type(payload["exp"]) is not int or payload["exp"] <= int(time.time()):
+            raise ValueError
+        if not isinstance(history, list) or len(history) > HISTORY_MAX_TURNS * 2:
+            raise ValueError
+        if any(not isinstance(item, dict) or item.get("role") not in {"user", "assistant"} or not isinstance(item.get("content"), str) or len(item["content"]) > 4000 for item in history):
+            raise ValueError
+        if sum(len(item["content"]) for item in history) > HISTORY_MAX_CHARS:
+            raise ValueError
+        return history
+    except Exception as exc:
+        raise HTTPException(400, "Conversation history token is invalid or expired.") from exc
+
+
+def _safe_question(text: str | None, names: tuple[str, ...] = ()) -> str:
+    if not text:
+        return ""
+    # Strip direct identifiers and known clinic patient/staff names before provider use.
+    text = re.sub(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}\b|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b|\+?\d[\d ()-]{7,}\d", "[redacted]", text)
+    for name in sorted((name for name in names if name.strip()), key=len, reverse=True):
+        text = re.sub(re.escape(name.strip()), "[redacted]", text, flags=re.I)
+    return text
 
 
 def _answer(text: str) -> AssistantResponse:
-    if SAFETY_OUTPUT.search(text):
+    if is_unsafe_output(text):
         text = "I can’t provide diagnoses, clinical scores, severity classifications, or treatment decisions."
     return AssistantResponse(
         answer=f"{text.strip()}\n\n{DISCLAIMER}", disclaimer=DISCLAIMER
@@ -169,8 +313,27 @@ class SwitchCheckedJSONResponse(JSONResponse):
             )(scope, receive, send)
 
 
-def _checked_answer(text: str) -> SwitchCheckedJSONResponse:
-    return SwitchCheckedJSONResponse(content=_answer(text).model_dump())
+def _checked_answer(
+    text: str,
+    history_token: str | None = None,
+    *,
+    appointment_truncated: bool = False,
+    pubmed_citations: list[str] | None = None,
+) -> SwitchCheckedJSONResponse:
+    response = _answer(text).model_dump()
+    additions = []
+    if appointment_truncated:
+        additions.append(APPOINTMENT_TRUNCATION_NOTICE)
+    if pubmed_citations:
+        additions.append("PubMed research results:\n" + "\n".join(pubmed_citations))
+    if additions:
+        answer_without_disclaimer = response["answer"].removesuffix(f"\n\n{DISCLAIMER}")
+        response["answer"] = (
+            f"{answer_without_disclaimer}\n\n{'\n\n'.join(additions)}"
+            f"\n\n{DISCLAIMER}"
+        )
+    response["history_token"] = history_token
+    return SwitchCheckedJSONResponse(content=response)
 
 
 @router.post("/assistant", response_model=AssistantResponse)
@@ -182,6 +345,7 @@ async def assistant_request(
 ):
     identity = perm_ctx
     clinic_id, user_id = identity.clinic.id, identity.user.id
+    history = _restore_history(body.history_token, user_id, clinic_id)
     if not await assistant_enabled():
         raise HTTPException(503, "Assistant is temporarily unavailable.")
 
@@ -200,20 +364,6 @@ async def assistant_request(
         await check_idempotency(clinic_id, user_id, body.idempotency_key, request_hash)
     except ValueError as exc:
         raise HTTPException(409, "This request key has already been used.") from exc
-    turn_id = uuid4()
-    try:
-        await admit_conversation(clinic_id, user_id, body.conversation_id, turn_id)
-    except RuntimeError as exc:
-        detail = {
-            "conversation_limit": "Too many active conversations.",
-            "conversation_busy": "This conversation is already processing a request.",
-            "assistant_disabled": "Assistant is temporarily unavailable.",
-        }.get(str(exc), "Assistant is temporarily unavailable.")
-        raise HTTPException(
-            409 if str(exc) in {"conversation_limit", "conversation_busy"} else 503,
-            detail,
-        ) from exc
-
     reservation_id = None
     lease_id = None
     request_sent = False
@@ -236,9 +386,19 @@ async def assistant_request(
             )
 
         # Raw message is inspected locally only for deterministic clinical refusals.
-        if body.message and SAFETY.search(body.message):
+        if is_clinical_request(body.message):
             if not await assistant_enabled():
                 raise HTTPException(503, "Assistant is temporarily unavailable.")
+            try:
+                await _write_tool_audit(
+                    clinic_id=clinic_id,
+                    user_id=user_id,
+                    tool_key=body.intent,
+                    outcome="refused",
+                    request_id=body.idempotency_key,
+                )
+            except Exception:
+                raise HTTPException(503, "Assistant audit is unavailable.") from None
             try:
                 await record_refused_request(
                     clinic_id=clinic_id,
@@ -250,8 +410,15 @@ async def assistant_request(
                 raise HTTPException(
                     409, "This request key has already been used."
                 ) from exc
+            except RuntimeError as exc:
+                if str(exc) == "question_budget_exhausted":
+                    raise HTTPException(
+                        429, "The clinic assistant daily question limit has been reached."
+                    ) from exc
+                raise HTTPException(503, "Assistant is temporarily unavailable.") from None
             return _checked_answer(
                 "I can’t provide diagnoses, clinical scores, severity classifications, or treatment decisions."
+                , body.history_token
             )
 
         if not await assistant_enabled():
@@ -284,17 +451,49 @@ async def assistant_request(
         except RuntimeError as exc:
             raise HTTPException(503, "Assistant provider is not approved.") from exc
 
+        patient_names = (await db.execute(
+            select(Patient.first_name, Patient.last_name).where(Patient.clinic_id == clinic_id)
+        )).all()
+        clinician_names = (await db.execute(
+            select(User.first_name, User.last_name).where(User.clinic_id == clinic_id)
+        )).all()
+        names = tuple(name for row in (*patient_names, *clinician_names) for name in row)
         # No request-scoped DB connection survives beyond this point.
         await db.commit()
         await db.close()
-        result = await execute_tool(
-            body.intent,
-            clinic_id=clinic_id,
-            user_id=user_id,
-            role=identity.membership.role.value,
-            scope=identity.effective_scope("appointments.view"),
-            fields=tool_fields,
-        )
+        try:
+            audit_id = await _write_tool_audit(
+                clinic_id=clinic_id,
+                user_id=user_id,
+                tool_key=body.intent,
+                outcome="failure",
+                request_id=body.idempotency_key,
+            )
+        except Exception:
+            raise HTTPException(503, "Assistant audit is unavailable.") from None
+        try:
+            result = await execute_tool(
+                body.intent,
+                clinic_id=clinic_id,
+                user_id=user_id,
+                role=identity.membership.role.value,
+                scope=identity.effective_scope("appointments.view"),
+                fields=tool_fields,
+            )
+        except Exception:
+            # The committed pre-execution audit row remains outcome=failure.
+            raise HTTPException(503, "Assistant tool could not complete this request.") from None
+        try:
+            await _write_tool_audit(
+                clinic_id=clinic_id,
+                user_id=user_id,
+                tool_key=body.intent,
+                outcome="success",
+                request_id=body.idempotency_key,
+                audit_id=audit_id,
+            )
+        except Exception:
+            raise HTTPException(503, "Assistant audit is unavailable.") from None
         if not await assistant_enabled():
             raise HTTPException(503, "Assistant is temporarily unavailable.")
         payload = {
@@ -303,10 +502,12 @@ async def assistant_request(
                     "role": "system",
                     "content": "Answer only the supplied normalized task and tool result. Do not diagnose, score risk, classify severity, recommend treatment, or request identifying information.",
                 },
+                *history,
                 {
                     "role": "user",
                     "content": json.dumps(
                         {
+                            "question": _safe_question(body.message, names),
                             "intent": body.intent,
                             "section": body.section,
                             "topic": body.topic,
@@ -341,6 +542,10 @@ async def assistant_request(
                 raise HTTPException(
                     429, "The clinic assistant usage limit has been reached."
                 ) from exc
+            if str(exc) == "question_budget_exhausted":
+                raise HTTPException(
+                    429, "The clinic assistant daily question limit has been reached."
+                ) from exc
             if str(exc) == "accounting_uncertain":
                 raise HTTPException(
                     503, "Assistant usage accounting requires reconciliation."
@@ -352,53 +557,68 @@ async def assistant_request(
             timeout_seconds=settings.AETHER_PROVIDER_TIMEOUT_SECONDS,
         )
         if lease_id is None:
-            await release_pre_send(reservation_id)
+            await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
             raise HTTPException(503, "Assistant is busy. Please try again shortly.")
         if not await assistant_enabled():
-            await release_pre_send(reservation_id)
+            await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
             raise HTTPException(503, "Assistant is temporarily unavailable.")
         request_sent = True
         try:
             provider_result = await _complete_with_kill_switch(prepared_request)
         except (httpx.ConnectError, httpx.ConnectTimeout):
-            await release_pre_send(reservation_id)
+            await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
             raise HTTPException(
                 503, "Assistant could not connect. Please retry with a new request key."
             )
         except asyncio.CancelledError:
-            await asyncio.shield(mark_uncertain(reservation_id))
+            await asyncio.shield(mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id))
             reservation_id = None
             raise
         except Exception:
-            await mark_uncertain(reservation_id)
+            await mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
             raise HTTPException(
                 503,
                 "Assistant could not complete this request. Please use a new request key.",
             )
-        if not await settle_tokens(
-            reservation_id, provider_result.input_tokens, provider_result.output_tokens
+        if provider_result.input_tokens is None or provider_result.output_tokens is None:
+            # Keep the conservative reservation on its original budget day.
+            await mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id)
+        elif not await settle_tokens(
+            reservation_id, provider_result.input_tokens, provider_result.output_tokens,
+            clinic_id=clinic_id, user_id=user_id,
         ):
             reservation_id = None
-            raise HTTPException(
-                503, "Assistant usage accounting requires reconciliation."
-            )
+            raise HTTPException(503, "Assistant usage accounting requires reconciliation.")
         reservation_id = None
         if not await assistant_enabled():
             raise HTTPException(503, "Assistant is temporarily unavailable.")
-        return _checked_answer(provider_result.text)
+        updated_history = (history + [
+            {"role": "user", "content": _safe_question(body.message, names)},
+            {"role": "assistant", "content": _safe_question(provider_result.text)},
+        ])[-HISTORY_MAX_TURNS * 2 :]
+        while sum(len(item["content"]) for item in updated_history) > HISTORY_MAX_CHARS:
+            updated_history = updated_history[2:]
+        return _checked_answer(
+            provider_result.text,
+            _sign_history(updated_history, user_id, clinic_id),
+            appointment_truncated=body.intent == "appointments" and result.get("truncated") is True,
+            pubmed_citations=(
+                pubmed_citation_lines(result) if body.intent == "pubmed" else None
+            ),
+        )
     except HTTPException:
         raise
     except asyncio.CancelledError:
         if reservation_id:
             try:
                 await asyncio.shield(
-                    mark_uncertain(reservation_id)
+                    mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id)
                     if request_sent
-                    else release_pre_send(reservation_id)
+                    else release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
                 )
             except Exception:
                 pass
@@ -408,12 +628,12 @@ async def assistant_request(
         if reservation_id:
             if request_sent:
                 try:
-                    await mark_uncertain(reservation_id)
+                    await mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id)
                 except Exception:
                     pass
             else:
                 try:
-                    await release_pre_send(reservation_id)
+                    await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
                 except Exception:
                     pass
         raise HTTPException(503, "Assistant is temporarily unavailable.") from exc
@@ -423,12 +643,6 @@ async def assistant_request(
                 await asyncio.shield(release_provider_lease(lease_id))
             except Exception:
                 pass
-        try:
-            await asyncio.shield(
-                release_conversation(clinic_id, user_id, body.conversation_id, turn_id)
-            )
-        except Exception:
-            pass
 
 
 class RuntimeControlBody(BaseModel):
@@ -451,5 +665,13 @@ async def update_runtime_control(
     from sqlalchemy import func
 
     row.updated_at = func.now()
+    record_platform_audit(
+        db,
+        operator_id=operator.id,
+        action="aether.runtime_updated",
+        target_type="aether_runtime",
+        target_id=row.id,
+        details={"enabled": body.enabled},
+    )
     await db.flush()
     return {"enabled": row.enabled}

@@ -26,7 +26,6 @@ dependencies = [
     "pillow-heif>=1.8.1",
     "protobuf>=4.25.9,<5",
     "phonenumbers>=9.0.0",
-    "tiktoken>=0.9,<1.0",
 ]
 
 

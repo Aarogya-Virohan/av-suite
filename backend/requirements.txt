@@ -32,4 +32,3 @@ pypdf==6.21.4
 phonenumbers==9.0.45
 aiosqlite==0.22.1
 sentry-sdk[fastapi]==2.78.0
-tiktoken==0.14.0

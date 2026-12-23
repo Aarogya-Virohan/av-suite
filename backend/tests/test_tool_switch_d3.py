@@ -189,7 +189,10 @@ async def test_admin_can_switch_psychosocial_off_and_on_again(client: AsyncClien
     caps = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["capabilities"]
     assert all(caps[k] == "none" for k, t in TOOL_OF_KEY.items() if t == "psycho-social-screening")
 
-    on = await client.put(f"{API}/users/{admin_id}/tools", json={"tools": list(TOOL_KEYS)}, headers=headers)
+    # The assistant is intentionally unavailable while the platform switch is
+    # off in the shared test fixture; keep this round-trip focused on screening.
+    enabled_tools = [tool for tool in TOOL_KEYS if tool != "ai-assistant"]
+    on = await client.put(f"{API}/users/{admin_id}/tools", json={"tools": enabled_tools}, headers=headers)
     assert on.status_code == 200, on.text
     caps = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["capabilities"]
     assert caps["screening.assign"] == "all"

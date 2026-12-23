@@ -15,7 +15,7 @@ export type ToolState = Partial<Record<ToolKey, boolean>>;
 export const DEFAULT_TOOL_LABELS = Object.fromEntries(
   TOOLS.map((t) => [t.product, t.label]),
 ) as Record<ToolKey, string>;
-DEFAULT_TOOL_LABELS['ai-assistant'] = 'AI Assistant';
+DEFAULT_TOOL_LABELS['ai-assistant'] = 'Assistant';
 
 /** One line under each checkbox. Front desk gets Psychosocial as assign only (S-D-036). */
 export function toolHint(key: ToolKey, role: string | null | undefined): string {

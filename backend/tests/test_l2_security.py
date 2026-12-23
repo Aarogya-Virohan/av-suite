@@ -183,12 +183,12 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     assert owner["tools"]["exercise-library"] is True
 
     got = (await client.get(f"{API}/users/{uid}/tools", headers=headers)).json()["data"]
-    assert got["available"] == {t: True for t in TOOLS}
+    assert got["available"] == {t: t != "ai-assistant" for t in TOOLS}
     assert got["labels"] == {
         "psycho-social-screening": "Psychosocial Screening",
         "exercise-library": "Exercise Library",
         "posture-tool": "Posture Analysis",
-        "ai-assistant": "AI Assistant",
+        "ai-assistant": "Assistant",
     }
 
 

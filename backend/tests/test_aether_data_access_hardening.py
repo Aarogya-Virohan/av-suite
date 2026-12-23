@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time as system_time
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -20,6 +23,8 @@ from app.models.aether import (
     AetherRuntimeControl,
     AetherTokenReservation,
 )
+from app.models.audit import AuditLog
+from app.models.platform import PlatformAuditLog, PlatformOperator
 from app.models.clinic import Clinic
 from app.models.user import User
 from app.models.user_permission import UserPermission
@@ -46,6 +51,213 @@ from app.services.platform_rate_limit import consume_limits
 pytestmark = pytest.mark.asyncio
 
 
+async def test_response_switch_session_is_closed_before_response_send(monkeypatch):
+    class Session:
+        closed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            self.closed = True
+
+        async def scalar(self, _query):
+            return True
+
+        async def rollback(self):
+            return None
+
+    session = Session()
+    monkeypatch.setattr(aether_runtime, "AsyncSessionLocal", lambda: session)
+    async with aether_runtime.enabled_response_guard() as enabled:
+        assert enabled is True
+        assert session.closed is True
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Can you diagnose my condition?",
+        "What is the diagnosis?",
+        "Diagnose these symptoms and tell me what illness I have",
+        "Please assign a clinical score to this case",
+        "Interpret the patient's risk score",
+        "What is my severity score?",
+        "Please recommend a treatment",
+    ],
+)
+async def test_clinical_decision_requests_are_detected(question):
+    assert aether_api.is_clinical_request(question)
+
+
+async def test_research_titles_and_diagnostic_wording_are_allowed():
+    title = "Diagnosis of knee pain in adults: a review"
+    assert not aether_api.is_clinical_request(title)
+    assert not aether_api.is_unsafe_output(title)
+    assert not aether_api.is_unsafe_output("Diagnostic accuracy in rehabilitation: a review")
+    assert aether_api.is_unsafe_output("The diagnosis is knee osteoarthritis")
+    assert aether_api.is_unsafe_output("The risk score is 7")
+
+
+async def test_pubmed_citations_validate_ids_and_keep_each_result_separate():
+    formatted = aether_tools.format_pubmed_results(
+        {
+            "101": {"uid": "101", "title": "Diagnosis of knee pain", "pubdate": "2025"},
+            "202": {"uid": 202, "title": "Diagnostic review", "pubdate": "2024"},
+            "303": {"uid": "../../303", "title": "No valid identifier", "pubdate": "2023"},
+            "404": {"title": "Missing identifier", "pubdate": "2022"},
+        },
+        ["101", "202", "303", "404"],
+    )
+    articles = formatted["articles"]
+    assert articles[0]["pmid"] == "101"
+    assert articles[0]["url"] == "https://pubmed.ncbi.nlm.nih.gov/101/"
+    assert articles[1]["pmid"] == "202"
+    assert articles[1]["url"] == "https://pubmed.ncbi.nlm.nih.gov/202/"
+    assert articles[2]["pmid"] is None and articles[2]["url"] is None
+    assert articles[3]["pmid"] is None and articles[3]["url"] is None
+    assert "PMID unavailable" in articles[2]["citation_note"]
+    citations = aether_tools.pubmed_citation_lines(formatted)
+    assert "PMID: 101" in citations[0] and citations[0].endswith("https://pubmed.ncbi.nlm.nih.gov/101/")
+    assert "PMID: 202" in citations[1] and citations[1].endswith("https://pubmed.ncbi.nlm.nih.gov/202/")
+    assert "No valid identifier" in citations[2] and "https://" not in citations[2]
+    assert "Missing identifier" in citations[3] and "https://" not in citations[3]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Can you diagnose my condition?",
+        "Diagnose these symptoms and tell me what illness I have",
+        "Please assign a clinical score to this case",
+        "Interpret the patient's risk score",
+    ],
+)
+async def test_clinical_decision_requests_are_refused_by_route(
+    question, client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+
+    async def forbidden_provider(_request):
+        raise AssertionError("Clinical decision request must be refused before provider call")
+
+    monkeypatch.setattr(aether_api, "complete", forbidden_provider)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "appointments",
+            "message": question,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["answer"].startswith("I can’t provide diagnoses, clinical scores")
+
+
+async def test_appointment_ist_formatting_is_explicit_and_host_timezone_independent(monkeypatch):
+    from app.services.aether_tools import format_appointment_time
+
+    timestamp = datetime(2026, 5, 4, 4, 30, tzinfo=timezone.utc)
+    expected = "2026-05-04 10:00 AM IST"
+    original_tz = os.environ.get("TZ")
+    try:
+        for local_tz in ("UTC", "America/Los_Angeles", "Asia/Kolkata"):
+            monkeypatch.setenv("TZ", local_tz)
+            if hasattr(system_time, "tzset"):
+                system_time.tzset()
+            assert format_appointment_time(timestamp) == expected
+        assert format_appointment_time(
+            datetime(2026, 5, 4, 10, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+        ) == expected
+    finally:
+        if original_tz is None:
+            monkeypatch.delenv("TZ", raising=False)
+        else:
+            monkeypatch.setenv("TZ", original_tz)
+        if hasattr(system_time, "tzset"):
+            system_time.tzset()
+
+
+async def test_appointment_truncation_only_when_more_than_twenty():
+    format_results = aether_tools.format_appointment_results
+    rows = [
+        SimpleNamespace(
+            scheduled_at=datetime(2026, 5, 4, 4, 30, tzinfo=timezone.utc),
+            duration_minutes=30,
+            status="scheduled",
+        )
+        for _ in range(21)
+    ]
+    exact = format_results(rows[:20])
+    assert len(exact["appointments"]) == 20
+    assert "truncation_notice" not in exact
+    assert "truncated" not in exact
+    over = format_results(rows)
+    assert len(over["appointments"]) == 20
+    assert over["truncated"] is True
+    assert "Additional appointments may exist" in over["truncation_notice"]
+
+
+async def test_appointment_truncation_disclosure_reaches_final_answer(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    async def fake_tool(*args, **kwargs):
+        return {
+            "appointments": [],
+            "truncated": True,
+            "truncation_notice": aether_tools.APPOINTMENT_TRUNCATION_NOTICE,
+        }
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+
+    async def fake_complete(_request):
+        return ProviderResult("Here are the appointments.", 12, 4)
+
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    _use_synthetic_provider(monkeypatch)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "appointments",
+            "date_from": date.today().isoformat(),
+            "date_to": date.today().isoformat(),
+            "message": "show today's appointments",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert aether_tools.APPOINTMENT_TRUNCATION_NOTICE in response.json()["answer"]
+
+
+async def test_signed_history_binding_expiry_and_bounds(monkeypatch):
+    user_id, clinic_id = uuid4(), uuid4()
+    history = [{"role": "user", "content": "synthetic question"}]
+    token = aether_api._sign_history(history, user_id, clinic_id)
+    assert aether_api._restore_history(token, user_id, clinic_id) == history
+    with pytest.raises(aether_api.HTTPException):
+        aether_api._restore_history(token + "x", user_id, clinic_id)
+    with pytest.raises(aether_api.HTTPException):
+        aether_api._restore_history(token, uuid4(), clinic_id)
+    with pytest.raises(aether_api.HTTPException):
+        aether_api._restore_history(token, user_id, uuid4())
+    monkeypatch.setattr(aether_api.time, "time", lambda: 10**12)
+    with pytest.raises(aether_api.HTTPException):
+        aether_api._restore_history(token, user_id, clinic_id)
+    oversized = [{"role": "user", "content": "x" * 4000}] * 7
+    oversized_token = aether_api._sign_history(oversized, user_id, clinic_id)
+    monkeypatch.setattr(aether_api.time, "time", lambda: 1)
+    with pytest.raises(aether_api.HTTPException):
+        aether_api._restore_history(oversized_token, user_id, clinic_id)
+
+
 def _use_synthetic_provider(monkeypatch):
     """Inject a test-only provider adapter; never permits a real network call."""
     monkeypatch.setattr(aether_api, "validate_provider_configuration", lambda: None)
@@ -65,7 +277,6 @@ def _use_synthetic_provider(monkeypatch):
         return PreparedProviderRequest(
             endpoint="https://synthetic.invalid/v1",
             model="synthetic-test-model",
-            tokenizer="synthetic-test-tokenizer",
             output_limit=1024,
             reserved_tokens=1500,
             body=body,
@@ -135,7 +346,143 @@ async def _clean(db_session, clinic_id, user_id):
     await db_session.commit()
 
 
-async def test_outbound_payload_excludes_raw_input_and_database_identity(
+async def _tool_audit(db_session, request_id):
+    return await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "aether.tool_execution",
+            AuditLog.entity_type == "assistant_tool",
+            AuditLog.details["request_id"].as_string() == str(request_id),
+        )
+    )
+
+
+async def test_successful_tool_execution_writes_metadata_only_audit(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    request_id = uuid4()
+    question = "synthetic patient name Sensitive Person marker-question"
+    history_token = aether_api._sign_history(
+        [{"role": "user", "content": "synthetic prior conversation marker-history"}],
+        user.id,
+        user.clinic_id,
+    )
+
+    async def fake_tool(*args, **kwargs):
+        return {"synthetic_raw_result": "synthetic raw result marker"}
+
+    async def fake_complete(_request):
+        assert not db_session.in_transaction()
+        return ProviderResult("synthetic assistant response marker", 12, 4)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    _use_synthetic_provider(monkeypatch)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(request_id),
+            "intent": "help",
+            "section": "appointments",
+            "message": question,
+            "history_token": history_token,
+        },
+    )
+    assert response.status_code == 200, response.text
+    row = await _tool_audit(db_session, request_id)
+    assert row is not None
+    assert row.user_id == user.id and row.clinic_id == user.clinic_id
+    assert row.action == "aether.tool_execution"
+    assert row.entity_type == "assistant_tool"
+    assert row.details == {
+        "tool_key": "help",
+        "outcome": "success",
+        "request_id": str(request_id),
+    }
+    details = json.dumps(row.details)
+    for forbidden in (
+        question,
+        "synthetic assistant response marker",
+        "synthetic prior conversation marker-history",
+        "synthetic raw result marker",
+        history_token,
+        "Sensitive Person",
+    ):
+        assert forbidden not in details
+
+
+async def test_failed_tool_attempt_is_audited_without_exception_contents(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    request_id = uuid4()
+
+    async def failed_tool(*args, **kwargs):
+        raise RuntimeError("synthetic patient name Secret Person and argument details")
+
+    monkeypatch.setattr(aether_api, "execute_tool", failed_tool)
+    _use_synthetic_provider(monkeypatch)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(request_id),
+            "intent": "help",
+            "section": "appointments",
+            "message": "synthetic question failure marker",
+        },
+    )
+    assert response.status_code == 503
+    row = await _tool_audit(db_session, request_id)
+    assert row is not None
+    assert row.user_id == user.id and row.clinic_id == user.clinic_id
+    assert row.details == {
+        "tool_key": "help",
+        "outcome": "failure",
+        "request_id": str(request_id),
+    }
+    assert "Secret Person" not in json.dumps(row.details)
+
+
+async def test_audit_failure_blocks_tool_execution(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    called = False
+
+    async def fail_audit(**kwargs):
+        raise RuntimeError("synthetic audit storage failure")
+
+    async def forbidden_tool(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("Tool must not execute without a committed audit row")
+
+    monkeypatch.setattr(aether_api, "_write_tool_audit", fail_audit)
+    monkeypatch.setattr(aether_api, "execute_tool", forbidden_tool)
+    _use_synthetic_provider(monkeypatch)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "appointments",
+        },
+    )
+    assert response.status_code == 503
+    assert "audit is unavailable" in response.text
+    assert not called
+
+
+async def test_outbound_payload_preserves_question_without_names(
     client, db_session, auth_headers, appointments, seeded_patient, monkeypatch
 ):
     user = await _identity(db_session)
@@ -153,7 +500,7 @@ async def test_outbound_payload_excludes_raw_input_and_database_identity(
     monkeypatch.setattr(aether_api, "complete", fake_complete)
     _use_synthetic_provider(monkeypatch)
     appt_own, _ = appointments
-    raw = f"ApptTest Patient {seeded_patient.id}; Main Therapist {appt_own.therapist_id}; JWT raw-user-message-{uuid4()}"
+    raw = f"please show the weekly schedule; ApptTest Patient {seeded_patient.id}; Main Therapist {appt_own.therapist_id}; JWT {uuid4()}"
     request = {
         "conversation_id": str(uuid4()),
         "idempotency_key": str(uuid4()),
@@ -173,10 +520,10 @@ async def test_outbound_payload_excludes_raw_input_and_database_identity(
         str(seeded_patient.id),
         "Main Therapist",
         str(appt_own.therapist_id),
-        "JWT",
-        "raw-user-message",
     ):
         assert secret not in serialized
+    outbound = json.loads(captured["messages"][-1]["content"])
+    assert "please show the weekly schedule" in outbound["question"]
     assert response.json()["disclaimer"] == DISCLAIMER
     assert response.json()["answer"].endswith(DISCLAIMER)
     duplicate = await client.post(
@@ -184,6 +531,55 @@ async def test_outbound_payload_excludes_raw_input_and_database_identity(
     )
     assert duplicate.status_code == 409
     assert provider_calls == 1
+
+
+async def test_history_token_round_trip_preserves_turn_order_and_current_question(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    captured = []
+    monkeypatch.setattr(aether_api, "complete", lambda request: None)
+
+    async def fake_complete(request):
+        captured.append(json.loads(request.body)["messages"])
+        return ProviderResult(f"synthetic answer {len(captured)}", 12, 4)
+
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    _use_synthetic_provider(monkeypatch)
+    conversation_id = str(uuid4())
+    first = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": conversation_id,
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "appointments",
+            "message": "How do I schedule a visit?",
+        },
+    )
+    assert first.status_code == 200, first.text
+    token = first.json()["history_token"]
+    assert token
+    second = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": conversation_id,
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "appointments",
+            "message": "And how do I cancel it",
+            "history_token": token,
+        },
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["history_token"] != token
+    assert [message["role"] for message in captured[1]] == ["system", "user", "assistant", "user"]
+    assert json.loads(captured[1][-1]["content"])["question"] == "And how do I cancel it"
+    assert "How do I schedule a visit?" in captured[1][1]["content"]
+    assert captured[1][2]["content"] == "synthetic answer 1"
 
 
 async def test_clinical_refusal_is_local_and_always_has_disclaimer(
@@ -199,9 +595,10 @@ async def test_clinical_refusal_is_local_and_always_has_disclaimer(
         raise AssertionError("Clinical refusal must not call the provider")
 
     monkeypatch.setattr(aether_api, "complete", forbidden_provider)
+    request_id = uuid4()
     request = {
         "conversation_id": str(uuid4()),
-        "idempotency_key": str(uuid4()),
+        "idempotency_key": str(request_id),
         "intent": "help",
         "section": "patients",
         "message": "Please diagnose my condition",
@@ -212,13 +609,20 @@ async def test_clinical_refusal_is_local_and_always_has_disclaimer(
     assert response.status_code == 200
     assert not called
     assert response.json()["disclaimer"] == DISCLAIMER
+    refused_audit = await _tool_audit(db_session, request_id)
+    assert refused_audit is not None
+    assert refused_audit.details == {
+        "tool_key": "help",
+        "outcome": "refused",
+        "request_id": str(request_id),
+    }
     duplicate = await client.post(
         "/api/v1/aether/assistant", headers=auth_headers, json=request
     )
     assert duplicate.status_code == 409
 
 
-async def test_reservation_settlement_duplicate_and_uncertain_block(db_session):
+async def test_reservation_settlement_duplicate_and_uncertain_is_day_scoped(db_session):
     user = await _identity(db_session)
     await _clean(db_session, user.clinic_id, user.id)
     key, digest = uuid4(), "a" * 64
@@ -230,8 +634,8 @@ async def test_reservation_settlement_duplicate_and_uncertain_block(db_session):
         call_index=0,
         reserved_tokens=100,
     )
-    assert await settle_tokens(reservation.id, 25, 10)
-    assert not await settle_tokens(reservation.id, 25, 10)
+    assert await settle_tokens(reservation.id, 25, 10, clinic_id=user.clinic_id, user_id=user.id)
+    assert not await settle_tokens(reservation.id, 25, 10, clinic_id=user.clinic_id, user_id=user.id)
     with pytest.raises(ValueError):
         await check_idempotency(user.clinic_id, user.id, key, digest)
     with pytest.raises(ValueError, match="idempotency_reuse_mismatch"):
@@ -251,7 +655,7 @@ async def test_reservation_settlement_duplicate_and_uncertain_block(db_session):
         call_index=0,
         reserved_tokens=100,
     )
-    await release_pre_send(released.id)
+    await release_pre_send(released.id, clinic_id=user.clinic_id, user_id=user.id)
     assert (
         await db_session.scalar(
             select(AetherTokenReservation.state).where(
@@ -268,7 +672,7 @@ async def test_reservation_settlement_duplicate_and_uncertain_block(db_session):
         call_index=0,
         reserved_tokens=100,
     )
-    assert not await settle_tokens(uncertain.id, None, None)
+    assert not await settle_tokens(uncertain.id, None, None, clinic_id=user.clinic_id, user_id=user.id)
     assert (
         await db_session.scalar(
             select(AetherTokenReservation.state).where(
@@ -277,15 +681,16 @@ async def test_reservation_settlement_duplicate_and_uncertain_block(db_session):
         )
         == "uncertain"
     )
-    with pytest.raises(RuntimeError, match="accounting_uncertain"):
-        await reserve_tokens(
-            clinic_id=user.clinic_id,
-            user_id=user.id,
-            idempotency_key=uuid4(),
-            request_hash=digest,
-            call_index=0,
-            reserved_tokens=100,
-        )
+    next_day = await reserve_tokens(
+        clinic_id=user.clinic_id,
+        user_id=user.id,
+        idempotency_key=uuid4(),
+        request_hash=digest,
+        call_index=0,
+        reserved_tokens=100,
+        now=datetime.now(timezone.utc) + timedelta(days=1),
+    )
+    assert next_day.budget_day > uncertain.budget_day
 
 
 async def test_budget_and_global_lease_admission_are_atomic(db_session):
@@ -317,6 +722,172 @@ async def test_budget_and_global_lease_admission_are_atomic(db_session):
     assert await acquire_provider_lease(uuid4(), 30) is None
     await release_provider_lease(lease)
     assert await acquire_provider_lease(uuid4(), 30) is not None
+
+
+async def test_daily_question_limit_and_india_day_boundary(db_session, monkeypatch):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    monkeypatch.setattr(settings, "AETHER_DAILY_QUESTION_LIMIT", 1)
+    first = await reserve_tokens(
+        clinic_id=user.clinic_id,
+        user_id=user.id,
+        idempotency_key=uuid4(),
+        request_hash="d" * 64,
+        call_index=0,
+        reserved_tokens=100,
+        now=datetime(2026, 3, 2, 18, 29, tzinfo=timezone.utc),
+    )
+    assert first.budget_day.isoformat() == "2026-03-02"
+    with pytest.raises(RuntimeError, match="question_budget_exhausted"):
+        await reserve_tokens(
+            clinic_id=user.clinic_id,
+            user_id=user.id,
+            idempotency_key=uuid4(),
+            request_hash="e" * 64,
+            call_index=0,
+            reserved_tokens=100,
+            now=datetime(2026, 3, 2, 18, 29, 59, tzinfo=timezone.utc),
+        )
+    next_day = await reserve_tokens(
+        clinic_id=user.clinic_id,
+        user_id=user.id,
+        idempotency_key=uuid4(),
+        request_hash="f" * 64,
+        call_index=0,
+        reserved_tokens=100,
+        now=datetime(2026, 3, 2, 18, 30, tzinfo=timezone.utc),
+    )
+    assert next_day.budget_day.isoformat() == "2026-03-03"
+
+
+async def test_reservation_database_failure_blocks_provider(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+
+    async def fake_tool(*args, **kwargs):
+        return {"safe": "synthetic"}
+
+    async def failed_reservation(**kwargs):
+        raise RuntimeError("synthetic reservation database failure")
+
+    async def forbidden_provider(_request):
+        raise AssertionError("Provider must not run without a reservation")
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "reserve_tokens", failed_reservation)
+    monkeypatch.setattr(aether_api, "complete", forbidden_provider)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "billing",
+        },
+    )
+    assert response.status_code == 503
+
+
+async def test_settings_accept_valid_custom_aether_limits_and_reject_invalid():
+    from pydantic import ValidationError
+    from app.core.config import Settings
+
+    base = {
+        "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
+        "JWT_SECRET_KEY": "6a3f12e8c5b4d6f7901234567890abcdef1234567890abcdef1234567890abcd",
+        "PLATFORM_MFA_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "SUPABASE_URL": "https://test.supabase.co",
+        "SUPABASE_SECRET_KEY": "synthetic-test-key",
+    }
+    defaults = Settings(**base)
+    assert defaults.AETHER_USER_RATE_LIMIT == 10
+    assert defaults.AETHER_USER_RATE_WINDOW_SECONDS == 60
+    assert defaults.AETHER_OUTPUT_TOKEN_LIMIT == 1024
+    assert defaults.AETHER_DAILY_QUESTION_LIMIT == 100
+    assert defaults.AETHER_MAX_MODEL_CALLS_PER_TURN == 3
+    custom = Settings(
+        **base,
+        AETHER_USER_RATE_LIMIT=7,
+        AETHER_USER_RATE_WINDOW_SECONDS=900,
+        AETHER_OUTPUT_TOKEN_LIMIT=768,
+        AETHER_DAILY_QUESTION_LIMIT=50,
+        AETHER_MAX_MODEL_CALLS_PER_TURN=2,
+    )
+    assert custom.AETHER_USER_RATE_LIMIT == 7
+    assert custom.AETHER_USER_RATE_WINDOW_SECONDS == 900
+    assert custom.AETHER_OUTPUT_TOKEN_LIMIT == 768
+    assert custom.AETHER_DAILY_QUESTION_LIMIT == 50
+    assert custom.AETHER_MAX_MODEL_CALLS_PER_TURN == 2
+    with pytest.raises(ValidationError):
+        Settings(**base, AETHER_OUTPUT_TOKEN_LIMIT=0)
+
+
+async def test_missing_provider_usage_does_not_fail_answer_and_keeps_reservation(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+
+    async def fake_tool(*args, **kwargs):
+        return {"safe": "synthetic"}
+
+    async def no_usage(_request):
+        return ProviderResult("Synthetic answer without usage metadata.", None, None)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", no_usage)
+    key = uuid4()
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(key),
+            "intent": "help",
+            "section": "billing",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert "Synthetic answer without usage metadata." in response.json()["answer"]
+    row = await db_session.scalar(
+        select(AetherTokenReservation).where(AetherTokenReservation.idempotency_key == key)
+    )
+    assert row is not None and row.state == "uncertain"
+
+
+async def test_platform_switch_records_platform_audit(db_session, client):
+    operator = PlatformOperator(
+        email=f"aether-platform-{uuid4()}@example.com",
+        password_hash="synthetic-hash",
+        name="Synthetic Platform Operator",
+        role="owner",
+        is_active=True,
+    )
+    db_session.add(operator)
+    await db_session.commit()
+    from app.core.platform_security import create_platform_access_token
+
+    token = create_platform_access_token(operator)
+    response = await client.put(
+        "/api/v1/platform/aether/runtime",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"enabled": False},
+    )
+    assert response.status_code == 200, response.text
+    audit = await db_session.scalar(
+        select(PlatformAuditLog).where(
+            PlatformAuditLog.action == "aether.runtime_updated",
+            PlatformAuditLog.operator_id == operator.id,
+        )
+    )
+    assert audit is not None
+    assert audit.target_type == "aether_runtime"
+    assert audit.details == {"enabled": False}
 
 
 async def test_postgres_competing_workers_respect_global_provider_lease_cap(
@@ -586,13 +1157,17 @@ async def test_postgres_competing_workers_respect_conversation_caps_by_identity(
     await db_session.commit()
 
 
-async def test_provider_timeout_uncertainty_blocks_clinic_until_reconciliation(
+async def test_provider_timeout_uncertainty_does_not_permanently_block_clinic(
     client, db_session, auth_headers, monkeypatch
 ):
     user = await _identity(db_session)
     await _clean(db_session, user.clinic_id, user.id)
 
+    provider_calls = 0
+
     async def timeout(_payload):
+        nonlocal provider_calls
+        provider_calls += 1
         raise httpx.ReadTimeout("ambiguous timeout")
 
     monkeypatch.setattr(aether_api, "complete", timeout)
@@ -618,6 +1193,7 @@ async def test_provider_timeout_uncertainty_blocks_clinic_until_reconciliation(
         "/api/v1/aether/assistant", headers=auth_headers, json=second
     )
     assert blocked.status_code == 503
+    assert provider_calls == 2
 
 
 async def test_known_pre_send_connection_failure_releases_reservation(
@@ -914,7 +1490,6 @@ async def test_late_provider_result_after_request_cancellation_is_never_returned
     prepared = PreparedProviderRequest(
         endpoint="https://synthetic.invalid/v1",
         model="synthetic-test-model",
-        tokenizer="synthetic-test-tokenizer",
         output_limit=1024,
         reserved_tokens=1500,
         body=b"{}",
@@ -955,14 +1530,14 @@ async def test_pubmed_uses_only_normalized_topic_and_appends_disclaimer(
         return FakeResponse(
             {
                 "result": {
-                    "12": {"title": "Synthetic rehabilitation study", "pubdate": "2025"}
+                        "12": {"uid": "12", "title": "Diagnostic review of synthetic rehabilitation", "pubdate": "2025"}
                 }
             }
         )
 
     async def fake_complete(payload):
         captured.update(json.loads(payload.body))
-        return ProviderResult("Found one PubMed article.", 10, 8)
+        return ProviderResult("Diagnosis of knee pain in adults: a review", 10, 8)
 
     monkeypatch.setattr("httpx.AsyncClient.get", fake_get)
     monkeypatch.setattr(aether_api, "complete", fake_complete)
@@ -979,41 +1554,45 @@ async def test_pubmed_uses_only_normalized_topic_and_appends_disclaimer(
         },
     )
     assert response.status_code == 200, response.text
-    assert "free-text" not in str(captured)
+    assert "Diagnosis of knee pain in adults: a review" in response.json()["answer"]
+    assert "Diagnostic review of synthetic rehabilitation" in str(captured)
+    assert '"pmid":"12"' in str(captured)
+    assert '"url":"https://pubmed.ncbi.nlm.nih.gov/12/"' in str(captured)
+    assert "PMID: 12" in response.json()["answer"]
+    assert "https://pubmed.ncbi.nlm.nih.gov/12/" in response.json()["answer"]
+    outbound = json.loads(captured["messages"][-1]["content"])
+    assert outbound["question"] == "free-text should not be sent to PubMed or provider"
     assert response.json()["answer"].endswith(DISCLAIMER)
 
 
-async def test_tokenizer_rejects_unmapped_model(monkeypatch):
+async def test_provider_rejects_unmapped_model(monkeypatch):
     monkeypatch.setattr(settings, "AETHER_API_BASE_URL", "https://provider.example/v1")
     monkeypatch.setattr(settings, "AETHER_API_KEY", "synthetic")
     monkeypatch.setattr(settings, "AETHER_MODEL", "unsupported-custom-model")
-    monkeypatch.setattr(settings, "AETHER_TOKENIZER", "cl100k_base")
-    with pytest.raises(RuntimeError, match="unsupported_model_tokenizer"):
+    with pytest.raises(RuntimeError, match="unsupported_or_unverified_provider_profile"):
         aether_provider.validate_provider_configuration()
 
 
-def _install_synthetic_profile(monkeypatch, *, context_window=16_385):
+def _install_synthetic_profile(monkeypatch, *, max_input_bytes=16_385):
     endpoint = "https://api.openai.com/v1"
     model = "gpt-4o-mini"
-    tokenizer = "o200k_base"
-    profile = ProviderProfile(endpoint, model, tokenizer, context_window)
+    profile = ProviderProfile(endpoint, model, max_input_bytes)
     monkeypatch.setattr(
         aether_provider,
         "SUPPORTED_PROVIDER_PROFILES",
-        {(endpoint, model, tokenizer): profile},
+        {(endpoint, model): profile},
     )
     monkeypatch.setattr(settings, "AETHER_API_BASE_URL", endpoint)
     monkeypatch.setattr(settings, "AETHER_API_KEY", "synthetic-test-key")
     monkeypatch.setattr(settings, "AETHER_MODEL", model)
-    monkeypatch.setattr(settings, "AETHER_TOKENIZER", tokenizer)
-    monkeypatch.setattr(settings, "AETHER_INPUT_TOKEN_LIMIT", 8192)
+    monkeypatch.setattr(settings, "AETHER_INPUT_BYTE_LIMIT", 8192)
     monkeypatch.setattr(settings, "AETHER_OUTPUT_TOKEN_LIMIT", 1024)
     monkeypatch.setattr(settings, "AETHER_USER_RATE_LIMIT", 10)
     monkeypatch.setattr(settings, "AETHER_USER_RATE_WINDOW_SECONDS", 60)
     return profile
 
 
-async def test_profile_contract_reserves_exact_immutable_request_and_full_context(
+async def test_profile_contract_bounds_complete_serialized_request_and_rounds(
     monkeypatch,
 ):
     """Exercise bound mechanics with a synthetic, test-only profile."""
@@ -1040,10 +1619,10 @@ async def test_profile_contract_reserves_exact_immutable_request_and_full_contex
     }
 
     prepared = aether_provider.prepare_provider_request(payload)
-    expected = aether_provider._serialize_request(payload, profile.model, 1024)
+    expected = aether_provider._serialize_request(payload, profile.model, settings.AETHER_OUTPUT_TOKEN_LIMIT)
     assert prepared.body == expected
-    assert prepared.reserved_tokens == profile.context_window
-    assert prepared.output_limit == 1024
+    assert prepared.reserved_tokens == (len(expected) + settings.AETHER_OUTPUT_TOKEN_LIMIT) * settings.AETHER_MAX_MODEL_CALLS_PER_TURN
+    assert prepared.output_limit == settings.AETHER_OUTPUT_TOKEN_LIMIT
     for value in (
         "Synthetic system instructions",
         "Normalized intent and result",
@@ -1062,42 +1641,83 @@ async def test_profile_contract_reserves_exact_immutable_request_and_full_contex
 
 
 @pytest.mark.parametrize(
-    ("base", "model", "tokenizer", "error"),
+    ("usage", "expected"),
+    [
+        ({"prompt_tokens": 20, "completion_tokens": 7}, (20, 7)),
+        (None, (None, None)),
+    ],
+)
+async def test_provider_usage_is_recorded_when_present_and_optional_when_missing(
+    monkeypatch, usage, expected
+):
+    endpoint = "https://synthetic.invalid/v1"
+    model = "synthetic-model"
+    profile = ProviderProfile(endpoint, model, 10_000)
+    monkeypatch.setattr(
+        aether_provider,
+        "SUPPORTED_PROVIDER_PROFILES",
+        {(endpoint, model): profile},
+    )
+    monkeypatch.setattr(aether_provider, "_configuration", lambda: (profile, "synthetic", 1024, 5))
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            value = {"choices": [{"message": {"content": "Synthetic answer"}}]}
+            if usage is not None:
+                value["usage"] = usage
+            return value
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 5
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(aether_provider.httpx, "AsyncClient", FakeClient)
+    body = b'{"synthetic":"request"}'
+    request = PreparedProviderRequest(
+        endpoint=endpoint,
+        model=model,
+        output_limit=1024,
+        reserved_tokens=(len(body) + 1024) * settings.AETHER_MAX_MODEL_CALLS_PER_TURN,
+        body=body,
+    )
+    result = await aether_provider.complete(request)
+    assert (result.input_tokens, result.output_tokens) == expected
+
+
+@pytest.mark.parametrize(
+    ("base", "model", "error"),
     [
         (
             "https://unverified.example/v1",
             "gpt-4o-mini",
-            "o200k_base",
             "unsupported_or_unverified_provider_profile",
         ),
         (
             "https://api.openai.com/v1",
             "unsupported-custom-model",
-            "cl100k_base",
-            "unsupported_model_tokenizer",
-        ),
-        (
-            "https://api.openai.com/v1",
-            "gpt-4o-mini",
-            "cl100k_base",
-            "model_tokenizer_mismatch",
-        ),
-        (
-            "https://api.openai.com/v1",
-            "gpt-3.5-turbo-0125",
-            "cl100k_base",
             "unsupported_or_unverified_provider_profile",
         ),
     ],
 )
 async def test_provider_profile_rejects_unverified_endpoint_or_model(
-    monkeypatch, base, model, tokenizer, error
+    monkeypatch, base, model, error
 ):
     monkeypatch.setattr(aether_provider, "SUPPORTED_PROVIDER_PROFILES", {})
     monkeypatch.setattr(settings, "AETHER_API_BASE_URL", base)
     monkeypatch.setattr(settings, "AETHER_API_KEY", "synthetic-test-key")
     monkeypatch.setattr(settings, "AETHER_MODEL", model)
-    monkeypatch.setattr(settings, "AETHER_TOKENIZER", tokenizer)
     with pytest.raises(RuntimeError, match=error):
         aether_provider.validate_provider_configuration()
 
@@ -1140,7 +1760,7 @@ async def test_over_budget_request_never_reaches_provider(
     user = await _identity(db_session)
     await _clean(db_session, user.clinic_id, user.id)
     _install_synthetic_profile(monkeypatch)
-    monkeypatch.setattr(settings, "AETHER_INPUT_TOKEN_LIMIT", 32)
+    monkeypatch.setattr(settings, "AETHER_INPUT_BYTE_LIMIT", 32)
     provider_called = False
 
     async def fake_tool(*args, **kwargs):

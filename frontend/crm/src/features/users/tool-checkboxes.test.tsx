@@ -15,6 +15,7 @@ describe('ToolCheckboxes (CRM-6)', () => {
     expect(boxes.map((b) => b.id)).toEqual(['tool-psycho-social-screening', 'tool-exercise-library', 'tool-posture-tool', 'tool-ai-assistant']);
     expect(box('psycho-social-screening').checked).toBe(false);
     expect(box('posture-tool').checked).toBe(true);
+    expect(box('ai-assistant').checked).toBe(false);
     fireEvent.click(box('exercise-library'));
     expect(onChange).toHaveBeenCalledWith(['posture-tool', 'exercise-library']);
   });
@@ -24,12 +25,19 @@ describe('ToolCheckboxes (CRM-6)', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(screen.queryByText(/plan/i)).toBeNull();
   });
+  it('hides Assistant while the platform assistant switch is off', () => {
+    render(<ToolCheckboxes value={[]} onChange={() => {}} role="admin" available={{ 'ai-assistant': false }} />);
+    expect(box('ai-assistant')).toBeNull();
+    expect(screen.queryByText('Assistant')).toBeNull();
+  });
   it('uses the one set of tool names (D1)', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="therapist" />);
     expect(screen.getByText('Psychosocial Screening')).toBeTruthy();
     expect(screen.getByText('Exercise Library')).toBeTruthy();
     expect(screen.getByText('Posture Analysis')).toBeTruthy();
-    expect(screen.getByText('AI Assistant')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /Assistant/ })).toBeTruthy();
+    expect(screen.getByText('Assistant')).toBeTruthy();
+    expect(screen.queryByText(/Aether/i)).toBeNull();
   });
   it('marks Psychosocial as assign only for front desk', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="front_desk" />);
