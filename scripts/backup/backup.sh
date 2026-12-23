@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Nightly backup of the production database and both storage buckets.
+# Nightly backup of the production database and the storage buckets.
 #
-#   pg_dump (schema public)  +  buckets "documents" and "exercise-library"
+#   pg_dump (schema public)  +  buckets "documents", "exercise-library" and "marketplace"
 #   -> one tar -> encrypted with age (public key only) -> Cloudflare R2
 #
 # Keeps the newest 30 daily copies (daily/YYYY-MM-DD/) and the newest 12
@@ -21,7 +21,7 @@ umask 077
 
 KEEP_DAILY=30
 KEEP_MONTHLY=12
-BUCKETS=(documents exercise-library)
+BUCKETS=(documents exercise-library marketplace)
 PAGE_SIZE="${BACKUP_PAGE_SIZE:-1000}"
 
 log() { echo "backup: $*"; }
@@ -129,6 +129,7 @@ total_bytes=0
 
 for bucket in "${BUCKETS[@]}"; do
   list_file="$WORK/list-$bucket.txt"
+  mkdir -p "$STAGE/storage/$bucket"  # a bucket without files is fine
   list_bucket "$bucket" "" >"$list_file"
   listed="$(wc -l <"$list_file" | tr -d ' ')"
   downloaded=0
