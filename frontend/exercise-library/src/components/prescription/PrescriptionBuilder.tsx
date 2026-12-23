@@ -21,6 +21,7 @@ import { PatientPicker } from "./PatientPicker";
 import { AddPatientForm } from "./AddPatientForm";
 import { QuickPicks, addPhrase } from "./QuickPicks";
 import { setUnsavedPrescription } from "@/lib/unsaved";
+import { DEFAULT_PHYSIO_NOTES, guidanceFor, isClinicOnly, itemsKey, splitParts, toPayload } from "@/lib/rx-parts";
 
 interface PrescriptionBuilderProps {
   prescription: PrescriptionItem[];
@@ -33,10 +34,6 @@ interface PrescriptionBuilderProps {
   lockedPatientId?: string | null;
 }
 
-// Same text the builder has sent with every new prescription since the
-// start; now only the starting value of an editable field.
-const DEFAULT_PHYSIO_NOTES =
-  "Please follow sets and reps instructions carefully. Reach out if you feel acute discomfort.";
 const GUIDANCE_MAX = 2000;
 
 /** What was last saved, to tell "saved" from "changed since". */
@@ -44,25 +41,6 @@ interface SavedState {
   rxId: string;
   patientId: string;
   key: string;
-}
-
-function itemsKey(items: PrescriptionItem[], guidance: string): string {
-  return JSON.stringify([
-    items.map((i) => [i.exercise.id, i.sets, i.reps, i.hold, i.frequency, (i.note || "").trim(), i.side ?? ""]),
-    guidance.trim(),
-  ]);
-}
-
-function toPayload(items: PrescriptionItem[]) {
-  return items.map((i) => ({
-    exercise_id: i.exercise.id,
-    sets: i.sets,
-    reps: i.reps,
-    hold: i.hold,
-    frequency: i.frequency,
-    note: i.note?.trim() || undefined,
-    side: i.exercise.requiresSide ? i.side : undefined,
-  }));
 }
 
 const dateFmt = new Intl.DateTimeFormat("en-IN", {
@@ -95,13 +73,24 @@ export function PrescriptionBuilder({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saved, setSaved] = useState<SavedState | null>(null);
   const [busy, setBusy] = useState<"save" | "pdf" | "whatsapp" | null>(null);
-  const [guidance, setGuidance] = useState(DEFAULT_PHYSIO_NOTES);
+  const [guidanceText, setGuidanceText] = useState(DEFAULT_PHYSIO_NOTES);
+  // True once the doctor wrote in the field (or opened a text saved that way).
+  const [guidanceTyped, setGuidanceTyped] = useState(false);
   const [suggestions, setSuggestions] = useState<NoteSuggestions>({ notes: [], guidance: [] });
 
   const patientGender = patients.find((p) => p.id === patientId)?.gender ?? null;
   useEffect(() => {
     onPatientGender?.(patientGender);
   }, [patientGender, onPatientGender]);
+
+  const { home, clinic } = useMemo(() => splitParts(prescription), [prescription]);
+  const clinicOnly = isClinicOnly(prescription);
+  // What the field shows is what is saved (EL-D-020).
+  const guidance = guidanceFor(prescription, guidanceText, guidanceTyped);
+  const typeGuidance = (text: string) => {
+    setGuidanceText(text);
+    setGuidanceTyped(true);
+  };
 
   const key = useMemo(() => itemsKey(prescription, guidance), [prescription, guidance]);
   const editingRxId = saved && saved.patientId === patientId ? saved.rxId : null;
@@ -203,7 +192,9 @@ export function PrescriptionBuilder({
     }
     const savedGuidance = rx.physio_notes ?? "";
     onReplace(items);
-    setGuidance(savedGuidance);
+    setGuidanceText(savedGuidance);
+    // Guidance stored with in-clinic rows only was written by the doctor: keep it.
+    setGuidanceTyped(isClinicOnly(items));
     setSaved({ rxId: rx.id, patientId: rx.patient_id, key: itemsKey(items, savedGuidance) });
     setHistoryOpen(false);
     if (missing) toast.error(`${missing} exercise(s) in this prescription no longer exist in the library.`);
@@ -215,7 +206,8 @@ export function PrescriptionBuilder({
       if (!ok) return;
     }
     setSaved(null);
-    setGuidance(DEFAULT_PHYSIO_NOTES);
+    setGuidanceText(DEFAULT_PHYSIO_NOTES);
+    setGuidanceTyped(false);
     onReplace([]);
   };
 
@@ -226,11 +218,6 @@ export function PrescriptionBuilder({
     }
     if (prescription.length === 0) {
       toast.error("Add at least one exercise.");
-      return false;
-    }
-    const blocked = prescription.filter((i) => i.exercise.rxMode === "BLOCKED");
-    if (blocked.length) {
-      toast.error(`Remove ${blocked.map((i) => i.exercise.name).join(", ")}: therapist only, not for a home prescription.`);
       return false;
     }
     const gone = prescription.filter((i) => i.exercise.rxMode === "HIDDEN");
@@ -305,7 +292,7 @@ export function PrescriptionBuilder({
    * attached by hand; the message carries no link (L-4).
    */
   const handleWhatsApp = async () => {
-    if (!validate()) return;
+    if (clinicOnly || !validate()) return;
     // Opened now, inside the click, so the browser does not block it.
     const tab = window.open("", "_blank");
     setBusy("whatsapp");
@@ -445,18 +432,29 @@ export function PrescriptionBuilder({
         </div>
       ) : (
         <div className="-mr-2 min-h-0 flex-1 space-y-2.5 overflow-y-auto pb-4 pr-2">
-          <ol className="space-y-2.5">
-            {prescription.map((item, i) => (
-              <ExerciseRow
-                key={item.exercise.id}
-                index={i + 1}
-                item={item}
-                onChange={onChange}
-                onRemove={onRemove}
-                noteSuggestions={suggestions.notes}
-              />
-            ))}
-          </ol>
+          {[
+            { title: "At home", items: home },
+            { title: "In clinic", items: clinic },
+          ].map(
+            (part) =>
+              part.items.length > 0 && (
+                <section key={part.title} aria-label={part.title} className="space-y-2.5">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{part.title}</h3>
+                  <ol className="space-y-2.5">
+                    {part.items.map((item, i) => (
+                      <ExerciseRow
+                        key={item.exercise.id}
+                        index={i + 1}
+                        item={item}
+                        onChange={onChange}
+                        onRemove={onRemove}
+                        noteSuggestions={suggestions.notes}
+                      />
+                    ))}
+                  </ol>
+                </section>
+              )
+          )}
 
           <section className="space-y-2 rounded-2xl border border-line bg-card p-3.5 shadow-card">
             <label htmlFor="rx-guidance" className="block text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -467,7 +465,7 @@ export function PrescriptionBuilder({
               rows={3}
               maxLength={GUIDANCE_MAX}
               value={guidance}
-              onChange={(e) => setGuidance(e.target.value)}
+              onChange={(e) => typeGuidance(e.target.value)}
               placeholder="Shown on the PDF under the exercises (optional)"
               className="w-full resize-y rounded-[10px] border border-line bg-canvas/60 px-3 py-2 text-[13px] leading-relaxed text-ink placeholder:text-[#8a8fa6] transition-colors focus:border-grove focus:bg-card focus:outline-none focus:ring-2 focus:ring-grove/15"
             />
@@ -475,7 +473,7 @@ export function PrescriptionBuilder({
               label="Quick guidance"
               options={suggestions.guidance}
               current={guidance}
-              onPick={(phrase) => setGuidance((g) => addPhrase(g, /[.!?]$/.test(phrase) ? phrase : `${phrase}.`, " ", GUIDANCE_MAX))}
+              onPick={(phrase) => typeGuidance(addPhrase(guidance, /[.!?]$/.test(phrase) ? phrase : `${phrase}.`, " ", GUIDANCE_MAX))}
             />
           </section>
         </div>
@@ -515,12 +513,18 @@ export function PrescriptionBuilder({
         <button
           type="button"
           onClick={handleWhatsApp}
-          disabled={busy !== null || prescription.length === 0}
+          disabled={busy !== null || prescription.length === 0 || clinicOnly}
+          aria-describedby={clinicOnly ? "rx-whatsapp-why" : undefined}
           className="mt-2 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-grove/40 bg-card text-sm font-semibold text-grove transition-colors hover:bg-grove-wash disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy === "whatsapp" ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
           {busy === "whatsapp" ? "Preparing..." : "Send on WhatsApp"}
         </button>
+        {clinicOnly && (
+          <p id="rx-whatsapp-why" className="mt-1.5 text-center text-xs font-medium text-muted-foreground">
+            Nothing to do at home, so there is no home programme to send.
+          </p>
+        )}
       </div>
     </div>
   );

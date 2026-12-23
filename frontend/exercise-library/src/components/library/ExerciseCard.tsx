@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Exercise, PatientGender } from "@/types/exercise";
-import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, ShieldAlert, Users } from "lucide-react";
+import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, Stethoscope, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
 import { ExpandableText } from "@/components/library/ExpandableText";
 import { cn } from "@/lib/utils";
@@ -99,11 +99,8 @@ export function ExerciseCard({
                 </span>
               )}
               {exercise.rxMode === "BLOCKED" && (
-                <span
-                  title="Done by the therapist in the clinic. It cannot go on a home prescription."
-                  className="inline-flex items-center gap-1 rounded-md bg-danger-wash px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-danger"
-                >
-                  <ShieldAlert className="h-2.5 w-2.5" />
+                <span className="inline-flex items-center gap-1 rounded-md bg-info-wash px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-info">
+                  <Stethoscope className="h-2.5 w-2.5" />
                   Therapist only
                 </span>
               )}
@@ -120,6 +117,9 @@ export function ExerciseCard({
                 </span>
               )}
             </div>
+            {exercise.rxMode === "BLOCKED" && (
+              <p className="mt-1 text-xs text-muted-foreground">Done by the therapist in the clinic.</p>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -145,14 +145,6 @@ export function ExerciseCard({
               <Camera className="h-4 w-4" />
             </button>
           )}
-          {exercise.rxMode === "BLOCKED" ? (
-            <span
-              title="Therapist-applied or supervised in clinic. Not for home programmes."
-              className="flex h-10 sm:h-9 shrink-0 cursor-not-allowed items-center rounded-[10px] border border-line px-3 text-[12px] font-semibold text-muted-foreground"
-            >
-              Not for home
-            </span>
-          ) : (
           <button
             type="button"
             disabled={isAdded}
@@ -168,7 +160,6 @@ export function ExerciseCard({
             {isAdded ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             {isAdded ? "Added" : "Add"}
           </button>
-          )}
           </div>
         </div>
       </div>
