@@ -65,6 +65,8 @@ def read_entries(data: object) -> list[dict]:
         problems = []
         if not entry["slug"] or len(entry["slug"]) > 120 or entry["slug"] in slugs:
             problems.append("slug is empty, too long or repeated")
+        if entry["slug"].lower().startswith("cart-"):
+            problems.append("slugs starting with cart- are kept for carts of tools")
         if not entry["name"] or len(entry["name"]) > 255:
             problems.append("name is empty or too long")
         if entry["billing_period"] not in ("monthly", "yearly") or entry["billing_interval"] < 1:

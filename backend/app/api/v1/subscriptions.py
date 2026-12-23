@@ -21,13 +21,16 @@ from app.enums.user import UserRole
 from app.exceptions import BaseAppException
 from app.schemas.envelope import ResponseEnvelope
 from app.schemas.subscriptions import (
+    CartQuote,
     ClinicCheckoutBody,
     ConfirmBody,
     NewClinicCheckoutBody,
     PublicPlan,
+    QuoteBody,
+    ToolPrice,
 )
 from app.services.platform_rate_limit import consume_limits
-from app.services.subscriptions import checkout, plans, webhooks
+from app.services.subscriptions import cart, checkout, plans, webhooks
 from app.services.subscriptions.settings import require_config
 
 # Every route answers 503 PAYMENTS_NOT_AVAILABLE while payments are off.
@@ -35,6 +38,8 @@ router = APIRouter(dependencies=[Depends(require_config)])
 
 WINDOW = timedelta(minutes=15)
 LIMIT_PLANS_IP = 120
+LIMIT_PRICES_IP = 120
+LIMIT_QUOTE_IP = 120
 LIMIT_CHECKOUT_IP = 10
 LIMIT_CHECKOUT_EMAIL = 5
 LIMIT_CONFIRM_IP = 30
@@ -73,6 +78,19 @@ async def public_plans(request: Request, db: SessionDep):
             )
         )
     return {"data": out, "meta": {}}
+
+
+@router.get("/public/tool-prices", response_model=ResponseEnvelope[list[ToolPrice]])
+async def public_tool_prices(request: Request, db: SessionDep):
+    await _limit(("sub-prices-ip", trusted_client_ip(request), LIMIT_PRICES_IP))
+    return {"data": await cart.price_list(db), "meta": {}}
+
+
+@router.post("/public/quote", response_model=ResponseEnvelope[CartQuote])
+async def public_quote(body: QuoteBody, request: Request, db: SessionDep):
+    await _limit(("sub-quote-ip", trusted_client_ip(request), LIMIT_QUOTE_IP))
+    quote = await cart.price_cart(db, body.tools, body.billing_period)
+    return {"data": quote.view(), "meta": {}}
 
 
 @router.post("/public/checkout", response_model=ResponseEnvelope[dict[str, Any]], status_code=201)
