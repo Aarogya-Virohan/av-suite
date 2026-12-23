@@ -44,3 +44,14 @@ describe('exercise card description on a phone', () => {
     expect(card(exercise)).toMatch(/aria-expanded="false"[^>]*class="[^"]*min-h-10/);
   });
 });
+
+describe('an exercise the therapist does', () => {
+  it('has the normal Add button and a calm label', () => {
+    const html = card({ ...exercise, rxMode: 'BLOCKED' });
+    expect(html).toContain('aria-label="Add Bridge"');
+    expect(html).toContain('Therapist only');
+    expect(html).toContain('Done by the therapist in the clinic.');
+    expect(html).not.toContain('Not for home');
+    expect(html).not.toContain('danger');
+  });
+});

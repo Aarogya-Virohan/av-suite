@@ -19,7 +19,7 @@ export interface Exercise {
   isGlobal?: boolean;
   /** Ids of the categories the exercise carries (EL-D-005). */
   categoryIds?: string[];
-  /** How it may go on a home prescription (EL-D-013). BLOCKED = therapist only. */
+  /** How it goes on a prescription (EL-D-013). BLOCKED = done by the therapist, in the "In clinic" part (EL-D-020). */
   rxMode?: RxMode;
   /** The therapist must pick the affected side (EL-D-014, Self-Epley). */
   requiresSide?: boolean;

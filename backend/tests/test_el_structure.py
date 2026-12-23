@@ -7,7 +7,8 @@
   the only row that needs a side.
 - GET /exercises/categories lists Domain and Category first, and every
   category value carries its domain as parent_id.
-- POST / PATCH /prescriptions: BLOCKED exercise -> 422 and nothing saved;
+- POST / PATCH /prescriptions: BLOCKED exercise accepted (EL-D-020, more in
+  test_rx_clinic.py); HIDDEN -> 422 and nothing saved;
   requires_side without side -> 422; side saved for Self-Epley and dropped
   for any other exercise; CAREGIVER allowed.
 - PDF: side and "Caregiver-assisted" print on the card; the stop-pain line
@@ -185,33 +186,34 @@ async def test_categories_endpoint_has_domain_and_parent(client: AsyncClient, db
     assert [c["group_key"] for c in item["categories"]] == ["domain", "category"]
 
 
-async def test_blocked_exercise_refused_and_nothing_saved(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_blocked_accepted_hidden_refused_and_nothing_saved(client: AsyncClient, db_session: AsyncSession) -> None:
     _c, patient, headers = await _clinic(db_session)
     ok = await _ex(db_session, "Bridge")
     blocked = await _ex(db_session, "Thoracic central PA mobilisation", "BLOCKED")
+    hidden = await _ex(db_session, "Prone Y raise (seated)", "HIDDEN")
     before = await db_session.scalar(select(func.count()).select_from(Prescription))
+
+    r = await client.post(
+        f"{API}/prescriptions", headers=headers,
+        json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}, {"exercise_id": str(hidden)}]},
+    )
+    assert r.status_code == 422, r.text
+    assert "Prone Y raise (seated)" in r.text
+    assert await db_session.scalar(select(func.count()).select_from(Prescription)) == before
 
     r = await client.post(
         f"{API}/prescriptions", headers=headers,
         json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}, {"exercise_id": str(blocked)}]},
     )
-    assert r.status_code == 422, r.text
-    assert "Thoracic central PA mobilisation" in r.text
-    assert await db_session.scalar(select(func.count()).select_from(Prescription)) == before
-
-    # PATCH with a blocked item is refused too; the saved items stay.
-    r = await client.post(
-        f"{API}/prescriptions", headers=headers,
-        json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}]},
-    )
     assert r.status_code == 201, r.text
+    # PATCH with a hidden item is refused too; the saved items stay.
     rx_id = r.json()["data"]["id"]
     r = await client.patch(
-        f"{API}/prescriptions/{rx_id}", headers=headers, json={"items": [{"exercise_id": str(blocked)}]}
+        f"{API}/prescriptions/{rx_id}", headers=headers, json={"items": [{"exercise_id": str(hidden)}]}
     )
     assert r.status_code == 422, r.text
     r = await client.get(f"{API}/prescriptions/{rx_id}", headers=headers)
-    assert [i["exercise_id"] for i in r.json()["data"]["items"]] == [str(ok)]
+    assert [i["exercise_id"] for i in r.json()["data"]["items"]] == [str(ok), str(blocked)]
 
 
 async def test_side_rules_and_caregiver(client: AsyncClient, db_session: AsyncSession) -> None:
