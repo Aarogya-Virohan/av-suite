@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 SESSION_LIFE = timedelta(hours=24)
 ALREADY_ACTIVE_MARGIN = timedelta(days=7)
+# Free access that ends within this time does not block a cart. Never longer than
+# the period bought, so that nobody pays for days they already have.
+FREE_ACCESS_WITHIN = {"monthly": timedelta(days=28), "yearly": timedelta(days=365)}
 # last_error of a checkout closed because all its money was given back.
 REFUNDED = "REFUNDED"
 # Unpaid sign-ups of one email that a new attempt asks Razorpay about.
@@ -305,13 +308,19 @@ async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
 
 async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> list[str]:
     """For a cart of tools, which is stricter than a plan: no chosen tool may be
-    in use already, and a subscription that stopped collecting must be covered as
-    a whole. replacements.arm would leave a partly covered one running, and it
-    could charge again later. Returns the subscriptions to replace."""
+    in use already, except through free access that ends soon, and a subscription
+    that stopped collecting must be covered as a whole. replacements.arm would
+    leave a partly covered one running, and it could charge again later. Returns
+    the subscriptions to replace."""
     bought = set(quote.product_ids)
     lasting = set(
         await entitlements.active_products(
             db, clinic_id, quote.product_ids, beyond=ALREADY_ACTIVE_MARGIN
+        )
+    )
+    ending = set(
+        await entitlements.free_products_ending(
+            db, clinic_id, quote.product_ids, within=FREE_ACCESS_WITHIN[quote.billing_period]
         )
     )
     collecting: set[str] = set()
@@ -323,13 +332,12 @@ async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> l
             to_replace.append(subscription_id)
         else:
             collecting |= products
-    in_use = [
-        {"id": line.tool, "name": line.name}
-        for line in quote.lines
+    in_use = []
+    for line in quote.lines:
+        tool = set(cart.products_of(line.tool))
         # Half of a tool does not open it, but half of it may still be debited.
-        if set(cart.products_of(line.tool)) <= lasting
-        or set(cart.products_of(line.tool)) & collecting
-    ]
+        if (tool <= lasting and not tool <= ending) or tool & collecting:
+            in_use.append({"id": line.tool, "name": line.name})
     if in_use:
         raise _already_active(in_use)
     if missing:
@@ -540,11 +548,12 @@ async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutB
                 products = list(plan.product_ids)
                 if quote is not None:
                     to_replace = await _check_cart(db, clinic_id, quote)
-                lasting = await entitlements.active_products(
-                    db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
-                )
-                if len(lasting) == len(set(products)):
-                    raise _already_active()
+                else:
+                    lasting = await entitlements.active_products(
+                        db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
+                    )
+                    if len(lasting) == len(set(products)):
+                        raise _already_active()
                 already = await entitlements.active_products(db, clinic_id, products)
 
                 current = await db.scalar(

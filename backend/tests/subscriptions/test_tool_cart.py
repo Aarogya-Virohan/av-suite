@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -442,7 +443,7 @@ async def test_other_checks_come_before_the_plan(shop, fake):
 @pytest.mark.parametrize("days,status", [(None, 409), (8, 409), (6, 201), (-1, 201)])
 async def test_any_active_tool_is_refused(shop, days, status):
     clinic, headers = await shop.clinic()
-    await shop.entitle(clinic.id, POSTURE, days=days)
+    await shop.entitle(clinic.id, POSTURE, days=days, source="purchase")
     response = await buy(shop, headers, POSTURE, CRM)
     if status == 409:
         details = error(response, 409, "ALREADY_ACTIVE")
@@ -542,6 +543,147 @@ async def test_double_click_and_changed_cart(shop, fake):
     other = (await buy(shop, headers, PSY)).json()["data"]
     assert other["checkout_id"] != first["checkout_id"]
     assert (await shop.session(first["checkout_id"])).status == "expired"
+
+
+# --- free access with an end date -------------------------------------------------------
+
+
+async def yearly_prices():
+    for tool, paise in PRICES.items():
+        await set_price(tool, paise, period="yearly")
+
+
+@pytest.mark.parametrize("source", ["direct", "bundle"])
+async def test_free_access_does_not_block_buying(shop, fake, source):
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=12, source=source)
+    response = await buy(shop, headers, POSTURE)
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["already_active"] == [POSTURE]
+    # Nothing changes before the money.
+    assert (await shop.products(clinic.id))[POSTURE].source == source
+
+    sub_id = data["razorpay_subscription_id"]
+    session = await shop.session(data["checkout_id"])
+    payment_id = fake.pay(sub_id, amount=total(POSTURE))
+    answer = await shop.confirm(session, payment_id, headers=headers)
+    assert answer.json()["data"]["status"] == "ready"
+    row = (await shop.products(clinic.id))[POSTURE]
+    assert row.source == "purchase"
+    # The paid period and its grace; the free days are not added.
+    assert int(row.valid_until.timestamp()) == fake.subs[sub_id]["current_end"] + 7 * DAY
+    assert ids(error(await buy(shop, headers, POSTURE), 409, "ALREADY_ACTIVE")) == [POSTURE]
+
+
+@pytest.mark.parametrize(
+    "days,period,status",
+    [
+        (27.9, "monthly", 201), (28.1, "monthly", 409), (60, "monthly", 409),
+        (60, "yearly", 201), (364.9, "yearly", 201), (365.1, "yearly", 409),
+    ],
+)
+async def test_free_access_ends_within_the_paid_period(shop, days, period, status):
+    await yearly_prices()
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=days)
+    response = await buy(shop, headers, POSTURE, billing_period=period)
+    if status == 409:
+        assert ids(error(response, 409, "ALREADY_ACTIVE")) == [POSTURE]
+    else:
+        assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("period", ["monthly", "yearly"])
+@pytest.mark.parametrize("days,source", [(None, "direct"), (None, "bundle"), (12, "purchase")])
+async def test_endless_and_paid_access_stay_refused(shop, fake, days, source, period):
+    await yearly_prices()
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=days, source=source)
+    response = await buy(shop, headers, POSTURE, billing_period=period)
+    assert ids(error(response, 409, "ALREADY_ACTIVE")) == [POSTURE]
+    assert not fake.calls
+
+
+async def test_free_access_on_a_tool_that_still_collects_is_refused(shop, fake):
+    clinic, headers, _ = await paid_cart(shop, fake, POSTURE)
+    [row] = (await shop.products(clinic.id)).values()
+    await shop.change(type(row), row.id, source="direct",
+                      valid_until=datetime.now(timezone.utc) + timedelta(days=12))
+    assert ids(error(await buy(shop, headers, POSTURE), 409, "ALREADY_ACTIVE")) == [POSTURE]
+
+
+@pytest.mark.parametrize("rx_days,rx_source,status", [
+    (20, "direct", 201), (None, "direct", 409), (60, "direct", 409), (20, "purchase", 409)])
+async def test_free_exercise_library_needs_both_halves(shop, rx_days, rx_source, status):
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, EL, days=12)
+    await shop.entitle(clinic.id, RX, days=rx_days, source=rx_source)
+    response = await buy(shop, headers, EL)
+    if status == 409:
+        assert ids(error(response, 409, "ALREADY_ACTIVE")) == [EL]
+    else:
+        assert response.status_code == 201, response.text
+
+
+async def test_only_the_refused_tool_is_named(shop, fake):
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=12)
+    await shop.entitle(clinic.id, CRM)
+    assert ids(error(await buy(shop, headers, POSTURE, CRM), 409, "ALREADY_ACTIVE")) == [CRM]
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("carts", [[(POSTURE,)] * 5, [(POSTURE,), (POSTURE, PSY)] * 2])
+async def test_checkouts_at_the_same_moment_with_free_access(shop, fake, monkeypatch, carts):
+    from app.schemas.subscriptions import ClinicCheckoutBody
+
+    clinic, _ = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=12)
+    real, everyone = cart.find_or_create_plan, asyncio.Barrier(len(carts))
+
+    async def together(quote):
+        plan_id = await real(quote)
+        await asyncio.wait_for(everyone.wait(), 10)  # all passed the first check
+        return plan_id
+
+    monkeypatch.setattr(cart, "find_or_create_plan", together)
+    # The service opens its own database sessions; the test client shares one.
+    results = await asyncio.gather(
+        *(checkout.start_for_clinic(clinic.id, None, ClinicCheckoutBody(**choice(*tools)))
+          for tools in carts))
+    [left] = await shop.rows(
+        CheckoutSession, CheckoutSession.clinic_id == clinic.id,
+        CheckoutSession.status == "created")
+    live = [sid for sid, sub in fake.subs.items() if sub["status"] != "cancelled"]
+    assert live == [left.razorpay_subscription_id]
+    assert str(left.id) in {r["checkout_id"] for r in results}
+    if len(set(carts)) == 1:
+        assert len({r["checkout_id"] for r in results}) == 1
+
+
+@pytest.mark.parametrize("days,status", [(None, 409), (12, 409), (6, 201)])
+async def test_plan_checkout_keeps_its_own_rule(shop, days, status):
+    clinic, headers = await shop.clinic()
+    await shop.entitle(clinic.id, POSTURE, days=days)
+    response = await shop.buy(await shop.plan(), headers)
+    if status == 409:
+        assert error(response, 409, "ALREADY_ACTIVE") == {}
+    else:
+        assert response.status_code == 201, response.text
+
+
+async def test_way_out_when_the_missing_tool_is_already_active(shop, fake):
+    clinic, headers, old_id = await paid_cart(shop, fake, CRM, POSTURE)
+    fake.subs[old_id]["status"] = "halted"
+    crm = (await shop.products(clinic.id))[CRM]
+    await shop.change(type(crm), crm.id, source="direct", valid_until=None)
+    assert ids(error(await buy(shop, headers, POSTURE), 409, "TOOLS_MISSING")) == [CRM]
+    assert ids(error(await buy(shop, headers, POSTURE, CRM), 409, "ALREADY_ACTIVE")) == [CRM]
+    [old] = await shop.rows(Subscription, Subscription.razorpay_subscription_id == old_id)
+    response = await shop.client.post(f"{API}/{old.id}/cancel", headers=headers)
+    assert response.status_code == 200, response.text
+    assert (await buy(shop, headers, POSTURE)).status_code == 201
 
 
 # --- full runs ------------------------------------------------------------------------
