@@ -205,7 +205,7 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 - **Context**: Plan change C1. Therapist-applied techniques and supervised in-clinic items must never go on a home prescription; caregiver items need a label.
 - **Decision**:
   - `exercises.rx_mode`: BLOCKED for bank rows "Therapist-applied" (188) and "Patient (supervised)" (15), and yoga rows with safety rule SR24 until contraindication rules are live; CAREGIVER for "Caregiver" (45); everything else PATIENT. Existing prod rows are all PATIENT (a prod row never takes a therapist or supervised bank row as its match).
-  - POST and PATCH /prescriptions refuse a BLOCKED exercise with 422 and a plain message; nothing is saved. The library card shows "Therapist only" and "Not for home" instead of Add; the builder blocks Save for such rows (they can still arrive from a template).
+  - Replaced by EL-D-020 (23 Dec 2026): POST and PATCH /prescriptions refuse a BLOCKED exercise with 422 and a plain message; nothing is saved. The library card shows "Therapist only" and "Not for home" instead of Add; the builder blocks Save for such rows (they can still arrive from a template).
   - CAREGIVER rows print "Caregiver-assisted" on the PDF card and show the same label in the app.
 - **Affected Files**: `backend/app/services/rx_rules.py`, `backend/app/api/v1/prescriptions.py`, `prescription_pdf.py`, `prescription_service.py`, `ExerciseCard.tsx`, `ExerciseRow.tsx`, `PrescriptionBuilder.tsx`
 
@@ -276,6 +276,42 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-019] 538 new exercises, 9 categories, 4 filter values
+
+- **Date**: 2026-12-23
+- **Context**: The founders' sheet has 538 exercises that are not in the library (sha256 `4a10b722...`). Onkar 23 Dec: 67 rows waiting for the founders and 21 pelvic rows without pictures stay out; they are not in the input file.
+- **Decision**:
+  - Revision `elnew20261223` (after `mktstore20261223`) reads only `backend/alembic/data/el_new_20261223.py`, built by `backend/scripts/el_new/build_el_new.py`: global rows, free, no video, no side, `bank_key` = bank id.
+  - **Id rule for new bank exercises**: `uuid5(CATEGORY_NAMESPACE, "exercise:<bank id>")`, e.g. `exercise:MOB-HIP-02236-v1`, with the namespace of EL-D-005. Use it for every later bank import. The 1,404 rows of EL-D-012 keep their ids.
+  - A row with the same id and `bank_key` is already added and left alone. The same `bank_key` or the same title (case and spaces ignored) on any other global exercise, hidden ones too, stops the whole migration and names the rows.
+  - 9 new categories (60 in all), alphabetical inside their domain: Injury-prevention warm-ups, Paediatric condition-specific, Paediatric handling & positioning, Running retraining (Functional, Gait & ADL); Developmental motor skills, Postural reactions (Neuromuscular Control); Chest physiotherapy, NDT-informed handling, Therapist-assisted stretching (Therapist-applied Techniques).
+  - New filter values: position Running, Held by carer; equipment Rebounder, Bolster or wedge. Equipment "Toys", off since `eltags20261210`, is on again (same row). 184 filter values in all. Of the other values only `sort_order` changes.
+  - `body_part` from the sheet's joint region, only values the November rows use: Total body = Whole body, Hips = Hip, Cervical = Neck, Lumbar = Lower Back, Ankle and Foot = Ankle & Foot, Wrist and Hand = Hand, Core & pelvis and Pelvic floor = Pelvis, Legs = Balance & Gait (as the November gait rows); Shoulder, Thoracic, Knee, Elbow, Arms keep their name.
+  - Movement comes from the title rules only (`title_movements`): 129 titles match, 120 are written. 9 are left out (`MOVEMENT_DROP` in the generator, with the reason). Empty position, equipment, objective and movement cells stay empty.
+  - The dose prints in the dose table, so it is removed from 10 home descriptions; a repeated sentence is removed from 2 (`EDITS` in the generator). Numbers that belong to the technique, intensity or safety stay.
+  - The sheet's adult / child column is not written: the Age group filter has no values (10 Dec 2026).
+- **Rollback**: `alembic downgrade mktstore20261223` removes the links, values and exercises of this revision, switches "Toys" off and puts `sort_order` back. An exercise used in a prescription, a template or a clinic photo stays as HIDDEN; a new value a clinic put on its own exercise is switched off, not deleted. Upgrading again brings both back.
+- **Affected Files**: `backend/alembic/versions/20261223_el_new.py`, `backend/alembic/data/el_new_20261223.py`, `backend/scripts/el_new/build_el_new.py`, `app/services/exercise_structure.py`, `exercise_categories.py`, tests
+
+---
+
+## [EL-D-020] Exercises done by the therapist go on a prescription, in an "In clinic" part
+
+- **Date**: 2026-12-23
+- **Context**: Onkar, 23 Dec: a doctor could not plan BLOCKED exercises at all. Replaces the refusal in EL-D-013.
+- **Decision**:
+  - POST and PATCH /prescriptions accept `rx_mode` BLOCKED. HIDDEN is still refused; the side rule stays. No migration and no new column: the part always follows from the exercise's `rx_mode` today, so an older prescription whose exercise became BLOCKED later prints it in the clinic part.
+  - Library card: the normal Add button, and "Therapist only" in the info style with "Done by the therapist in the clinic."
+  - Builder: two parts, "At home" and "In clinic", each numbered from 1 and shown only when it has rows. An in-clinic row has a note and, if required, the side; no dose and no quick picks. The API needs dose values, so its own defaults (1, 10, 0, Daily) are sent and never shown. The stored order of the items does not change.
+  - Only in-clinic rows: "Send on WhatsApp" is off, with a line that says why, and the untouched starting guidance is not shown or sent. Text the doctor typed always is.
+  - PDF: home exercises as before, numbered on their own. After them a list "In clinic, with your physiotherapist" with name, side and note, and the line "Your physiotherapist does these with you. Do not try them at home." Never the instructions, a picture, clinic photos or a dose; pictures for these rows are not downloaded. With no home exercise the title is "Treatment Plan". A prescription without in-clinic rows keeps its HTML byte for byte. Three new texts in all 18 languages.
+  - Quick picks leave out notes of BLOCKED exercises.
+- **Rollback**: before a revert, list the prescriptions that hold BLOCKED exercises (the older code prints those rows as home exercises, with a dose):
+  `SELECT p.id, p.number, p.clinic_id, p.created_at, count(*) AS clinic_rows FROM prescriptions p JOIN prescription_items i ON i.prescription_id = p.id JOIN exercises e ON e.id = i.exercise_id WHERE e.rx_mode = 'BLOCKED' GROUP BY p.id ORDER BY p.created_at;`
+- **Affected Files**: `rx_rules.py`, `prescription_pdf.py`, `prescription_service.py`, `prescription_suggestions.py`, `app/i18n/locales/*/pdf.json`, `TRANSLATORS.md`, EL frontend (`src/lib/rx-parts.ts`, card, row, builder, templates panel)
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -300,4 +336,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-03 (EL-D-018, EL-L-19) | Branch: feat/el-images*
+*Last updated: 2026-12-23 (EL-D-020) | Branch: feat/rx-clinic*

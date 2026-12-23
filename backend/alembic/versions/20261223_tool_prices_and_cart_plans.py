@@ -1,7 +1,7 @@
 """Tool prices and cart plans: checkout from a list of tools (23 Dec 2026)
 
 Revision ID: toolprice20261223
-Revises: mktstore20261223
+Revises: elnew20261223
 Create Date: 2026-12-23
 
 Prices belong to tools. The plan of a combination is created when a valid
@@ -20,7 +20,7 @@ Downgrade first switches cart plans off, so that older code cannot list or sell
 them. No plan, checkout or money record is deleted; the tool prices and the
 price breakdowns are.
 
-Roll back by name: `alembic downgrade mktstore20261223`.
+Roll back by name: `alembic downgrade elnew20261223`.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
 revision: str = "toolprice20261223"
-down_revision: Union[str, Sequence[str], None] = "mktstore20261223"
+down_revision: Union[str, Sequence[str], None] = "elnew20261223"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

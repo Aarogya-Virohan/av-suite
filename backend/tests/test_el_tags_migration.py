@@ -7,7 +7,8 @@
   links a clinic set on its own exercise.
 - Small fixture on the test database: exact links, clinic rows untouched.
 - No exercises at all: nothing fails, no links.
-- app/services/exercise_categories.py VALUES equals the data file VALUES.
+- app/services/exercise_categories.py VALUES equals the data file VALUES plus
+  what revision elnew20261223 adds.
 """
 
 from __future__ import annotations
@@ -74,8 +75,13 @@ async def _run(url: str, fn) -> dict:
 
 def test_service_values_equal_data_file() -> None:
     assert set(DATA.VALUES) == set(cats.GROUP_KEYS)
+    spec = importlib.util.spec_from_file_location("el_new_data", BACKEND_DIR / "alembic/data/el_new_20261223.py")
+    new = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(new)
+    later = {(g, n) for g, n, _ in new.NEW_VALUES} | set(new.SWITCH_ON)
     for group in cats.GROUP_KEYS:
-        assert cats.VALUES[group] == tuple(_names(group)), group
+        assert cats.VALUES[group] == tuple(n for n, _ in new.VALUES[group]), group
+        assert tuple(_names(group)) == tuple(n for n in cats.VALUES[group] if (group, n) not in later), group
         assert [order for _, order in DATA.VALUES[group]] == list(range(len(DATA.VALUES[group])))
     assert cats.VALUES["water_property"] == ()
     assert cats.VALUES["age_group"] == ()

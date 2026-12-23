@@ -25,7 +25,7 @@ from tests.test_payments_migration import _checkout, _plan, _source
 from tests.test_s2_migration import BACKEND_DIR, _alembic
 
 REVISION = "toolprice20261223"
-PARENT = "mktstore20261223"
+PARENT = "elnew20261223"
 TABLE = "subscription_tool_prices"
 CART_SLUG = "cart-" + "0a1b2c3d4e" * 4
 

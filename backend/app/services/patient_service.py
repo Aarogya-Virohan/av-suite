@@ -47,11 +47,14 @@ def apply_patient_scope(query, scope: CapabilityScope, user_id: str):
         u_id = uuid.UUID(str(user_id))
         has_appointment = exists().where(
             Appointment.patient_id == Patient.id,
-            Appointment.therapist_id == u_id
+            Appointment.clinic_id == Patient.clinic_id,
+            Appointment.deleted_at.is_(None),
+            Appointment.therapist_id == u_id,
         )
         has_treatment = exists().where(
             TreatmentSession.patient_id == Patient.id,
-            TreatmentSession.therapist_id == u_id
+            TreatmentSession.clinic_id == Patient.clinic_id,
+            TreatmentSession.therapist_id == u_id,
         )
         return query.where(or_(has_appointment, has_treatment))
     return query
@@ -86,8 +89,17 @@ def apply_patient_filters(query, *, status=None, therapist_id=None, start_date: 
     if therapist_id is not None:
         t_id = uuid.UUID(str(therapist_id))
         query = query.where(or_(
-            exists().where(Appointment.patient_id == Patient.id, Appointment.therapist_id == t_id),
-            exists().where(TreatmentSession.patient_id == Patient.id, TreatmentSession.therapist_id == t_id),
+            exists().where(
+                Appointment.patient_id == Patient.id,
+                Appointment.clinic_id == Patient.clinic_id,
+                Appointment.deleted_at.is_(None),
+                Appointment.therapist_id == t_id,
+            ),
+            exists().where(
+                TreatmentSession.patient_id == Patient.id,
+                TreatmentSession.clinic_id == Patient.clinic_id,
+                TreatmentSession.therapist_id == t_id,
+            ),
         ))
     if start_date is not None:
         query = query.where(Patient.created_at >= india_day_start(start_date))
@@ -99,7 +111,7 @@ async def get_patients(
     db: AsyncSession,
     clinic_id: str,
     pagination: PaginationParams,
-    scope: CapabilityScope = None,
+    scope: Optional[CapabilityScope] = None,
     user_id: str = None,
     status: Optional[str] = None,
     sort: Optional[str] = None,
@@ -297,7 +309,7 @@ async def get_patient_by_id(
     db: AsyncSession,
     clinic_id: str,
     patient_id: str,
-    scope: CapabilityScope = None,
+    scope: Optional[CapabilityScope] = None,
     user_id: str = None
 ) -> Optional[Patient]:
     """
@@ -378,7 +390,7 @@ async def update_patient(
     clinic_id: str,
     patient_id: str,
     patient_in: PatientUpdate,
-    scope: CapabilityScope = None,
+    scope: Optional[CapabilityScope] = None,
     user_id: str = None
 ) -> Patient:
     from app.repositories.patient import PatientRepository
@@ -416,13 +428,21 @@ async def delete_patient(
     db: AsyncSession,
     clinic_id: str,
     patient_id: str,
-    user_id: Optional[str] = None
+    user_id: Optional[str] = None,
+    scope: Optional[CapabilityScope] = None,
 ) -> None:
     from app.repositories.patient import PatientRepository
     try:
         logger.info(f"Soft deleting patient {patient_id} from clinic {clinic_id}")
         repo = PatientRepository(db)
-        patient = await repo.get_by_patient_id(uuid.UUID(patient_id), clinic_id=uuid.UUID(clinic_id))
+        query = select(Patient).where(
+            Patient.id == uuid.UUID(patient_id),
+            Patient.clinic_id == uuid.UUID(clinic_id),
+            Patient.deleted_at.is_(None),
+        )
+        if scope:
+            query = apply_patient_scope(query, scope, user_id)
+        patient = (await db.execute(query)).scalars().first()
         if not patient:
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Patient not found")
@@ -440,7 +460,7 @@ async def search_patients(
     clinic_id: str,
     search: str,
     pagination: PaginationParams,
-    scope: CapabilityScope = None,
+    scope: Optional[CapabilityScope] = None,
     user_id: str = None,
     status: Optional[str] = None,
     sort: Optional[str] = None,

@@ -1,13 +1,15 @@
 """EL structure, Rx modes and Self-Epley side (EL-D-012..EL-D-016).
 
-- exercise_structure.py and the frozen data of revision e7c3a9f1b5d2 agree:
-  9 domains, 51 categories, same parent for every category, fixed ids.
+- exercise_structure.py and the frozen data agree: the 9 domains and 51
+  categories of revision e7c3a9f1b5d2 plus the 9 categories of revision
+  elnew20261223, same parent for every category, fixed ids.
 - New bank exercises: fixed ids, titles unique and not equal to an existing
   prod title, rx_mode values only PATIENT / CAREGIVER / BLOCKED, Self-Epley is
   the only row that needs a side.
 - GET /exercises/categories lists Domain and Category first, and every
   category value carries its domain as parent_id.
-- POST / PATCH /prescriptions: BLOCKED exercise -> 422 and nothing saved;
+- POST / PATCH /prescriptions: BLOCKED exercise accepted (EL-D-020, more in
+  test_rx_clinic.py); HIDDEN -> 422 and nothing saved;
   requires_side without side -> 422; side saved for Self-Epley and dropped
   for any other exercise; CAREGIVER allowed.
 - PDF: side and "Caregiver-assisted" print on the card; the stop-pain line
@@ -47,6 +49,7 @@ API = settings.API_V1_PREFIX
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "alembic" / "versions" / "e7c3a9f1b5d2_el_structure_domains_categories_rx_mode.py"
 DATA = ROOT / "alembic" / "data" / "el_structure_20nov.py"
+NEW_DATA = ROOT / "alembic" / "data" / "el_new_20261223.py"
 
 
 def _load(path: Path, name: str):
@@ -64,9 +67,16 @@ async def test_structure_matches_migration_data() -> None:
     mig = _load(MIGRATION, "el_mig")
     assert mig.NAMESPACE == cats.CATEGORY_NAMESPACE
     assert tuple(data.DOMAINS) == st.DOMAIN_NAMES
-    assert len(st.DOMAIN_NAMES) == 9 and len(st.CATEGORY_NAMES) == 51
-    assert len(set(st.CATEGORY_NAMES)) == 51
-    assert [tuple(x) for x in data.CATEGORIES] == [(d, c) for d, cs in st.DOMAINS for c in cs]
+    assert len(st.DOMAIN_NAMES) == 9 and len(st.CATEGORY_NAMES) == 60
+    assert len(set(st.CATEGORY_NAMES)) == 60
+    new = _load(NEW_DATA, "el_new_data")
+    code = [(d, c) for d, cs in st.DOMAINS for c in cs]
+    assert new.CATEGORIES == code
+    # Without the 9 of elnew20261223 it is the November list, in the same order.
+    added = {n for g, n, _ in new.NEW_VALUES if g == "category"}
+    assert len(added) == 9
+    assert len(data.CATEGORIES) == 51
+    assert [tuple(x) for x in data.CATEGORIES] == [(d, c) for d, c in code if c not in added]
     for d, cs in st.DOMAINS:
         for c in cs:
             assert st.CATEGORY_PARENT[st.structure_id("category", c)] == st.structure_id("domain", d)
@@ -167,7 +177,7 @@ async def test_categories_endpoint_has_domain_and_parent(client: AsyncClient, db
     assert [g["key"] for g in groups][:3] == ["domain", "category", "joint_region"]
     assert [v["name"] for v in groups[0]["values"]] == list(st.DOMAIN_NAMES)
     cat_values = groups[1]["values"]
-    assert len(cat_values) == 51
+    assert len(cat_values) == 60
     body = next(v for v in cat_values if v["name"] == "Bodyweight")
     assert body["parent_id"] == str(st.structure_id("domain", "Strength & Power"))
     assert body["count"] >= 1
@@ -185,33 +195,34 @@ async def test_categories_endpoint_has_domain_and_parent(client: AsyncClient, db
     assert [c["group_key"] for c in item["categories"]] == ["domain", "category"]
 
 
-async def test_blocked_exercise_refused_and_nothing_saved(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_blocked_accepted_hidden_refused_and_nothing_saved(client: AsyncClient, db_session: AsyncSession) -> None:
     _c, patient, headers = await _clinic(db_session)
     ok = await _ex(db_session, "Bridge")
     blocked = await _ex(db_session, "Thoracic central PA mobilisation", "BLOCKED")
+    hidden = await _ex(db_session, "Prone Y raise (seated)", "HIDDEN")
     before = await db_session.scalar(select(func.count()).select_from(Prescription))
+
+    r = await client.post(
+        f"{API}/prescriptions", headers=headers,
+        json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}, {"exercise_id": str(hidden)}]},
+    )
+    assert r.status_code == 422, r.text
+    assert "Prone Y raise (seated)" in r.text
+    assert await db_session.scalar(select(func.count()).select_from(Prescription)) == before
 
     r = await client.post(
         f"{API}/prescriptions", headers=headers,
         json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}, {"exercise_id": str(blocked)}]},
     )
-    assert r.status_code == 422, r.text
-    assert "Thoracic central PA mobilisation" in r.text
-    assert await db_session.scalar(select(func.count()).select_from(Prescription)) == before
-
-    # PATCH with a blocked item is refused too; the saved items stay.
-    r = await client.post(
-        f"{API}/prescriptions", headers=headers,
-        json={"patient_id": str(patient), "items": [{"exercise_id": str(ok)}]},
-    )
     assert r.status_code == 201, r.text
+    # PATCH with a hidden item is refused too; the saved items stay.
     rx_id = r.json()["data"]["id"]
     r = await client.patch(
-        f"{API}/prescriptions/{rx_id}", headers=headers, json={"items": [{"exercise_id": str(blocked)}]}
+        f"{API}/prescriptions/{rx_id}", headers=headers, json={"items": [{"exercise_id": str(hidden)}]}
     )
     assert r.status_code == 422, r.text
     r = await client.get(f"{API}/prescriptions/{rx_id}", headers=headers)
-    assert [i["exercise_id"] for i in r.json()["data"]["items"]] == [str(ok)]
+    assert [i["exercise_id"] for i in r.json()["data"]["items"]] == [str(ok), str(blocked)]
 
 
 async def test_side_rules_and_caregiver(client: AsyncClient, db_session: AsyncSession) -> None:

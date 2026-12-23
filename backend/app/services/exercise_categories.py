@@ -12,8 +12,9 @@ panel.
 
 Every category id is a uuid5 of "<group>:<name>", so the same category has
 the same id on every database. VALUES is a copy of VALUES in
-alembic/data/el_tags_20261210.py, written to the database by revision
-eltags20261210; a test checks the two match. Values that left the list stay
+alembic/data/el_new_20261223.py: the list of revision eltags20261210 plus the
+five values revision elnew20261223 adds or switches on again; a test checks
+they match. Values that left the list stay
 in the database as inactive rows.
 """
 
@@ -71,6 +72,7 @@ VALUES: dict[str, tuple[str, ...]] = {
     "position": (
         "Standing",
         "Walking",
+        "Running",
         "Step or stairs",
         "Squatting",
         "Kneeling",
@@ -84,6 +86,7 @@ VALUES: dict[str, tuple[str, ...]] = {
         "Prone",
         "In bed",
         "In water",
+        "Held by carer",
     ),
     "movement": (
         "Flexion",
@@ -136,15 +139,18 @@ VALUES: dict[str, tuple[str, ...]] = {
         "Step",
         "Box",
         "Pillow or cushion",
+        "Bolster or wedge",
         "Towel",
         "Strap",
         "Stick",
         "Therapy putty",
         "Fine motor kit",
         "Household items",
+        "Toys",
         "Wobble board",
         "Foam pad",
         "BOSU",
+        "Rebounder",
         "Cones",
         "Agility ladder",
         "Target card",

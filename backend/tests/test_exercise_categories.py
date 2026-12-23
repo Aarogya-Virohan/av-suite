@@ -37,6 +37,7 @@ pytestmark = pytest.mark.asyncio
 API = settings.API_V1_PREFIX
 MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "d2f6a8c0e4b1_exercise_categories.py"
 DATA_FILE = Path(__file__).resolve().parents[1] / "alembic" / "data" / "el_tags_20261210.py"
+NEW_DATA_FILE = Path(__file__).resolve().parents[1] / "alembic" / "data" / "el_new_20261223.py"
 
 KNEE = category_id("joint_region", "Knee")
 HIPS = category_id("joint_region", "Hips")
@@ -104,14 +105,27 @@ async def test_list_matches_migration_seed() -> None:
     data_spec = importlib.util.spec_from_file_location("el_tags_data", DATA_FILE)
     data = importlib.util.module_from_spec(data_spec)
     data_spec.loader.exec_module(data)
+    # Revision elnew20261223 adds four and switches "Toys" on again.
+    new_spec = importlib.util.spec_from_file_location("el_new_data", NEW_DATA_FILE)
+    new = importlib.util.module_from_spec(new_spec)
+    new_spec.loader.exec_module(new)
+    added = {(g, n) for g, n, _ in new.NEW_VALUES if g != "category"} | set(new.SWITCH_ON)
+    assert added == {
+        ("position", "Running"), ("position", "Held by carer"),
+        ("equipment", "Rebounder"), ("equipment", "Bolster or wedge"), ("equipment", "Toys"),
+    }
+    assert set(new.VALUES) == set(data.VALUES) == set(cats.GROUP_KEYS)
     for key, values in data.VALUES.items():
-        assert tuple(name for name, _ in values) == cats.VALUES[key], key
+        assert tuple(name for name, _ in new.VALUES[key]) == cats.VALUES[key], key
+        assert tuple(name for name, _ in values) == tuple(
+            name for name in cats.VALUES[key] if (key, name) not in added
+        ), key
 
 
 async def test_list_shape() -> None:
     sizes = {k: len(v) for k, v in cats.VALUES.items()}
     assert sizes == {
-        "joint_region": 24, "position": 15, "movement": 25, "equipment": 47,
+        "joint_region": 24, "position": 17, "movement": 25, "equipment": 50,
         "difficulty": 3, "specialty": 16, "objective": 26, "condition": 20,
         "water_property": 0, "assistance": 3, "age_group": 0,
     }
@@ -119,7 +133,7 @@ async def test_list_shape() -> None:
         assert len(set(names)) == len(names), key
         assert all(n == n.strip() and 0 < len(n) <= 100 for n in names), key
     ids = [r.id for r in cats.seed_rows()]
-    assert len(set(ids)) == len(ids) == 179
+    assert len(set(ids)) == len(ids) == 184
     # Fixed ids: the same group and name always give the same id.
     assert category_id("joint_region", "Knee") == uuid.uuid5(cats.CATEGORY_NAMESPACE, "joint_region:Knee")
     assert cats.VALUES["joint_region"][:4] == ("Facial", "TMJ", "Vestibular", "Cervical")
