@@ -1,7 +1,6 @@
 # Marketplace API contract (MKT-a, roadmap 1.12)
 
-Both routers are empty today, so every path below answers 404. Later lanes add
-the routes with exactly these paths, permissions and models.
+Both routers serve exactly these paths, permissions and models.
 
 - All paths are under `/api/v1`.
 - Every answer is wrapped in `ResponseEnvelope` (`{data, meta}`).
@@ -41,12 +40,17 @@ limiter deletes rows older than that (`PRUNE_AFTER` in
 What the public sees:
 
 - Tools: state `live` or `coming_soon`; never `hidden`.
-- Equipment: published products only; active categories and brands only.
+- Equipment: published products of an active category only. An inactive brand is
+  left out, and its products then have `brand` null.
 - Posts: status `published` only, newest `published_at` first.
 - Site items: active, and inside `starts_at` / `ends_at` when set.
 - The two newsletter calls answer the same way whether or not the email or
   token is known. A signup stores the email in lower case.
 - `can_order` is false until ordering exists.
+- An unknown, hidden or unpublished slug answers 404.
+- Every successful GET answers with `Cache-Control: public, max-age=300`, so a change can
+  take five minutes to show. Each path has its own counter; over the limit the
+  answer is 429 with `Retry-After`.
 
 ## Platform: `/platform/store`
 
@@ -95,14 +99,22 @@ Paging: `page` from 1 (default 1), `page_size` 1 to 100 (default 20).
   null. `price_paise` is before GST; `total_paise` is what the buyer pays.
 - `published_at` and `created_by_operator_id` are set by the server.
   `published_at` is set when a post is first published.
+- `read_minutes` is always computed by the server from the blocks and questions
+  (200 words per minute, rounded up, at least 1). A sent value is ignored.
+- A published post cannot be deleted (409). Unpublish it first; `published_at`
+  keeps the time of the first publish.
+- Pictures (`POST /images`): JPG, PNG or WebP, at most 10 MB and 50 megapixels.
+  They are stored as WebP with a long side of at most 2000 px.
 - Limits: slug `^[a-z0-9]+(-[a-z0-9]+)*$`, 100 blocks, text 5000 characters,
   50 items in a list. Every url is `http://` or `https://`.
 
-## The route lane checks these against the stored row
+## Checked against the stored row
 
 The models see only what was sent:
 
-- `state` = `live` needs a `product_key` that exists in `products`.
+- `state` = `live` needs a `product_key` that exists in `products`, and never
+  `exercise-prescription` or `clinical-decision-support` (422).
+- Two tools cannot use the same `product_key` (409).
 - `ends_at` after `starts_at` when only one of them is sent.
-- A repeated slug, or a category or brand id that does not exist, must answer
-  with a clear error and never with 500.
+- A repeated slug answers 409 "Slug already in use". A category or brand id that
+  does not exist answers 422.
