@@ -265,6 +265,23 @@ async def test_view_all_get_own(
     assert response.status_code == 200
 
 
+async def test_soft_deleted_appointment_is_excluded_from_list_and_count(
+    db_session: AsyncSession,
+    appointments: tuple,
+) -> None:
+    from app.repositories.appointment import AppointmentRepository
+
+    appt_own, _ = appointments
+    appt_own.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    repo = AppointmentRepository(db_session)
+    listed = await repo.list_appointments(clinic_id=appt_own.clinic_id)
+    counted = await repo.count_appointments(clinic_id=appt_own.clinic_id)
+    assert appt_own.id not in {appointment.id for appointment in listed}
+    assert counted == len(listed)
+
+
 async def test_cross_clinic_access_denied(
     client: AsyncClient,
     auth_headers: dict,
