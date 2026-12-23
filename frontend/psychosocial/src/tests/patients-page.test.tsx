@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CAPS, renderAs } from './harness';
@@ -115,5 +115,42 @@ describe('Patients page: sort and pages', () => {
     renderAs(<PatientsPage />, CAPS.therapist);
     await userEvent.click(await screen.findByRole('button', { name: /Clear \(2\)/ }));
     await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith('/', { scroll: false }));
+  });
+});
+
+describe('Patients page: opening a patient while a search is waiting', () => {
+  // Longer than the 250 ms pause of the search box.
+  const afterThePause = () => new Promise((r) => setTimeout(r, 400));
+  const typeSearch = async (value: string) => {
+    fireEvent.change(await screen.findByLabelText('Search patients'), { target: { value } });
+  };
+
+  it('a click on a patient drops the search update, which would cancel the navigation', async () => {
+    setRoutes({ 'GET /patients': many(1) });
+    renderAs(<PatientsPage />, CAPS.therapist);
+    const link = await screen.findByRole('link', { name: /Ritu Sharma/ });
+    await typeSearch('Ritu');
+    fireEvent.click(link);
+    await afterThePause();
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it.each(['ctrlKey', 'metaKey'])('a click with %s opens a new tab and the search here goes on', async (key) => {
+    setRoutes({ 'GET /patients': many(1) });
+    renderAs(<PatientsPage />, CAPS.therapist);
+    const link = await screen.findByRole('link', { name: /Ritu Sharma/ });
+    await typeSearch('Ritu');
+    fireEvent.click(link, { [key]: true });
+    await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith('/?q=Ritu', { scroll: false }));
+  });
+
+  it('typing again after the click searches as usual', async () => {
+    setRoutes({ 'GET /patients': many(1) });
+    renderAs(<PatientsPage />, CAPS.therapist);
+    const link = await screen.findByRole('link', { name: /Ritu Sharma/ });
+    await typeSearch('Ritu');
+    fireEvent.click(link);
+    await typeSearch('Ritu S');
+    await waitFor(() => expect(nav.replace).toHaveBeenLastCalledWith('/?q=Ritu+S', { scroll: false }));
   });
 });
