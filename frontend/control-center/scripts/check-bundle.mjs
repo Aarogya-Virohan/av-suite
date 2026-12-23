@@ -15,7 +15,7 @@ if (mode !== 'http' && mode !== 'mock') {
 }
 
 // Strings that exist only in the mock adapter / seed data.
-const MOCK_MARKERS = ['@av-console.mock', 'mockNeedsEnrolment', 'av-control-center.mock-state'];
+const MOCK_MARKERS = ['@av-console.mock', 'mockNeedsEnrolment', 'av-control-center.mock-state', 'mock-store-seed'];
 // Things that must never reach a browser bundle.
 const SECRET_PATTERNS = [
   /PLATFORM_MFA_KEY/,

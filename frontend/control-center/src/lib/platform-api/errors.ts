@@ -23,13 +23,16 @@ export class PlatformApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly field: string | null;
+  /** Full place of a validation error, e.g. ['blocks', 2, 'heading', 'text']. Null when the server gives none. */
+  readonly path: readonly (string | number)[] | null;
 
-  constructor(status: number, details: MetaErrorDetails) {
+  constructor(status: number, details: MetaErrorDetails, path: readonly (string | number)[] | null = null) {
     super(details.message);
     this.name = 'PlatformApiError';
     this.status = status;
     this.code = details.code;
     this.field = details.field ?? null;
+    this.path = path;
   }
 }
 

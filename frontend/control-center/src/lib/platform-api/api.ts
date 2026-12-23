@@ -39,14 +39,59 @@ import type {
   StatusChangeRequest,
   UsageParams,
   UsageRow,
+  ContentPost,
+  ContentPostFields,
+  ContentPostUpdate,
+  ImageUpload,
+  NewsletterCount,
+  StoreBrand,
+  StoreBrandFields,
+  StoreCategory,
+  StoreCategoryFields,
+  StoreProduct,
+  StoreProductFields,
+  StoreProductUpdate,
+  StoreSiteItem,
+  StoreSiteItemFields,
+  StoreSiteItemUpdate,
+  StoreTool,
+  StoreToolUpdate,
 } from './types';
+
+/** Marketplace: platform.store.read / manage (docs/marketplace/API_CONTRACT.md). */
+export interface StoreApi {
+  listStoreTools(): Promise<ItemResponse<StoreTool[]>>;
+  updateStoreTool(id: string, body: StoreToolUpdate): Promise<ItemResponse<StoreTool>>;
+  listStoreCategories(): Promise<ItemResponse<StoreCategory[]>>;
+  createStoreCategory(body: StoreCategoryFields): Promise<ItemResponse<StoreCategory>>;
+  updateStoreCategory(id: string, body: Partial<StoreCategoryFields>): Promise<ItemResponse<StoreCategory>>;
+  listStoreBrands(): Promise<ItemResponse<StoreBrand[]>>;
+  createStoreBrand(body: StoreBrandFields): Promise<ItemResponse<StoreBrand>>;
+  updateStoreBrand(id: string, body: Partial<StoreBrandFields>): Promise<ItemResponse<StoreBrand>>;
+  listStoreProducts(params: PaginationParams): Promise<PageResponse<StoreProduct>>;
+  createStoreProduct(body: StoreProductFields): Promise<ItemResponse<StoreProduct>>;
+  updateStoreProduct(id: string, body: StoreProductUpdate): Promise<ItemResponse<StoreProduct>>;
+  listPosts(params: PaginationParams): Promise<PageResponse<ContentPost>>;
+  createPost(body: ContentPostFields): Promise<ItemResponse<ContentPost>>;
+  getPost(id: string): Promise<ItemResponse<ContentPost>>;
+  updatePost(id: string, body: ContentPostUpdate): Promise<ItemResponse<ContentPost>>;
+  /** Refused by the server while the post is published. */
+  deletePost(id: string): Promise<unknown>;
+  listSiteItems(): Promise<ItemResponse<StoreSiteItem[]>>;
+  createSiteItem(body: StoreSiteItemFields): Promise<ItemResponse<StoreSiteItem>>;
+  updateSiteItem(id: string, body: StoreSiteItemUpdate): Promise<ItemResponse<StoreSiteItem>>;
+  deleteSiteItem(id: string): Promise<unknown>;
+  /** Multipart, field "file". onProgress gets 0 to 100. */
+  uploadStoreImage(file: File, onProgress?: (percent: number) => void): Promise<ItemResponse<ImageUpload>>;
+  getNewsletterCount(): Promise<ItemResponse<NewsletterCount>>;
+}
 
 /**
  * One method per route of section 11 (all under /api/v1/platform/).
  * Every adapter (mock, http) implements this interface. Failures throw
  * PlatformApiError; successes return the backend envelope unchanged.
  */
-export interface PlatformApi {
+export interface PlatformApi extends StoreApi {
   // auth (public)
   login(body: LoginRequest): Promise<ItemResponse<LoginChallenge>>;
   verifyMfa(body: MfaRequest): Promise<ItemResponse<PlatformTokenResponse>>;

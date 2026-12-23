@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3 } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3, AppWindow, FileText, Link2, Package } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { cn } from '@/lib/cn';
@@ -26,6 +26,15 @@ const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { label: 'Overview', href: '/overview', icon: LayoutDashboard, permission: 'platform.usage.read' },
       { label: 'Organizations', href: '/organizations', icon: Building2, permission: 'platform.organizations.read' },
       { label: 'Usage', href: '/usage', icon: BarChart3, permission: 'platform.usage.read' },
+    ],
+  },
+  {
+    label: 'Marketplace',
+    items: [
+      { label: 'Tools', href: '/marketplace/tools', icon: AppWindow, permission: 'platform.store.read' },
+      { label: 'Equipment', href: '/marketplace/equipment', icon: Package, permission: 'platform.store.read' },
+      { label: 'Articles', href: '/marketplace/articles', icon: FileText, permission: 'platform.store.read' },
+      { label: 'Links and banners', href: '/marketplace/links', icon: Link2, permission: 'platform.store.read' },
     ],
   },
   {

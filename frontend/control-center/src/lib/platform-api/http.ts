@@ -3,6 +3,9 @@ import type { PlatformApi, TokenProvider } from './api';
 import { PLATFORM_ERROR_CODES, PlatformApiError } from './errors';
 import { toPlatformApiError } from './http-errors';
 
+/** A 10 MB picture on a slow line needs longer than the 20 s of a normal call. */
+const UPLOAD_TIMEOUT_MS = 180_000;
+
 /** Public routes: a 401 here is a wrong password or code, not an expired session. */
 const PUBLIC_PATHS = ['/auth/login', '/auth/mfa'];
 
@@ -67,6 +70,7 @@ export function createHttpPlatformApi(
   const post = async <T>(url: string, body?: unknown) => (await client.post<T>(url, body)).data;
   const patch = async <T>(url: string, body: unknown) => (await client.patch<T>(url, body)).data;
   const put = async <T>(url: string, body: unknown) => (await client.put<T>(url, body)).data;
+  const del = async (url: string) => (await client.delete<unknown>(url)).data;
   const id = encodeURIComponent;
   /** Envelope {data, meta} or the bare object of the contract, always returned as an envelope. */
   const asItem = <T>(body: unknown): T => (body && typeof body === 'object' && 'data' in body ? body : { data: body, meta: null }) as T;
@@ -108,6 +112,42 @@ export function createHttpPlatformApi(
         }),
       ),
     updateOperator: (opId, body) => patch(`/operators/${id(opId)}`, body),
+
+    listStoreTools: () => get('/store/tools'),
+    updateStoreTool: (toolId, body) => patch(`/store/tools/${id(toolId)}`, body),
+    listStoreCategories: () => get('/store/categories'),
+    createStoreCategory: (body) => post('/store/categories', body),
+    updateStoreCategory: (categoryId, body) => patch(`/store/categories/${id(categoryId)}`, body),
+    listStoreBrands: () => get('/store/brands'),
+    createStoreBrand: (body) => post('/store/brands', body),
+    updateStoreBrand: (brandId, body) => patch(`/store/brands/${id(brandId)}`, body),
+    listStoreProducts: (params) => get('/store/products', params),
+    createStoreProduct: (body) => post('/store/products', body),
+    updateStoreProduct: (productId, body) => patch(`/store/products/${id(productId)}`, body),
+    listPosts: (params) => get('/store/posts', params),
+    createPost: (body) => post('/store/posts', body),
+    getPost: (postId) => get(`/store/posts/${id(postId)}`),
+    updatePost: (postId, body) => patch(`/store/posts/${id(postId)}`, body),
+    deletePost: (postId) => del(`/store/posts/${id(postId)}`),
+    listSiteItems: () => get('/store/site-items'),
+    createSiteItem: (body) => post('/store/site-items', body),
+    updateSiteItem: (itemId, body) => patch(`/store/site-items/${id(itemId)}`, body),
+    deleteSiteItem: (itemId) => del(`/store/site-items/${id(itemId)}`),
+    uploadStoreImage: async (file, onProgress) => {
+      const form = new FormData();
+      form.append('file', file);
+      const response = await client.post('/store/images', form, {
+        // Without its own type the JSON default applies and axios turns the form into JSON.
+        // The browser adds the boundary.
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
+        onUploadProgress: (event) => {
+          if (event.total) onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        },
+      });
+      return response.data;
+    },
+    getNewsletterCount: () => get('/store/newsletter'),
   };
 }
 
