@@ -36,6 +36,9 @@ hard-code this list: show what the price list returns.
 | POST | /public/checkout/{id}/send-login | none | 10 per IP, 3 per checkout |
 | POST | /checkout | clinic admin | 20 per clinic |
 | POST | /checkout/{id}/confirm | clinic admin | 20 per clinic |
+| GET | /mine | clinic admin | none |
+| POST | /{subscription_id}/cancel | clinic admin | 20 per clinic |
+| GET | /{subscription_id}/payment-link | clinic admin | 20 per clinic |
 
 For a new clinic, the public confirm and status routes also give `login_mail` (see section 4).
 `/public/plans` lists hand-loaded plans (for example fixed-price bundles) only;
@@ -227,6 +230,75 @@ seconds of the last send nothing new goes out and the current state comes back,
 so wait a minute before offering the button again. The answer can take about 20
 seconds when the mail service is slow; the same is true for confirm.
 
+## 5. The clinic's own subscriptions
+
+### List: GET /mine
+
+Reads only our own data; Razorpay is not asked. Newest first.
+
+```json
+{
+  "data": {
+    "subscriptions": [
+      {
+        "id": "0b0f6a0e-3f0b-4a59-8f43-6b1f0f6f5d10",
+        "plan_name": "Posture Analysis (monthly)",
+        "billing_period": "monthly",
+        "billing_interval": 1,
+        "total_paise": 118000,
+        "currency": "INR",
+        "tools": [{"id": "posture-tool", "name": "Posture Analysis"}],
+        "status": "payment_due",
+        "paid_until": "2026-12-24T10:00:00+00:00",
+        "cancel_at_period_end": false,
+        "can_cancel": true,
+        "payment_action": "update_payment"
+      }
+    ]
+  },
+  "meta": {}
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `starting` | Not collecting yet |
+| `active` | Paid and renewing |
+| `payment_due` | The last debit did not go through; see `payment_action` |
+| `ending` | Cancelled; the paid period still runs until `paid_until` |
+| `ended` | Over |
+
+- `can_cancel` is false for `ending` and `ended`.
+- `cancel_at_period_end` is true exactly while `status` is `ending`. It is kept
+  for older readers; use `status`.
+- `payment_action`: `update_payment` = offer the payment link below;
+  `buy_again` = Razorpay has stopped trying, offer the tools again; `null` =
+  nothing to do.
+- `paid_until` is the end of the paid period. The tools stay open for 7 more days.
+
+### Cancel: POST /{subscription_id}/cancel
+
+No body. The mandate is cancelled at Razorpay at once, not at the end of the
+cycle, so nothing more is debited. Access does not change: the tools stay open
+until the date they already have (paid period plus 7 days). A debit that lands
+around the cancel is recorded and extends that date. A cancel cannot be undone;
+to continue, buy the tools again.
+
+The answer is 200 with the subscription as in the list, normally `ending`.
+Calling it again is safe and gives 200. After a 502 the subscription may still be
+live: ask the user to try again.
+
+### Update the payment method: GET /{subscription_id}/payment-link
+
+Only while a debit has not gone through (`payment_action` is `update_payment`):
+
+```json
+{"data": {"url": "https://rzp.io/i/example"}, "meta": {}}
+```
+
+Ask for the link when the user clicks, open it, and do not keep it. After a 409
+load `/mine` again: the payment may have gone through meanwhile.
+
 ## Rules for an existing clinic
 
 - Send only the tools to add. They become a separate subscription; the running
@@ -241,6 +313,9 @@ seconds when the mail service is slow; the same is true for confirm.
   does every tool in a subscription that still collects money. The Exercise
   Library has two parts, the library and the prescription tool; each part with
   more than 7 days left must meet this.
+- A tool in a cancelled subscription is refused while its paid period runs and the
+  tool stays open for more than 7 more days, also when AV support has saved the
+  tool in Control Center since. After that it can be bought again.
 - The paid period starts at once. Remaining free days are not added on top.
 - When a payment failed and the old subscription stopped, all its tools are
   bought again together (`TOOLS_MISSING` names the ones to add). The old
@@ -300,6 +375,14 @@ seconds when the mail service is slow; the same is true for confirm.
 |---|---|---|
 | 400 | PAYMENT_NOT_CONFIRMED | Show the message; access follows by itself if money was taken |
 | 404 | NOT_FOUND | Unknown checkout |
+
+### Cancel and payment link
+
+| Status | Code | What to do |
+|---|---|---|
+| 404 | NOT_FOUND | Unknown subscription, or not one of this clinic |
+| 409 | PAYMENT_UPDATE_NOT_NEEDED | Payment link only: show the message and load `/mine` again |
+| 502 | PAYMENT_PROVIDER_UNAVAILABLE | Try again in a few minutes |
 
 ### Send again
 
