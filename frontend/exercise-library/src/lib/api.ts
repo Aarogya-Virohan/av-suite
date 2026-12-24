@@ -521,3 +521,45 @@ export function createTemplate(template: TemplatePayload): Promise<ExerciseTempl
 export async function deleteTemplate(id: string): Promise<void> {
   await request(`/exercise-templates/${id}`, { method: "DELETE" });
 }
+
+// --------------------------------------------------------------- ready lists (EL-D-021)
+
+export interface ConditionListSummary {
+  key: string;
+  name: string;
+  specialty: string;
+  phases: { order: number; name: string; timing: string | null; exercise_count: number }[];
+}
+
+/** Texts with several points have one point per line. */
+export interface ConditionPhase {
+  order: number;
+  name: string;
+  timing: string | null;
+  goals: string | null;
+  start_when: string | null;
+  move_on_when: string | null;
+  precautions: string | null;
+  items: TemplateItem[];
+  /** Exercises of the list that the library no longer offers. */
+  left_out: number;
+}
+
+export interface ConditionList {
+  key: string;
+  name: string;
+  specialty: string;
+  version: number;
+  summary: string | null;
+  red_flags: string | null;
+  sources: { title: string; organisation: string | null; year: number | null; url: string | null }[];
+  phases: ConditionPhase[];
+}
+
+export async function fetchConditionLists(): Promise<ConditionListSummary[]> {
+  return (await json<ConditionListSummary[]>("/condition-lists")) || [];
+}
+
+export function fetchConditionList(key: string): Promise<ConditionList> {
+  return json<ConditionList>(`/condition-lists/${encodeURIComponent(key)}`);
+}

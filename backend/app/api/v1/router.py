@@ -14,6 +14,7 @@ from app.api.v1 import (
     two_step_login,
     exercises,
     exercise_templates,
+    condition_lists,
     patients,
     prescriptions,
     leads,
@@ -56,6 +57,7 @@ api_router.include_router(exercises.router, prefix="/exercises", tags=["Exercise
 api_router.include_router(
     exercise_templates.router, prefix="/exercise-templates", tags=["Exercise templates"]
 )
+api_router.include_router(condition_lists.router, prefix="/condition-lists", tags=["Ready lists"])
 api_router.include_router(patients.router, prefix="/patients", tags=["Patients"])
 api_router.include_router(posture.router, prefix="/posture", tags=["posture"])
 api_router.include_router(
