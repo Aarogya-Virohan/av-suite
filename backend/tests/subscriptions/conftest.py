@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -18,6 +19,9 @@ from app.models.membership import Membership
 from app.models.product import WorkspaceProduct
 from app.models.subscription import CheckoutSession, SubscriptionPlan
 from app.models.user import User
+from app.services.mail import mail_config, service
+from app.services.mail.fake import FakeSender
+from app.services.mail.settings import MailConfig
 from app.services.product_entitlements import ensure_canonical_products
 from app.services.subscriptions import razorpay
 from app.services.subscriptions.settings import payment_config
@@ -65,6 +69,53 @@ def fake(monkeypatch, env):
     return server
 
 
+class Outbox(FakeSender):
+    """Mail that went out, by address, and the switch to turn mail off."""
+
+    def __init__(self, monkeypatch):
+        super().__init__()
+        self._monkeypatch = monkeypatch
+
+    def switch(self, on: bool, **values) -> None:
+        for name, value in {"MAIL_ENABLED": "true" if on else "false", **values}.items():
+            self._monkeypatch.setenv(name, value)
+        mail_config.cache_clear()
+
+    def break_next(self, *errors: Exception) -> None:
+        self._errors.extend(errors)
+
+    def to(self, email: str) -> list:
+        return [message for message in self.sent if message.to == email]
+
+    def password(self, email: str) -> str:
+        """The password in the newest mail to this address."""
+        return re.search(r"^Temporary password: (\S+)$", self.to(email)[-1].text, re.M).group(1)
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Mail on, for every address the payment tests use. ENVIRONMENT stays as it is:
+    "production" would refuse the test keys of Razorpay."""
+    sender = Outbox(monkeypatch)
+    monkeypatch.setattr(service, "_sender", lambda config: sender)
+    monkeypatch.setattr(service, "RETRY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(
+        MailConfig, "may_send_to",
+        lambda self, address: address.endswith(("@example.com", "@avtest.com")),
+    )
+    sender.switch(
+        True,
+        MAIL_PROVIDER="resend",
+        MAIL_API_KEY="re_test_value_1234567890",
+        MAIL_FROM="no-reply@physio-mail.in",
+        MAIL_REPLY_TO="",
+        MAIL_APP_URL="https://hub.physio-mail.in/crm",
+        MAIL_TEST_RECIPIENTS="",
+    )
+    yield sender
+    mail_config.cache_clear()
+
+
 class Shop:
     """Steps the tests repeat."""
 
@@ -88,7 +139,7 @@ class Shop:
             "plan_id": str(plan.id), "clinic_name": f"Pay Clinic {uuid.uuid4().hex[:6]}",
             "first_name": "Asha", "last_name": "Rao",
             "email": f"pay-{uuid.uuid4().hex[:10]}@example.com", "phone": "9876543210",
-            "password": PASSWORD, "address": "1 Main Road", "city": "New Delhi",
+            "address": "1 Main Road", "city": "New Delhi",
             "state": "Delhi", "pincode": "110001", **extra,
         }
 
@@ -186,5 +237,5 @@ class Shop:
 
 
 @pytest.fixture
-def shop(client, fake):
+def shop(client, fake, outbox):
     return Shop(client, fake)

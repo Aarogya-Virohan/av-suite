@@ -23,15 +23,15 @@ from app.models.user import User
 from app.services import clinic_provisioning
 from app.services.subscriptions.reconcile import reconcile
 from app.services.subscriptions.settle import settle
-from tests.subscriptions.conftest import API, PASSWORD
+from tests.subscriptions.conftest import API
 
 
-async def test_happy_path_only_bought_products_and_own_password(shop, fake, client, caplog):
+async def test_happy_path_only_bought_products_and_mailed_password(shop, fake, client, outbox, caplog):
     caplog.set_level(logging.DEBUG, logger="app")
     caplog.set_level(logging.DEBUG, logger="httpx")
     plan = await shop.plan(("exercise-library", "exercise-prescription"))
     session, form = await shop.checkout(plan)
-    assert session.password_hash and PASSWORD not in session.password_hash
+    assert session.password_hash is None
     remote = fake.subs[session.razorpay_subscription_id]
     assert remote["notes"] == {"checkout_id": str(session.id)}
     assert remote["expire_by"] == int(session.expires_at.timestamp()) and "start_at" not in remote
@@ -50,7 +50,7 @@ async def test_happy_path_only_bought_products_and_own_password(shop, fake, clie
         for p in products.values()
     )
     [user] = await shop.rows(User, User.email == form["email"])
-    assert user.must_change_password is False and user.phone == "+919876543210"
+    assert user.must_change_password is True and user.phone == "+919876543210"
     assert await shop.count(Membership, Membership.user_id == user.id) == 1
     [org] = await shop.rows(OrganizationMembership, OrganizationMembership.user_id == user.id)
     assert org.role == "org_owner"
@@ -68,12 +68,13 @@ async def test_happy_path_only_bought_products_and_own_password(shop, fake, clie
         if not record.name.startswith("sqlalchemy")
     )
     assert "httpx" in {record.name for record in caplog.records}
-    for secret in (PASSWORD, form["email"], form["phone"], "fake-key-secret", "fake-webhook-secret"):
+    mailed = outbox.password(form["email"])
+    for secret in (mailed, form["email"], form["phone"], "fake-key-secret", "fake-webhook-secret"):
         assert secret not in logged
 
     login = await client.post(
         f"{settings.API_V1_PREFIX}/auth/login",
-        json={"email": form["email"], "password": PASSWORD},
+        json={"email": form["email"], "password": mailed},
     )
     assert login.status_code == 200, login.text
 
@@ -120,7 +121,7 @@ async def test_two_paid_checkouts_with_one_email(shop, fake):
         await settle(session.razorpay_subscription_id)
     second = await shop.session(second.id)
     assert (second.status, second.last_error) == ("paid_not_provisioned", "EMAIL_TAKEN")
-    assert second.password_hash is not None
+    assert second.owner_email == form["email"]  # kept for support
     assert await shop.count(
         SubscriptionPayment, SubscriptionPayment.checkout_session_id == second.id) == 1
     assert await shop.count(
@@ -133,6 +134,8 @@ async def test_two_paid_checkouts_with_one_email(shop, fake):
 async def test_provisioning_failure_keeps_money_and_retry_works(shop, fake, monkeypatch):
     plan = await shop.plan()
     session, _ = await shop.checkout(plan)
+    # A row from before MAIL-b still holds a hash; it must go in the end.
+    await shop.change(CheckoutSession, session.id, password_hash="old-hash")
     fake.pay(session.razorpay_subscription_id, amount=plan.total_paise)
 
     async def broken(*args, **kwargs):
@@ -207,12 +210,11 @@ async def test_wrong_signatures_change_nothing(shop, fake, client):
     assert (await shop.session(session.id)).status == "created"
 
 
-async def test_wrong_state_gstin_and_password_are_refused(shop, client):
+async def test_wrong_state_and_gstin_are_refused(shop, client):
     plan = await shop.plan()
     for change, code in (
         ({"state": "Narnia"}, "STATE_INVALID"),
         ({"gstin": "27ABCDE1234F1Z5"}, "GSTIN_INVALID"),
-        ({"password": "short"}, "PASSWORD_POLICY"),
     ):
         response = await client.post(f"{API}/public/checkout", json=shop.form(plan, **change))
         assert response.status_code == 422 and code in response.text
@@ -235,7 +237,8 @@ async def test_clean_up_removes_details_only_when_unpaid(shop, fake):
     paid, _ = await shop.checkout(plan)
     past = paid.expires_at - timedelta(days=2)
     for session in (unpaid, paid):
-        await shop.change(CheckoutSession, session.id, expires_at=past)
+        # password_hash: as in a row from before MAIL-b
+        await shop.change(CheckoutSession, session.id, expires_at=past, password_hash="old-hash")
     fake.pay(paid.razorpay_subscription_id, amount=plan.total_paise)
 
     counts = await reconcile(apply=False)

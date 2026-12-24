@@ -29,6 +29,7 @@ describe('sign-in answers', () => {
     expect(readStep(401, detail('SIGN_IN_AGAIN'))).toEqual({ kind: 'again' });
     expect(readStep(403, { data: null, meta: { error: { code: 'TWO_STEP_SETUP_REQUIRED' } } })).toEqual({ kind: 'crm', reason: 'two-step' });
     expect(readStep(400, detail('TWO_STEP_CODE_INCORRECT'))).toMatchObject({ kind: 'message', text: expect.stringContaining('code did not work') });
+    expect(readStep(400, detail('TEMP_PASSWORD_EXPIRED'))).toEqual({ kind: 'message', text: 'This temporary password has expired. Use "Forgot password?" on the CRM sign-in page, or contact AV support.' });
     expect(readStep(401, { detail: 'Incorrect email or password' })).toMatchObject({ text: 'The email or password is not correct.' });
     expect(readStep(429, detail('RATE_LIMITED'))).toMatchObject({ text: expect.stringContaining('wait') });
     for (const [status, body] of [[500, null], [200, {}], [400, detail('TWO_STEP_CODE_REQUIRED')]] as const) expect(readStep(status, body)).toMatchObject({ kind: 'message' });

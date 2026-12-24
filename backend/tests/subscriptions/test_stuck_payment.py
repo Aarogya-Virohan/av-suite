@@ -169,7 +169,9 @@ async def test_reconcile_twice(shop, fake, kind):
 
     # The usual clean-up removes a new clinic's sign-up details after expiry.
     await shop.change(
-        CheckoutSession, session.id, expires_at=session.expires_at - timedelta(days=2)
+        CheckoutSession, session.id, expires_at=session.expires_at - timedelta(days=2),
+        # As in a row from before MAIL-b; only a new clinic has one.
+        password_hash="old-hash" if kind == "new" else None,
     )
     await reconcile(apply=True)
     await reconcile(apply=True)

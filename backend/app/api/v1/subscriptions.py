@@ -44,6 +44,8 @@ LIMIT_CHECKOUT_IP = 10
 LIMIT_CHECKOUT_EMAIL = 5
 LIMIT_CONFIRM_IP = 30
 LIMIT_STATUS_IP = 120
+LIMIT_SEND_LOGIN_IP = 10
+LIMIT_SEND_LOGIN_CHECKOUT = 3
 LIMIT_CLINIC = 20
 
 
@@ -117,6 +119,17 @@ async def public_confirm(checkout_id: UUID, body: ConfirmBody, request: Request)
 async def public_status(checkout_id: UUID, request: Request):
     await _limit(("sub-status-ip", trusted_client_ip(request), LIMIT_STATUS_IP))
     return {"data": await checkout.status(checkout_id), "meta": {}}
+
+
+@router.post(
+    "/public/checkout/{checkout_id}/send-login", response_model=ResponseEnvelope[dict[str, Any]]
+)
+async def public_send_login(checkout_id: UUID, request: Request):
+    await _limit(
+        ("sub-send-login-ip", trusted_client_ip(request), LIMIT_SEND_LOGIN_IP),
+        ("sub-send-login-checkout", str(checkout_id), LIMIT_SEND_LOGIN_CHECKOUT),
+    )
+    return {"data": await checkout.send_login(checkout_id), "meta": {}}
 
 
 @router.post("/webhooks/razorpay")

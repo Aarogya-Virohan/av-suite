@@ -20,6 +20,7 @@ from app.enums.user import UserRole
 from app.main import app
 from app.models.audit import AuditLog
 from app.models.clinic import Clinic
+from app.models.marketplace_store import LoginInvite
 from app.models.membership import Membership
 from app.models.platform import PlatformAuthRateLimit
 from app.models.user import User
@@ -379,3 +380,16 @@ async def test_nothing_private_in_logs(client, db_session, outbox, caplog, monke
     for private in (user.email, "nobody.private", token, hashlib.sha256(token.encode()).hexdigest(), NEW,
                     "re_test_value"):
         assert private not in caplog.text
+
+
+async def test_a_link_ends_the_72_hours_only_once_it_is_used(client, db_session, outbox):
+    """MAIL-b: asking for a link changes nothing, choosing a password does."""
+    user = await make_user(db_session, must_change_password=True)
+    db_session.add(LoginInvite(user_id=user.id, expires_at=datetime.now(timezone.utc) - timedelta(hours=1)))
+    await db_session.commit()
+    token = await link_for(client, outbox, user)
+    assert await count(db_session, LoginInvite, LoginInvite.user_id == user.id) == 1
+    assert (await confirm(client, token)).status_code == 200
+    assert await count(db_session, LoginInvite, LoginInvite.user_id == user.id) == 0
+    done = await login(client, user.email, NEW)
+    assert done.status_code == 200 and done.json()["data"]["must_change_password"] is False
