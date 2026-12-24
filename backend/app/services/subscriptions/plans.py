@@ -12,6 +12,10 @@ from app.core.tool_access import TOOL_LABELS, TOOL_PRODUCTS
 from app.models.product import Product
 from app.models.subscription import SubscriptionPlan
 
+# SubscriptionPlan.origin
+HAND_LOADED = "hand_loaded"
+CART = "cart"
+
 NOT_SOLD = frozenset({"clinical-decision-support"})
 AUTOPAY_LIMIT_PAISE = 1_500_000
 # Longest mandate we ask for. Razorpay allows up to 100 years, but a UPI AutoPay
@@ -75,11 +79,13 @@ def plan_problems(
 
 
 async def sellable_plans(db: AsyncSession) -> list[SubscriptionPlan]:
+    """The hand-loaded plans on sale. Cart plans are never listed."""
     return list(
         (
             await db.scalars(
                 select(SubscriptionPlan)
                 .where(
+                    SubscriptionPlan.origin == HAND_LOADED,
                     SubscriptionPlan.is_active.is_(True),
                     SubscriptionPlan.razorpay_plan_id.is_not(None),
                 )
@@ -89,8 +95,12 @@ async def sellable_plans(db: AsyncSession) -> list[SubscriptionPlan]:
     )
 
 
-async def sellable_plan(db: AsyncSession, plan_id: UUID) -> SubscriptionPlan | None:
+async def sellable_plan(
+    db: AsyncSession, plan_id: UUID, *, origin: str = HAND_LOADED
+) -> SubscriptionPlan | None:
+    """A plan id sent by a browser buys hand-loaded plans only: an old cart plan
+    still carries its old price."""
     plan = await db.get(SubscriptionPlan, plan_id)
-    if plan is None or not plan.is_active or not plan.razorpay_plan_id:
+    if plan is None or plan.origin != origin or not plan.is_active or not plan.razorpay_plan_id:
         return None
     return plan

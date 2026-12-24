@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
@@ -9,10 +10,28 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_va
 from app.utils.phone import PhoneNumber
 
 
-class NewClinicCheckoutBody(BaseModel):
+BillingPeriod = Literal["monthly", "yearly"]
+ToolKeys = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=20)]
+
+
+class _Purchase(BaseModel):
+    """Either plan_id, or tools + billing_period + expected_total_paise; the
+    service refuses anything else (CHECKOUT_CHOICE_INVALID)."""
+
+    plan_id: UUID | None = None
+    tools: ToolKeys | None = None
+    billing_period: BillingPeriod | None = None
+    expected_total_paise: int | None = None
+
+
+class QuoteBody(BaseModel):
+    tools: ToolKeys
+    billing_period: BillingPeriod
+
+
+class NewClinicCheckoutBody(_Purchase):
     model_config = ConfigDict(str_strip_whitespace=False, hide_input_in_errors=True)
 
-    plan_id: UUID
     clinic_name: str = Field(min_length=1, max_length=255)
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
@@ -37,8 +56,7 @@ class NewClinicCheckoutBody(BaseModel):
         return (value.strip().upper() or None) if isinstance(value, str) else value
 
 
-class ClinicCheckoutBody(BaseModel):
-    plan_id: UUID
+class ClinicCheckoutBody(_Purchase):
     billing_state: str | None = Field(default=None, max_length=120)
 
 
@@ -63,3 +81,35 @@ class PublicPlan(BaseModel):
     total_paise: int
     currency: str
     tools: list[ToolView]
+
+
+class ToolPrice(BaseModel):
+    """One tool for one billing period."""
+
+    id: str
+    name: str
+    price_paise: int
+    price_version: int
+    billing_period: str
+    billing_interval: int
+    gst_rate: float
+    gst_paise: int
+    total_paise: int
+    currency: str
+
+
+class QuoteTool(ToolView):
+    price_paise: int
+    price_version: int
+
+
+class CartQuote(BaseModel):
+    tools: list[QuoteTool]
+    billing_period: str
+    billing_interval: int
+    price_paise: int
+    discount_paise: int
+    gst_rate: float
+    gst_paise: int
+    total_paise: int
+    currency: str

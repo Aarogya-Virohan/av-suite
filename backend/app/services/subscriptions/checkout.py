@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.security import get_password_hash_async
@@ -31,7 +32,7 @@ from app.models.user import User
 from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
 from app.services.credentials import add_audit, check_password_policy
 from app.services.platform_audit import record_platform_audit
-from app.services.subscriptions import entitlements, errors, plans, razorpay, replacements
+from app.services.subscriptions import cart, entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
 from app.services.subscriptions.settle import (
     FINAL_STATUSES,
@@ -47,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 SESSION_LIFE = timedelta(hours=24)
 ALREADY_ACTIVE_MARGIN = timedelta(days=7)
+# Free access that ends within this time does not block a cart. Never longer than
+# the period bought, so that nobody pays for days they already have.
+FREE_ACCESS_WITHIN = {"monthly": timedelta(days=28), "yearly": timedelta(days=365)}
 # last_error of a checkout closed because all its money was given back.
 REFUNDED = "REFUNDED"
 # Unpaid sign-ups of one email that a new attempt asks Razorpay about.
@@ -94,10 +98,38 @@ def _payment_received(message: str | None = None) -> BaseAppException:
     )
 
 
-def _already_active() -> BaseAppException:
+def _already_active(tools: list[dict] | None = None) -> BaseAppException:
     return BaseAppException(
-        "These tools are already active for your clinic.", "ALREADY_ACTIVE", 409
+        "These tools are already active for your clinic.",
+        "ALREADY_ACTIVE",
+        409,
+        {"tools": tools} if tools else {},
     )
+
+
+def _check_choice(body: NewClinicCheckoutBody | ClinicCheckoutBody) -> None:
+    """Either a hand-loaded plan, or tools with a period and the total the buyer
+    saw. Checked here and not in the schema, whose error would repeat the body."""
+    of_tools = (body.tools, body.billing_period, body.expected_total_paise)
+    if body.plan_id is None:
+        right = all(value is not None for value in of_tools)
+    else:
+        right = all(value is None for value in of_tools)
+    if not right:
+        raise BaseAppException(
+            "Choose either a plan or a list of tools.", "CHECKOUT_CHOICE_INVALID", 422
+        )
+
+
+def _check_total(quote: cart.Quote, expected_total_paise: int) -> None:
+    """The browser's total is only compared, never charged."""
+    if quote.total_paise != expected_total_paise:
+        raise BaseAppException(
+            "The price has changed. Please check the new total and try again.",
+            "PRICE_CHANGED",
+            409,
+            {"quote": quote.view()},
+        )
 
 
 def _view(
@@ -150,7 +182,13 @@ async def _open_at_razorpay(session_id: UUID, plan: SubscriptionPlan) -> Checkou
     return session
 
 
+async def _check_email_free(db: AsyncSession, email: str) -> None:
+    if await db.scalar(select(User.id).where(func.lower(User.email) == email).limit(1)):
+        raise _email_taken()
+
+
 async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
+    _check_choice(body)
     password = body.password.get_secret_value()
     email = str(body.email).strip().lower()
     check_password_policy(new_password=password, email=email)
@@ -167,14 +205,20 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
             {"field": "gstin"},
         )
     await _check_sign_up(email)
+    quote: cart.Quote | None = None
+    if body.tools is not None:
+        async with AsyncSessionLocal() as db:
+            quote = await cart.price_cart(db, body.tools, body.billing_period)
+            _check_total(quote, body.expected_total_paise)
+            await _check_email_free(db, email)
     password_hash = await get_password_hash_async(password)
+    plan_id = body.plan_id if quote is None else await cart.find_or_create_plan(quote)
 
     async with AsyncSessionLocal() as db, db.begin():
-        plan = await plans.sellable_plan(db, body.plan_id)
+        plan = await plans.sellable_plan(db, plan_id, origin=_origin(quote))
         if plan is None:
             raise _plan_not_found()
-        if await db.scalar(select(User.id).where(func.lower(User.email) == email).limit(1)):
-            raise _email_taken()
+        await _check_email_free(db, email)
         session = CheckoutSession(
             kind="new_clinic",
             plan_id=plan.id,
@@ -191,6 +235,7 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
             gstin=body.gstin,
             amount_paise=plan.total_paise,
             currency=plan.currency,
+            price_breakdown=quote.view() if quote else None,
             status="created",
             expires_at=_now() + SESSION_LIFE,
         )
@@ -201,38 +246,38 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
     return _view(session, plan)
 
 
-async def _running(clinic_id: UUID, plan_id: UUID) -> list[tuple[str, str, set[str]]]:
+def _origin(quote: cart.Quote | None) -> str:
+    return plans.HAND_LOADED if quote is None else plans.CART
+
+
+async def _running(
+    db: AsyncSession, clinic_id: UUID, wanted: set[str]
+) -> list[tuple[str, str, set[str]]]:
     """(Razorpay id, status, products) of this clinic's subscriptions that may
-    still debit and share a product with the plan."""
-    async with AsyncSessionLocal() as db:
-        plan = await db.get(SubscriptionPlan, plan_id)
-        if plan is None:
-            return []
-        rows = (
-            await db.execute(
-                select(
-                    Subscription.razorpay_subscription_id,
-                    Subscription.status,
-                    SubscriptionPlan.product_ids,
-                )
-                .join(SubscriptionPlan, SubscriptionPlan.id == Subscription.plan_id)
-                .where(
-                    Subscription.clinic_id == clinic_id,
-                    Subscription.status.not_in(FINAL_STATUSES),
-                    Subscription.cancel_at_period_end.is_(False),
-                )
+    still debit and share one of the wanted products."""
+    rows = (
+        await db.execute(
+            select(
+                Subscription.razorpay_subscription_id,
+                Subscription.status,
+                SubscriptionPlan.product_ids,
             )
-        ).all()
-    wanted = set(plan.product_ids)
+            .join(SubscriptionPlan, SubscriptionPlan.id == Subscription.plan_id)
+            .where(
+                Subscription.clinic_id == clinic_id,
+                Subscription.status.not_in(FINAL_STATUSES),
+                Subscription.cancel_at_period_end.is_(False),
+            )
+        )
+    ).all()
     return [(sid, state, set(ids)) for sid, state, ids in rows if wanted & set(ids)]
 
 
-async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
-    """Guard against paying twice. Asks Razorpay about every subscription that
-    overlaps the plan, then returns those to replace once the new one is paid."""
-    running = await _running(clinic_id, plan_id)
-    if not running:
-        return []
+async def _settle_running(clinic_id: UUID, wanted: set[str]) -> None:
+    """Guard against paying twice: ask Razorpay about every subscription that
+    overlaps the purchase. Also refreshes their states."""
+    async with AsyncSessionLocal() as db:
+        running = await _running(db, clinic_id, wanted)
     try:
         results = [await settle(sid) for sid, _, _ in running]
     except razorpay.RazorpayError as exc:
@@ -240,17 +285,97 @@ async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
     if any(result.applied for result in results):
         raise _payment_received()
 
-    running = await _running(clinic_id, plan_id)  # settle refreshed the states
+
+async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
+    """For a plan: the subscriptions to replace once the new one is paid."""
+    async with AsyncSessionLocal() as db:
+        plan = await db.get(SubscriptionPlan, plan_id)
+    if plan is None:
+        return []
+    wanted = set(plan.product_ids)
+    await _settle_running(clinic_id, wanted)
+    async with AsyncSessionLocal() as db:
+        running = await _running(db, clinic_id, wanted)
     collecting: set[str] = set()
     for _, state, products in running:
         if state not in replacements.REPLACEABLE:
             collecting |= products
-    async with AsyncSessionLocal() as db:
-        plan = await db.get(SubscriptionPlan, plan_id)
     # Even with under 7 days left: a renewal may be on its way.
-    if set(plan.product_ids) <= collecting:
+    if wanted <= collecting:
         raise _already_active()
     return [sid for sid, state, _ in running if state in replacements.REPLACEABLE]
+
+
+async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> list[str]:
+    """For a cart of tools, which is stricter than a plan: no chosen tool may be
+    in use already, except through free access that ends soon, and a subscription
+    that stopped collecting must be covered as a whole. replacements.arm would
+    leave a partly covered one running, and it could charge again later. Returns
+    the subscriptions to replace."""
+    bought = set(quote.product_ids)
+    lasting = set(
+        await entitlements.active_products(
+            db, clinic_id, quote.product_ids, beyond=ALREADY_ACTIVE_MARGIN
+        )
+    )
+    ending = set(
+        await entitlements.free_products_ending(
+            db, clinic_id, quote.product_ids, within=FREE_ACCESS_WITHIN[quote.billing_period]
+        )
+    )
+    collecting: set[str] = set()
+    missing: set[str] = set()
+    to_replace: list[str] = []
+    for subscription_id, state, products in await _running(db, clinic_id, bought):
+        if state in replacements.REPLACEABLE:
+            missing |= products - bought
+            to_replace.append(subscription_id)
+        else:
+            collecting |= products
+    in_use = []
+    for line in quote.lines:
+        tool = set(cart.products_of(line.tool))
+        # Half of a tool does not open it, but half of it may still be debited.
+        if (tool <= lasting and not tool <= ending) or tool & collecting:
+            in_use.append({"id": line.tool, "name": line.name})
+    if in_use:
+        raise _already_active(in_use)
+    if missing:
+        raise BaseAppException(
+            "Your earlier subscription also holds other tools. Please add them to buy"
+            " everything together, or contact AV support.",
+            "TOOLS_MISSING",
+            409,
+            {"tools": await plans.tools_of(db, sorted(missing))},
+        )
+    return to_replace
+
+
+def _billing_state(clinic: Clinic, body: ClinicCheckoutBody) -> str:
+    """The checks on the clinic itself; returns the state for the invoice."""
+    if clinic.status != ClinicStatus.ACTIVE:
+        raise WorkspaceSuspendedError("clinic")
+    state = normalize_state(clinic.state) or normalize_state(body.billing_state)
+    if state is None:
+        raise BaseAppException(
+            "Choose your billing state from the list.",
+            "BILLING_STATE_REQUIRED",
+            422,
+            {"field": "billing_state"},
+        )
+    return state
+
+
+async def _cart_plan(clinic_id: UUID, body: ClinicCheckoutBody) -> tuple[cart.Quote, UUID]:
+    """Every check of a cart, then its plan. Razorpay is asked for a plan last."""
+    wanted = {p for tool in body.tools for p in cart.products_of(tool)}
+    await _settle_running(clinic_id, wanted)
+    async with AsyncSessionLocal() as db:
+        _billing_state(await db.get(Clinic, clinic_id), body)
+        quote = await cart.price_cart(db, body.tools, body.billing_period)
+        await _check_cart(db, clinic_id, quote)
+        _check_total(quote, body.expected_total_paise)
+    return quote, await cart.find_or_create_plan(quote)
 
 
 async def _subscription_payments(subscription_id: str, recorded: set[str]) -> list[dict]:
@@ -399,8 +524,14 @@ async def _check_sign_up(email: str) -> None:
 async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutBody) -> dict:
     """One open checkout per clinic: the same plan is handed back, another one
     replaces it only after Razorpay says the old one was not paid."""
+    _check_choice(body)
     await _check_unapplied(CheckoutSession.clinic_id == clinic_id)
-    to_replace = await _check_running(clinic_id, body.plan_id)
+    quote: cart.Quote | None = None
+    if body.tools is None:
+        plan_id = body.plan_id
+        to_replace = await _check_running(clinic_id, plan_id)
+    else:
+        quote, plan_id = await _cart_plan(clinic_id, body)
     for _ in range(WAIT_STEPS):
         old: CheckoutSession | None = None
         new: CheckoutSession | None = None
@@ -410,23 +541,19 @@ async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutB
                 clinic = await _lock(db, Clinic, Clinic.id == clinic_id)
                 if clinic.status != ClinicStatus.ACTIVE:
                     raise WorkspaceSuspendedError("clinic")
-                plan = await plans.sellable_plan(db, body.plan_id)
+                plan = await plans.sellable_plan(db, plan_id, origin=_origin(quote))
                 if plan is None:
                     raise _plan_not_found()
-                state = normalize_state(clinic.state) or normalize_state(body.billing_state)
-                if state is None:
-                    raise BaseAppException(
-                        "Choose your billing state from the list.",
-                        "BILLING_STATE_REQUIRED",
-                        422,
-                        {"field": "billing_state"},
-                    )
+                state = _billing_state(clinic, body)
                 products = list(plan.product_ids)
-                lasting = await entitlements.active_products(
-                    db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
-                )
-                if len(lasting) == len(set(products)):
-                    raise _already_active()
+                if quote is not None:
+                    to_replace = await _check_cart(db, clinic_id, quote)
+                else:
+                    lasting = await entitlements.active_products(
+                        db, clinic_id, products, beyond=ALREADY_ACTIVE_MARGIN
+                    )
+                    if len(lasting) == len(set(products)):
+                        raise _already_active()
                 already = await entitlements.active_products(db, clinic_id, products)
 
                 current = await db.scalar(
@@ -444,6 +571,7 @@ async def start_for_clinic(clinic_id: UUID, user_id: UUID, body: ClinicCheckoutB
                         state=state,
                         amount_paise=plan.total_paise,
                         currency=plan.currency,
+                        price_breakdown=quote.view() if quote else None,
                         status="created",
                         expires_at=_now() + SESSION_LIFE,
                     )

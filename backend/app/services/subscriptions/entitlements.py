@@ -101,3 +101,21 @@ async def active_products(
         and (row.valid_until is None or row.valid_until > now + beyond)
     }
     return [p for p in product_ids if p in active]
+
+
+async def free_products_ending(
+    db: AsyncSession, clinic_id: UUID, product_ids: list[str], *, within: timedelta
+) -> list[str]:
+    """Products of the list whose access was not paid for and ends `within` this
+    time. Access without an end date is never one of them."""
+    ending = set(
+        await db.scalars(
+            select(WorkspaceProduct.product_id).where(
+                WorkspaceProduct.clinic_id == clinic_id,
+                WorkspaceProduct.product_id.in_(product_ids),
+                WorkspaceProduct.source != EntitlementSource.PURCHASE,
+                WorkspaceProduct.valid_until <= datetime.now(timezone.utc) + within,
+            )
+        )
+    )
+    return [p for p in product_ids if p in ending]

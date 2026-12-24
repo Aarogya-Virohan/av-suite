@@ -51,6 +51,7 @@ from app.models.subscription import (
     SubscriptionPayment,
     SubscriptionPlan,
     SubscriptionRefund,
+    SubscriptionToolPrice,
     WebhookEvent,
 )
 from app.models.marketplace_store import (
@@ -131,6 +132,7 @@ __all__ = [
     "WebhookEvent",
     "SubscriptionInvoice",
     "SubscriptionRefund",
+    "SubscriptionToolPrice",
     "SubscriptionDocumentCounter",
     "StoreToolPage",
     "StoreCategory",
