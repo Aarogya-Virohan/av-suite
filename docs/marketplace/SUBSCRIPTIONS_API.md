@@ -33,10 +33,11 @@ hard-code this list: show what the price list returns.
 | POST | /public/checkout | none | 10 per IP, 5 per email |
 | POST | /public/checkout/{id}/confirm | none | 30 per IP |
 | GET | /public/checkout/{id} | none | 120 per IP |
+| POST | /public/checkout/{id}/send-login | none | 10 per IP, 3 per checkout |
 | POST | /checkout | clinic admin | 20 per clinic |
 | POST | /checkout/{id}/confirm | clinic admin | 20 per clinic |
 
-`/public/plans`, both confirm routes and the status route are unchanged.
+For a new clinic, the public confirm and status routes also give `login_mail` (see section 4).
 `/public/plans` lists hand-loaded plans (for example fixed-price bundles) only;
 a plan made for a cart never appears there.
 
@@ -117,7 +118,6 @@ with the server's own total and never charged.
   "last_name": "Rao",
   "email": "asha@example.com",
   "phone": "9876543210",
-  "password": "<chosen by the buyer>",
   "address": "1 Main Road",
   "city": "New Delhi",
   "state": "Delhi",
@@ -125,6 +125,10 @@ with the server's own total and never charged.
   "gstin": null
 }
 ```
+
+There is no `password` any more. The buyer gets a temporary one by mail after the
+payment and chooses their own at first sign-in. A `password` that is still sent
+is ignored.
 
 ### Existing clinic: POST /checkout
 
@@ -183,6 +187,46 @@ Then open Razorpay Checkout with `razorpay_subscription_id` and
 `status` is `waiting`, `processing`, `ready`, `received` or `closed`. The status
 route gives the same answer for a new clinic.
 
+## 4. Sign-in details of a new clinic
+
+When a new clinic's checkout is `ready`, the public confirm and status routes add
+`login_mail`. No other answer has it.
+
+```json
+{
+  "data": {
+    "checkout_id": "4a0c2a4e-6f0e-4a39-9d0e-0d8a5f0f7a11",
+    "status": "ready",
+    "message": "Payment received. Your tools are ready.",
+    "login_mail": {"email": "a***@example.com", "state": "sent"}
+  },
+  "meta": {}
+}
+```
+
+| `state` | Meaning | What to show |
+|---|---|---|
+| `sent` | The mail has gone out | Look in your inbox; offer "Send again" |
+| `sending` | It is on its way | Ask the status route again in a few seconds |
+| `not_sent` | It did not go out yet; it is tried again | Offer "Send again" |
+| `done` | No longer needed: an own password was chosen, or AV support gave one | Offer sign-in |
+
+The full address is never given.
+
+### Send again: POST /public/checkout/{id}/send-login
+
+No body; an address in the body is ignored. The answer is 200 with only the
+`login_mail` block:
+
+```json
+{"data": {"login_mail": {"email": "a***@example.com", "state": "sent"}}, "meta": {}}
+```
+
+A new mail holds a new password, and the one before stops working. Within 60
+seconds of the last send nothing new goes out and the current state comes back,
+so wait a minute before offering the button again. The answer can take about 20
+seconds when the mail service is slow; the same is true for confirm.
+
 ## Rules for an existing clinic
 
 - Send only the tools to add. They become a separate subscription; the running
@@ -235,10 +279,10 @@ route gives the same answer for a new clinic.
 
 | Status | Code | `details` | What to do |
 |---|---|---|---|
-| 422 | PASSWORD_POLICY | | Show the message at the password |
 | 422 | STATE_INVALID | `field`: state | Choose the state from the list |
 | 422 | GSTIN_INVALID | `field`: gstin | GSTIN and state must match |
 | 409 | EMAIL_TAKEN | `field`: email | Offer sign-in |
+| 503 | SIGN_UP_NOT_AVAILABLE | | Show the message. Nothing was created or charged |
 
 ### Existing clinic only
 
@@ -256,6 +300,22 @@ route gives the same answer for a new clinic.
 |---|---|---|
 | 400 | PAYMENT_NOT_CONFIRMED | Show the message; access follows by itself if money was taken |
 | 404 | NOT_FOUND | Unknown checkout |
+
+### Send again
+
+| Status | Code | What to do |
+|---|---|---|
+| 404 | NOT_FOUND | Unknown checkout, or not one of a new clinic |
+| 409 | CHECKOUT_NOT_READY | The account does not exist yet; ask the status route |
+| 409 | LOGIN_ALREADY_SET | Offer sign-in |
+| 409 | LOGIN_MAIL_LIMIT | 10 mails were tried; show the message (AV support) |
+| 503 | LOGIN_MAIL_NOT_AVAILABLE | Mail is off; show the message |
+
+### Sign-in: POST /api/v1/auth/login
+
+| Status | Code | What to do |
+|---|---|---|
+| 400 | TEMP_PASSWORD_EXPIRED (in `detail.code`) | The mailed password is older than 72 hours; show `detail.message` |
 
 ### Every route
 
