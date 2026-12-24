@@ -318,9 +318,27 @@ async def _check_running(clinic_id: UUID, plan_id: UUID) -> list[str]:
     return [sid for sid, state, _ in running if state in replacements.REPLACEABLE]
 
 
+async def _paid_ahead(db: AsyncSession, clinic_id: UUID) -> set[str]:
+    """Products of this clinic's cancelled subscriptions whose paid period is not
+    over yet. Read from the subscription, because the source of the access changes
+    when AV support saves the tool in Control Center."""
+    rows = await db.scalars(
+        select(SubscriptionPlan.product_ids)
+        .join(Subscription, Subscription.plan_id == SubscriptionPlan.id)
+        .where(
+            Subscription.clinic_id == clinic_id,
+            # The flag: cancelled at the end of the cycle, before PAY-d.
+            or_(Subscription.status == "cancelled", Subscription.cancel_at_period_end.is_(True)),
+            Subscription.current_end > _now(),
+        )
+    )
+    return {product for ids in rows for product in ids}
+
+
 async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> list[str]:
     """For a cart of tools, which is stricter than a plan: no chosen tool may be
-    in use already, except through free access that ends soon, and a subscription
+    in use already, except through free access that ends soon, days already paid
+    for in a cancelled subscription are not sold again, and a subscription
     that stopped collecting must be covered as a whole. replacements.arm would
     leave a partly covered one running, and it could charge again later. Returns
     the subscriptions to replace."""
@@ -335,6 +353,7 @@ async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> l
             db, clinic_id, quote.product_ids, within=FREE_ACCESS_WITHIN[quote.billing_period]
         )
     )
+    paid_ahead = await _paid_ahead(db, clinic_id)
     collecting: set[str] = set()
     missing: set[str] = set()
     to_replace: list[str] = []
@@ -348,7 +367,8 @@ async def _check_cart(db: AsyncSession, clinic_id: UUID, quote: cart.Quote) -> l
     for line in quote.lines:
         tool = set(cart.products_of(line.tool))
         # Half of a tool does not open it, but half of it may still be debited.
-        if (tool <= lasting and not tool <= ending) or tool & collecting:
+        free = tool <= ending and not tool & paid_ahead
+        if (tool <= lasting and not free) or tool & collecting:
             in_use.append({"id": line.tool, "name": line.name})
     if in_use:
         raise _already_active(in_use)

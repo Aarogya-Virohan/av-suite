@@ -18,9 +18,13 @@ from app.services.subscriptions.reconcile import reconcile
 from app.services.subscriptions.settle import settle
 from tests.subscriptions.conftest import API
 from tests.subscriptions.test_tool_cart import (
+    CRM,
+    EL,
     POSTURE,
+    RX,
     buy,
     error,
+    ids,
     prices,  # noqa: F401  (autouse: the four monthly test prices)
     total,
 )
@@ -406,3 +410,76 @@ async def test_link_limit_per_clinic(shop, fake):
     fake.subs[sub_id].update(status="pending", short_url=LINK)
     codes = [(await link(shop, headers, sub_id)).status_code for _ in range(21)]
     assert codes == [200] * 20 + [429]
+
+
+# --- buying again -----------------------------------------------------------------------------
+
+
+async def as_control_center_saves_it(shop, clinic, **values):
+    for product in (await shop.products(clinic.id)).values():
+        await shop.change(type(product), product.id, source="direct", **values)
+
+
+@pytest.mark.parametrize("source", ["purchase", "direct"])
+@pytest.mark.parametrize("tool", [POSTURE, EL])
+async def test_days_already_paid_are_not_sold_again(shop, fake, source, tool):
+    clinic, headers, sub_id = await owner(shop, fake, tool)
+    await cancel(shop, headers, sub_id)
+    if source == "direct":
+        await as_control_center_saves_it(shop, clinic)
+    assert ids(error(await buy(shop, headers, tool, CRM), 409, "ALREADY_ACTIVE")) == [tool]
+    assert (await buy(shop, headers, CRM)).status_code == 201
+
+
+async def test_an_old_cancel_at_the_end_of_the_cycle_counts_too(shop, fake):
+    clinic, headers, sub_id = await owner(shop, fake)
+    await shop.change(Subscription, (await row(shop, sub_id)).id, cancel_at_period_end=True)
+    await as_control_center_saves_it(shop, clinic)
+    assert ids(error(await buy(shop, headers, POSTURE), 409, "ALREADY_ACTIVE")) == [POSTURE]
+
+
+@pytest.mark.parametrize("source", ["purchase", "direct"])
+async def test_buying_again_after_the_end(shop, fake, source):
+    clinic, headers, sub_id = await owner(shop, fake, days_ago=31)  # in the 7 days of grace
+    await cancel(shop, headers, sub_id)
+    if source == "direct":
+        await as_control_center_saves_it(shop, clinic)
+    response = await buy(shop, headers, POSTURE)
+    assert response.status_code == 201, response.text
+
+
+async def test_switched_off_by_support_can_be_bought(shop, fake):
+    clinic, headers, sub_id = await owner(shop, fake, EL)
+    await cancel(shop, headers, sub_id)
+    await as_control_center_saves_it(shop, clinic)
+    rx = (await shop.products(clinic.id))[RX]
+    await shop.change(type(rx), rx.id, status="disabled")
+    assert (await buy(shop, headers, EL)).status_code == 201
+
+
+async def test_free_access_of_another_tool_can_be_bought(shop, fake):
+    clinic, headers, sub_id = await owner(shop, fake)
+    await cancel(shop, headers, sub_id)
+    await shop.entitle(clinic.id, CRM, days=12)
+    assert (await buy(shop, headers, CRM)).status_code == 201
+    other, other_headers = await shop.clinic()  # another clinic's cancel changes nothing
+    await shop.entitle(other.id, POSTURE, days=12)
+    assert (await buy(shop, other_headers, POSTURE)).status_code == 201
+
+
+@pytest.mark.parametrize("cancel_first", [True, False])
+async def test_buying_again_after_a_failed_debit(shop, fake, cancel_first):
+    clinic, headers, old_id = await owner(shop, fake, days_ago=31)
+    fake.subs[old_id]["status"] = "halted"
+    await shop.webhook("subscription.halted", old_id)
+    if cancel_first:
+        assert (await cancel(shop, headers, old_id)).json()["data"]["status"] == "ended"
+    response = await buy(shop, headers, POSTURE)
+    assert response.status_code == 201, response.text
+    new_id = response.json()["data"]["razorpay_subscription_id"]
+    fake.pay(new_id, amount=total(POSTURE))
+    await settle(new_id)
+    assert (await row(shop, old_id)).status == "cancelled"
+    assert fake.subs[old_id]["status"] == "cancelled" and fake.of("POST", f"{old_id}/cancel") == 1
+    assert fake.subs[new_id]["status"] == "active"
+    assert len(await audits(shop, clinic)) == 1
