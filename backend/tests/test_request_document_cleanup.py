@@ -367,3 +367,15 @@ def test_exit_code_is_1_if_anything_failed_and_other_jobs_still_run(monkeypatch,
         assert daily_jobs.main(["--apply"]) == 1
     assert [c[0] for c in calls] == ["crash", "partial", "fine"]
     assert "secret detail" not in caplog.text
+
+
+@pytest.mark.parametrize(("args", "mode"), [([], "dry run"), (["--apply"], "apply")])
+def test_the_log_line_shows_counts_and_the_mode(monkeypatch, caplog, args, mode):
+    async def run(apply: bool):
+        return daily_jobs.JobOutcome({"requests_found": 7, "documents_deleted": 3}, failed=0)
+
+    monkeypatch.setattr(daily_jobs, "JOBS", [daily_jobs.Job("one", run)])
+    with caplog.at_level(logging.INFO, logger=daily_jobs.logger.name):
+        assert daily_jobs.main(args) == 0
+    lines = [r.getMessage() for r in caplog.records if r.name == daily_jobs.logger.name]
+    assert lines == [f"Job one done ({mode}): failed=0 requests_found=7 documents_deleted=3"]

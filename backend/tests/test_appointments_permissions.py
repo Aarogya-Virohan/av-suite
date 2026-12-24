@@ -265,6 +265,23 @@ async def test_view_all_get_own(
     assert response.status_code == 200
 
 
+async def test_soft_deleted_appointment_is_excluded_from_list_and_count(
+    db_session: AsyncSession,
+    appointments: tuple,
+) -> None:
+    from app.repositories.appointment import AppointmentRepository
+
+    appt_own, _ = appointments
+    appt_own.deleted_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    repo = AppointmentRepository(db_session)
+    listed = await repo.list_appointments(clinic_id=appt_own.clinic_id)
+    counted = await repo.count_appointments(clinic_id=appt_own.clinic_id)
+    assert appt_own.id not in {appointment.id for appointment in listed}
+    assert counted == len(listed)
+
+
 async def test_cross_clinic_access_denied(
     client: AsyncClient,
     auth_headers: dict,
@@ -472,3 +489,43 @@ async def test_frontdesk_can_edit(
         headers=frontdesk_auth_headers,
     )
     assert response.status_code == 200
+
+
+async def test_deleted_appointment_moves_to_the_recycle_bin_and_can_be_restored(
+    client: AsyncClient,
+    auth_headers: dict,
+    appointments: tuple,
+) -> None:
+    """Delete hides it from the list and GET; restore from the recycle bin brings it back."""
+    appt_own, appt_other = appointments
+    appt_id, other_id = str(appt_own.id), str(appt_other.id)
+
+    async def listed_ids() -> set[str]:
+        response = await client.get("/api/v1/appointments", headers=auth_headers)
+        assert response.status_code == 200
+        return {item["id"] for item in response.json()["items"]}
+
+    async def bin_ids() -> set[str]:
+        response = await client.get(
+            "/api/v1/recycle-bin", params={"resource_type": "appointment"}, headers=auth_headers
+        )
+        assert response.status_code == 200
+        return {item["id"] for item in response.json()["items"]}
+
+    assert {appt_id, other_id} <= await listed_ids()
+
+    deleted = await client.delete(f"/api/v1/appointments/{appt_id}", headers=auth_headers)
+    assert deleted.status_code == 200
+
+    ids = await listed_ids()
+    assert appt_id not in ids
+    assert other_id in ids
+    assert (await client.get(f"/api/v1/appointments/{appt_id}", headers=auth_headers)).status_code == 404
+    assert appt_id in await bin_ids()
+
+    restored = await client.post(f"/api/v1/recycle-bin/appointment/{appt_id}/restore", headers=auth_headers)
+    assert restored.status_code == 200
+
+    assert appt_id in await listed_ids()
+    assert (await client.get(f"/api/v1/appointments/{appt_id}", headers=auth_headers)).status_code == 200
+    assert appt_id not in await bin_ids()

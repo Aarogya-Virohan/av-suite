@@ -4,6 +4,7 @@ import { PrescriptionItem, Side } from "@/types/exercise";
 import { DosageFields } from "./DosageFields";
 import { displayTitle } from "@/lib/displayTitle";
 import { cn } from "@/lib/utils";
+import { isInClinic } from "@/lib/rx-parts";
 
 interface ExerciseRowProps {
   index: number;
@@ -33,11 +34,6 @@ export function ExerciseRow({ index, item, onChange, onRemove, noteSuggestions }
           </h4>
           <p className="text-xs font-medium text-muted-foreground">
             {item.exercise.bodyPart}
-            {item.exercise.rxMode === "BLOCKED" && (
-              <span className="ml-2 rounded-md bg-danger-wash px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-danger">
-                Therapist only: remove
-              </span>
-            )}
             {item.exercise.rxMode === "HIDDEN" && (
               <span className="ml-2 rounded-md bg-danger-wash px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-danger">
                 No longer offered: remove
@@ -86,7 +82,23 @@ export function ExerciseRow({ index, item, onChange, onRemove, noteSuggestions }
           </div>
         </fieldset>
       )}
-      <DosageFields item={item} onChange={onChange} noteSuggestions={noteSuggestions} />
+      {isInClinic(item) ? (
+        // Done by the therapist: a note, but no dose and no quick picks (EL-D-020).
+        <label className="mt-3 block">
+          <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+            Note (prints on the patient&apos;s PDF)
+          </span>
+          <input
+            type="text"
+            value={item.note || ""}
+            maxLength={500}
+            onChange={(e) => onChange({ ...item, note: e.target.value })}
+            className="h-10 w-full rounded-[10px] border border-line bg-canvas/60 px-3 text-[13px] text-ink transition-colors focus:border-grove focus:bg-card focus:outline-none focus:ring-2 focus:ring-grove/15"
+          />
+        </label>
+      ) : (
+        <DosageFields item={item} onChange={onChange} noteSuggestions={noteSuggestions} />
+      )}
     </li>
   );
 }

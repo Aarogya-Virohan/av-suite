@@ -41,6 +41,7 @@ from app.services.brand import (
 )
 from app import i18n
 from app.schemas.age_dob import current_age
+from app.services.exercise_structure import RX_BLOCKED
 from app.services.pdf_text import bdi, block_dir, isolate, label, label_html
 from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 from app.services.report_letterhead import (
@@ -141,6 +142,11 @@ class RxItem:
     # Tried in turn when image_url cannot be fetched (EL-7 fallback order).
     alt_image_urls: list[str] = field(default_factory=list)
 
+    @property
+    def in_clinic(self) -> bool:
+        """Done by the therapist in the clinic, never at home (EL-D-020)."""
+        return self.rx_mode == RX_BLOCKED
+
 
 @dataclass
 class RxDoc:
@@ -175,6 +181,14 @@ class RxDoc:
     patient_sex: str | None = None
     # Language of the document (registry code). Sets lang and dir on <html>; English when empty.
     lang: str = "en"
+
+    @property
+    def home_items(self) -> list[RxItem]:
+        return [it for it in self.items if not it.in_clinic]
+
+    @property
+    def clinic_items(self) -> list[RxItem]:
+        return [it for it in self.items if it.in_clinic]
 
 
 # --------------------------------------------------------------------------
@@ -458,6 +472,43 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
 """
 
 
+def _clinic_row(item: RxItem, lang: str) -> str:
+    """Name, side if set, note if any. Never the instructions, a picture or a dose."""
+    side = (
+        f' <span class="ex-flag">{_esc(label(f"rx.side.{item.side}", lang))}</span>'
+        if item.side in ("left", "right")
+        else ""
+    )
+    text = (item.note or "").strip()
+    note = f'<p class="ic-note">{bdi(text, lang)}</p>' if text else ""
+    return f'<div class="ic-row"><p class="ic-name">{bdi(display_title(item.title), lang)}{side}</p>{note}</div>'
+
+
+def _clinic_part(items: list[RxItem], lang: str) -> str:
+    """The "In clinic" list (EL-D-020). The heading, its line and the first row stay on
+    one page, so the heading never stands alone at the bottom."""
+    if not items:
+        return ""
+    first, *rest = [_clinic_row(it, lang) for it in items]
+    return (
+        '<div class="in-clinic"><div class="ic-top">'
+        f'<p class="strip">{_esc(label("rx.clinic.title", lang))}</p>'
+        f'<p class="ic-line">{_esc(label("rx.clinic.line", lang))}</p>'
+        f'{first}</div>{"".join(rest)}</div>\n'
+    )
+
+
+# Only on a prescription with in-clinic rows: any other one keeps its HTML as it was.
+_CLINIC_CSS = f""".in-clinic {{ margin-top: 5mm; }}
+.ic-top, .ic-row {{ page-break-inside: avoid; }}
+.ic-line {{ font-size: 9.5pt; font-weight: 600; margin-bottom: 1.5mm !important; }}
+.ic-row {{ padding: 1.8mm 0; border-bottom: 0.2mm solid {RULE_SOFT}; }}
+.ic-name {{ font-size: 10pt; font-weight: 700; color: {INK}; }}
+.ic-name .ex-flag {{ margin-inline-start: 1.4mm; }}
+.ic-note {{ font-size: 9.5pt; line-height: 1.45; margin-top: 0.8mm !important; white-space: pre-line; overflow-wrap: anywhere; }}
+"""
+
+
 # BR-j: exercises per page. 3 chosen (Onkar 26 Nov 23:42); 3 is
 # only allowed while the picture stays at least 55 mm tall and the body text
 # at least 9.5 pt. Card heights below are sized so the first page (which
@@ -478,9 +529,12 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
         raise ValueError("per_page must be 2 or 3")
     on = ist_date(doc.prescribed_on)
     brand = clinic_brand(doc)
+    home, clinic = doc.home_items, doc.clinic_items
+    # Nothing to do at home: it is not a home exercise programme (EL-D-020).
+    title_key = "rx.titlePlan" if clinic and not home else "rx.title"
     cards = "".join(
         f'<div class="ex-item">{_exercise_card(i + 1, it, doc.lang)}{_clinic_photos_html(it, doc.lang)}</div>'
-        for i, it in enumerate(doc.items)
+        for i, it in enumerate(home)
     )
     card_h = _CARD_H_MM[per_page]
     img_h = card_image_height_mm(per_page)
@@ -530,22 +584,22 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .guidance {{ margin-bottom: 4mm; }}
 .safety {{ font-size: 9.5pt; border-inline-start: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0; padding-inline-start: 7mm; }}
 .safety li {{ margin: 0 0 1.2mm 0; }}
-{PDF_LANGUAGE_CSS}
+{_CLINIC_CSS if clinic else ""}{PDF_LANGUAGE_CSS}
 """)
 
     return f"""<!DOCTYPE html>
 {html_open_tag(doc.lang)}<head><meta charset="utf-8" />
-<title>{_esc(label("rx.title", doc.lang))} - {_esc(doc.patient_name)}</title>
+<title>{_esc(label(title_key, doc.lang))} - {_esc(doc.patient_name)}</title>
 <style>
 {css}
 </style></head>
 <body>
 {clinical_band_html(brand)}
 {clinical_footer_html(brand, document_number(doc), lang=doc.lang)}
-<p class="doc-title">{_esc(label("rx.title", doc.lang))}</p>
+<p class="doc-title">{_esc(label(title_key, doc.lang))}</p>
 {_patient_box(doc, on)}
 {cards}
-<div class="closing">
+{_clinic_part(clinic, doc.lang)}<div class="closing">
   {notes}
   <p class="strip">{_esc(label("rx.safety", doc.lang))}</p>
   <ul class="safety">{"".join(f"<li>{p}</li>" for p in safety_points_html(doc.patient_name, doc.lang))}</ul>
@@ -577,15 +631,17 @@ async def fetch_logo(
 async def render_prescription_pdf(doc: RxDoc) -> bytes:
     """Embed images and the clinic logo, build the HTML and render it off the
     event loop."""
+    # In-clinic rows print no picture, so none is downloaded.
+    home = [it for it in doc.items if not it.in_clinic]
     images, logo = await asyncio.gather(
         # The library picture stays on every card; clinic photos are extra.
-        embed_images([it.image_url for it in doc.items if it.image_url]),
+        embed_images([it.image_url for it in home if it.image_url]),
         letterhead_logo(doc.clinic_logo, doc.logo_bg_mode, doc.clinic_logo_render, fetch_logo),
     )
     doc.clinic_logo_src = logo
-    for it in doc.items:
+    for it in home:
         it.image_src = images.get(it.image_url or "", "")
-    pending = [it for it in doc.items if not it.image_src]
+    pending = [it for it in home if not it.image_src]
     for depth in range(max((len(it.alt_image_urls) for it in pending), default=0)):
         pending = [it for it in pending if not it.image_src and depth < len(it.alt_image_urls)]
         if not pending:
