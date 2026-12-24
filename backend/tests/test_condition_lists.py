@@ -385,6 +385,80 @@ async def test_a_problem_stops_the_load(db_session, bank, tmp_path, change, expe
     assert await _counts(db_session) == before
 
 
+# Every optional text of a file: (part of the file, field, limit or None).
+OPTIONAL_TEXTS = [
+    ("condition", "summary", 4000),
+    ("phase", "timing", 200),
+    ("phase", "goals", 4000),
+    ("phase", "start_when", 4000),
+    ("phase", "move_on_when", 4000),
+    ("phase", "precautions", 4000),
+    ("item", "note", 500),
+    ("item", "frequency", None),
+    ("source", "organisation", None),
+    ("source", "url", None),
+]
+
+
+def _part(data, part: str):
+    """The part of a file, or of the checked file, that holds the field."""
+    def get(node, name):
+        return node[name] if isinstance(node, dict) else getattr(node, name)
+
+    if part == "condition":
+        return data
+    if part == "source":
+        return get(data, "sources")[0]
+    phase = get(data, "phases")[0]
+    return phase if part == "phase" else get(phase, "items")[0]
+
+
+async def test_the_list_of_optional_texts_is_complete() -> None:
+    models = {
+        "condition": loader.ConditionFile, "phase": loader.PhaseFile,
+        "item": loader.ItemFile, "source": loader.SourceFile,
+    }
+    found = {
+        (part, name)
+        for part, model in models.items()
+        for name, prop in model.model_json_schema()["properties"].items()
+        if {"string", "null"} <= {option.get("type") for option in prop.get("anyOf", [])}
+    }
+    assert found == {(part, name) for part, name, _limit in OPTIONAL_TEXTS}
+
+
+@pytest.mark.parametrize("empty", ["", "  ", None, "missing key"])
+@pytest.mark.parametrize(("part", "field", "limit"), OPTIONAL_TEXTS)
+async def test_an_empty_optional_text_is_none(tmp_path, part, field, limit, empty) -> None:
+    def change(d):
+        if empty == "missing key":
+            _part(d, part).pop(field)
+        else:
+            _part(d, part)[field] = empty
+
+    _write(tmp_path, change)
+    assert getattr(_part(loader.read_file(tmp_path / f"{KEY}.yaml"), part), field) is None
+
+
+@pytest.mark.parametrize(("part", "field", "limit"), [t for t in OPTIONAL_TEXTS if t[2]])
+async def test_an_optional_text_keeps_its_limit(tmp_path, part, field, limit) -> None:
+    _write(tmp_path, lambda d: _part(d, part).update({field: "x" * limit}))
+    assert getattr(_part(loader.read_file(tmp_path / f"{KEY}.yaml"), part), field) == "x" * limit
+    _write(tmp_path, lambda d: _part(d, part).update({field: "x" * (limit + 1)}))
+    with pytest.raises(LoadError) as err:
+        loader.read_file(tmp_path / f"{KEY}.yaml")
+    assert len(err.value.problems) == 1
+    assert f"{field}: String should have at most {limit} characters" in err.value.problems[0]
+
+
+@pytest.mark.parametrize("empty", ["", "  ", None, [], [""]])
+async def test_empty_red_flags_are_refused(tmp_path, empty) -> None:
+    _write(tmp_path, lambda d: d.update(red_flags=empty))
+    with pytest.raises(LoadError) as err:
+        loader.read_file(tmp_path / f"{KEY}.yaml")
+    assert err.value.problems == [f"{KEY}.yaml: red_flags: Input should be a valid string"]
+
+
 async def test_every_problem_of_every_file_comes_at_once(db_session, bank, tmp_path) -> None:
     before = await _counts(db_session)
     _write(tmp_path, key="good")
