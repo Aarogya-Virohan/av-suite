@@ -15,7 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.config import settings as app_settings
 from app.services.subscriptions import errors
-from app.services.subscriptions.states import normalize_state
+from app.services.subscriptions.states import gstin_matches, normalize_state
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,9 @@ class SubscriptionSettings(BaseSettings):
     SUBSCRIPTIONS_ENABLED: str = "false"
     SUBSCRIPTION_SELLER_STATE: str = ""
     SUBSCRIPTION_SAC_CODE: str = ""
+    SUBSCRIPTION_SELLER_NAME: str = ""
+    SUBSCRIPTION_SELLER_ADDRESS: str = ""
+    SUBSCRIPTION_SELLER_GSTIN: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,16 @@ class PaymentConfig:
     seller_state: str | None
     sac_code: str | None
     live: bool
+
+
+@dataclass(frozen=True)
+class SellerDetails:
+    """AV as printed on its own invoices."""
+
+    name: str
+    address: str
+    gstin: str
+    state: str
 
 
 def is_production() -> bool:
@@ -57,6 +70,19 @@ def key_problem(key_id: str, key_secret: str) -> str | None:
     if not is_production() and not key_id.startswith("rzp_test_"):
         return "only test Razorpay keys are accepted outside production"
     return None
+
+
+def seller_details(raw: SubscriptionSettings | None = None) -> SellerDetails | None:
+    """The seller, or None when a value is missing or the GSTIN does not fit the
+    state. Does not depend on payments being on: issued invoices need it too."""
+    raw = raw or SubscriptionSettings()
+    name = raw.SUBSCRIPTION_SELLER_NAME.strip()
+    address = raw.SUBSCRIPTION_SELLER_ADDRESS.strip()
+    gstin = raw.SUBSCRIPTION_SELLER_GSTIN.strip().upper()
+    state = normalize_state(raw.SUBSCRIPTION_SELLER_STATE)
+    if not name or not address or state is None or not gstin_matches(gstin, state):
+        return None
+    return SellerDetails(name, address, gstin, state)
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +108,11 @@ def payment_config() -> PaymentConfig | None:
         problem = "SUBSCRIPTION_SAC_CODE is longer than 8 characters"
     if problem is None and live and (seller is None or sac is None):
         problem = "live payments need SUBSCRIPTION_SELLER_STATE and SUBSCRIPTION_SAC_CODE"
+    if problem is None and live and seller_details(raw) is None:
+        problem = (
+            "live payments need SUBSCRIPTION_SELLER_NAME, SUBSCRIPTION_SELLER_ADDRESS and a "
+            "SUBSCRIPTION_SELLER_GSTIN that fits SUBSCRIPTION_SELLER_STATE"
+        )
     if problem is not None:
         logger.error("Payments are switched off: %s.", problem)
         return None
