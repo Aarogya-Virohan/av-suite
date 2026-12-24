@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -893,3 +894,40 @@ async def cancel(clinic_id: UUID, user_id: UUID, subscription_pk: UUID) -> dict:
     async with AsyncSessionLocal() as db:
         sub = await db.get(Subscription, subscription_pk)
         return await _mine_row(db, sub, await db.get(SubscriptionPlan, sub.plan_id))
+
+
+# https on rzp.io, razorpay.com or a subdomain; no port, user name or backslash.
+_PAYMENT_LINK = re.compile(
+    r"https://(?:[a-z0-9-]+\.)*(?:rzp\.io|razorpay\.com)(?:[/?#][!-\[\]-~]*)?",
+    re.IGNORECASE | re.ASCII,
+)
+
+_NO_LINK = {
+    "active": "Your payment is up to date. There is nothing to change.",
+    "halted": "Payments for this subscription have stopped. Please buy the tools again.",
+}
+
+
+async def payment_link(clinic_id: UUID, subscription_pk: UUID) -> dict:
+    """Razorpay's page to change the payment method after a debit did not go
+    through. The link is handed on and never logged or stored."""
+    sub = await _own_subscription(clinic_id, subscription_pk)
+    rzp_id = sub.razorpay_subscription_id
+    try:
+        remote = await razorpay.fetch_subscription(rzp_id)
+        status = remote.get("status")
+        if status == "active":
+            await settle(rzp_id)
+    except razorpay.RazorpayError as exc:
+        raise errors.provider_unavailable() from exc
+    if status != "pending":
+        raise BaseAppException(
+            _NO_LINK.get(status, "This subscription has no payment to update."),
+            "PAYMENT_UPDATE_NOT_NEEDED",
+            409,
+        )
+    link = remote.get("short_url")
+    if not isinstance(link, str) or not _PAYMENT_LINK.fullmatch(link):
+        logger.warning("Razorpay gave no usable payment link.")
+        raise errors.provider_unavailable()
+    return {"url": link}

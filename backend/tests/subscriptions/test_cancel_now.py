@@ -3,6 +3,7 @@ update the payment method, and buying again. All prices are test values."""
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -25,6 +26,7 @@ from tests.subscriptions.test_tool_cart import (
 )
 
 DAY = 86400
+LINK = "https://rzp.io/i/AbC123"
 
 
 async def owner(shop, fake, *tools, days_ago=10):
@@ -47,6 +49,11 @@ async def row(shop, sub_id) -> Subscription:
 async def cancel(shop, headers, sub_id):
     sub = await row(shop, sub_id)
     return await shop.client.post(f"{API}/{sub.id}/cancel", headers=headers)
+
+
+async def link(shop, headers, sub_id):
+    sub = await row(shop, sub_id)
+    return await shop.client.get(f"{API}/{sub.id}/payment-link", headers=headers)
 
 
 async def mine(shop, headers) -> dict:
@@ -287,9 +294,10 @@ async def test_a_cancel_from_before_is_made_sure_of(shop, fake):
 
 async def test_other_clinic_and_other_roles(shop, fake):
     clinic, headers, sub_id = await owner(shop, fake)
+    fake.subs[sub_id].update(status="pending", short_url=LINK)
     _, stranger = await shop.clinic()
     calls = len(fake.calls)
-    for step in (cancel,):
+    for step in (cancel, link):
         error(await step(shop, stranger, sub_id), 404, "NOT_FOUND")
         for role in (UserRole.FRONT_DESK, UserRole.THERAPIST):
             _, member = await shop.clinic(role=role, clinic=clinic)
@@ -332,3 +340,69 @@ async def test_payment_action(shop, fake, state, action):
     calls = len(fake.calls)
     assert (await mine(shop, headers))["payment_action"] == action
     assert len(fake.calls) == calls
+
+
+# --- the link to update the payment method ----------------------------------------------------
+
+
+@pytest.mark.parametrize("url", [LINK, "https://pages.razorpay.com/x?a=1", "https://RZP.io"])
+async def test_link_while_pending(shop, fake, caplog, url):
+    _, headers, sub_id = await owner(shop, fake)
+    fake.subs[sub_id].update(status="pending", short_url=url)
+    with caplog.at_level(logging.DEBUG):
+        response = await link(shop, headers, sub_id)
+    assert response.status_code == 200 and response.json()["data"] == {"url": url}
+    assert response.headers["cache-control"] == "no-store"
+    assert url not in caplog.text
+
+
+@pytest.mark.parametrize("url", [
+    None, "", 5, "http://rzp.io/i/x", "https://rzp.io.evil.com/x", "https://evilrzp.io/x",
+    "https://evil.com/rzp.io", "https://evil.com\\@rzp.io/x", "https://evil.com@rzp.io/x",
+    "https://rzp.io:8443/x", "https://rzp.io/x\n", "https://rzp.io/a b", "javascript:alert(1)"])
+async def test_a_foreign_link_is_refused(shop, fake, caplog, url):
+    _, headers, sub_id = await owner(shop, fake)
+    fake.subs[sub_id].update(status="pending", short_url=url)
+    with caplog.at_level(logging.DEBUG):
+        response = await link(shop, headers, sub_id)
+    error(response, 502, "PAYMENT_PROVIDER_UNAVAILABLE")
+    if isinstance(url, str) and url:
+        assert url not in caplog.text and url not in response.text
+
+
+@pytest.mark.parametrize("state", ["halted", "cancelled", "completed"])
+async def test_no_link_when_not_pending(shop, fake, state):
+    _, headers, sub_id = await owner(shop, fake)
+    fake.subs[sub_id].update(status=state, short_url=LINK)
+    response = await link(shop, headers, sub_id)
+    error(response, 409, "PAYMENT_UPDATE_NOT_NEEDED")
+    assert LINK not in response.text
+
+
+async def test_active_again_is_settled_first(shop, fake):
+    clinic, headers, sub_id = await owner(shop, fake, days_ago=30)
+    before = await until(shop, clinic)
+    fake.subs[sub_id]["status"] = "pending"
+    await shop.webhook("subscription.pending", sub_id)
+    assert (await mine(shop, headers))["payment_action"] == "update_payment"
+    fake.pay(sub_id, amount=total(POSTURE), start=fake.subs[sub_id]["current_end"])
+    fake.subs[sub_id]["short_url"] = LINK
+    error(await link(shop, headers, sub_id), 409, "PAYMENT_UPDATE_NOT_NEEDED")
+    shown = await mine(shop, headers)
+    assert (shown["status"], shown["payment_action"]) == ("active", None)
+    assert await until(shop, clinic) == before + timedelta(days=30)
+
+
+async def test_link_when_razorpay_is_down_and_when_payments_are_off(shop, fake, env):
+    _, headers, sub_id = await owner(shop, fake)
+    fake.fail.extend([("GET", "subscriptions/")] * razorpay.GET_ATTEMPTS)
+    error(await link(shop, headers, sub_id), 502, "PAYMENT_PROVIDER_UNAVAILABLE")
+    env(SUBSCRIPTIONS_ENABLED="false")
+    error(await link(shop, headers, sub_id), 503, "PAYMENTS_NOT_AVAILABLE")
+
+
+async def test_link_limit_per_clinic(shop, fake):
+    _, headers, sub_id = await owner(shop, fake)
+    fake.subs[sub_id].update(status="pending", short_url=LINK)
+    codes = [(await link(shop, headers, sub_id)).status_code for _ in range(21)]
+    assert codes == [200] * 20 + [429]
