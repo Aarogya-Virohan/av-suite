@@ -18,7 +18,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
-from app.core.security import get_password_hash_async
 from app.enums.organization import ClinicStatus
 from app.exceptions import BaseAppException, WorkspaceSuspendedError
 from app.models.clinic import Clinic
@@ -30,7 +29,9 @@ from app.models.subscription import (
 )
 from app.models.user import User
 from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
-from app.services.credentials import add_audit, check_password_policy
+from app.services import login_invites
+from app.services.credentials import add_audit
+from app.services.mail import mail_config
 from app.services.platform_audit import record_platform_audit
 from app.services.subscriptions import cart, entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
@@ -187,11 +188,21 @@ async def _check_email_free(db: AsyncSession, email: str) -> None:
         raise _email_taken()
 
 
+def _check_mail(email: str) -> None:
+    """The sign-in details of a new account come by mail. Without mail nobody
+    may pay for one."""
+    config = mail_config()
+    if config is None or not config.may_send_to(email):
+        raise BaseAppException(
+            "New accounts cannot be opened right now. Please try again later or contact AV support.",
+            "SIGN_UP_NOT_AVAILABLE",
+            503,
+        )
+
+
 async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
     _check_choice(body)
-    password = body.password.get_secret_value()
     email = str(body.email).strip().lower()
-    check_password_policy(new_password=password, email=email)
     state = normalize_state(body.state)
     if state is None:
         raise BaseAppException(
@@ -205,13 +216,13 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
             {"field": "gstin"},
         )
     await _check_sign_up(email)
+    _check_mail(email)
     quote: cart.Quote | None = None
     if body.tools is not None:
         async with AsyncSessionLocal() as db:
             quote = await cart.price_cart(db, body.tools, body.billing_period)
             _check_total(quote, body.expected_total_paise)
             await _check_email_free(db, email)
-    password_hash = await get_password_hash_async(password)
     plan_id = body.plan_id if quote is None else await cart.find_or_create_plan(quote)
 
     async with AsyncSessionLocal() as db, db.begin():
@@ -227,7 +238,6 @@ async def start_new_clinic(body: NewClinicCheckoutBody) -> dict:
             owner_last_name=body.last_name,
             owner_email=email,
             owner_phone=body.phone,
-            password_hash=password_hash,
             address_line=body.address,
             city=body.city,
             state=state,

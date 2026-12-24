@@ -231,6 +231,8 @@ async def test_never_both_never_neither(shop, fake):
                  {k: v for k, v in full.items() if k != "expected_total_paise"},
                  {k: v for k, v in full.items() if k != "billing_period"}):
         person = {k: v for k, v in form(shop, POSTURE).items() if k not in full}
+        # An old client still sends a password.
+        person["password"] = "Old-Client-Pass-42"
         response = await shop.client.post(f"{API}/public/checkout", json={**person, **body})
         error(response, 422, "CHECKOUT_CHOICE_INVALID")
         assert person["password"] not in response.text
