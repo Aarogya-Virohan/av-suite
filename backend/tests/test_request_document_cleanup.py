@@ -342,7 +342,10 @@ def _job(name, calls, *, failed=0, boom=False):
 
 
 def test_the_real_job_is_registered():
-    assert [j.name for j in daily_jobs.JOBS] == ["request_document_cleanup"]
+    assert [j.name for j in daily_jobs.JOBS] == [
+        "request_document_cleanup",
+        "subscription_reconciliation",
+    ]
 
 
 def test_default_is_a_dry_run_and_apply_is_explicit(monkeypatch):

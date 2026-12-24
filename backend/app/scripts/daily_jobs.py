@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from app.core.database import AsyncSessionLocal, engine
 from app.services.request_document_cleanup import run_cleanup
+from app.services.subscriptions.reconcile import reconcile
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +40,15 @@ async def _request_document_cleanup(apply: bool) -> JobOutcome:
     return JobOutcome(result.as_counts(), failed=result.requests_failed)
 
 
+async def _subscription_reconciliation(apply: bool) -> JobOutcome:
+    counts = await reconcile(apply=apply)  # all zero while payments are off
+    failed = counts.pop("errors")
+    return JobOutcome(counts, failed=failed)
+
+
 JOBS: list[Job] = [
     Job("request_document_cleanup", _request_document_cleanup),
+    Job("subscription_reconciliation", _subscription_reconciliation),
 ]
 
 

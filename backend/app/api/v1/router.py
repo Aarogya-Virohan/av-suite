@@ -35,6 +35,7 @@ from app.api.v1 import (
     screener,
     i18n,
     posture,
+    subscriptions,
     # memory,
 )
 import logging
@@ -90,6 +91,7 @@ api_router.include_router(i18n.router, tags=["Patient texts (public)"])
 api_router.include_router(me.router, tags=["Platform Context"])
 api_router.include_router(psychosocial.router, tags=["Psychosocial Screening"])
 api_router.include_router(screener.router, tags=["Psychosocial Screening (public)"])
+api_router.include_router(subscriptions.router, prefix="/subscriptions", tags=["Subscriptions"])
 # api_router.include_router(memory.router, prefix="/memory", tags=["Memory"])
 
 logger.info("All API v1 routers registered (existing + CRM)")
