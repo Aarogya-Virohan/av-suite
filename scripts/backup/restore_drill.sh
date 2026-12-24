@@ -109,8 +109,15 @@ revision="$(sql -c 'select version_num from public.alembic_version')"
 echo "drill: alembic_version = $revision"
 summary+=$'\n'"alembic_version = $revision"
 
-for bucket in documents exercise-library; do
-  expected="$(manifest_value "bucket_${bucket}_files")"
+for bucket in documents exercise-library marketplace; do
+  expected="$(manifest_value "bucket_${bucket}_files" || true)"
+  if [[ -z "$expected" ]]; then
+    # Backups made before the marketplace bucket was added have no line for it.
+    [[ "$bucket" == "marketplace" ]] || die "bucket $bucket: no file count in the manifest"
+    log "storage $bucket: skipped, this backup was made before the bucket was added"
+    summary+=$'\n'"storage $bucket = skipped (not in this backup)"
+    continue
+  fi
   actual="$(find "$RESTORED/storage/$bucket" -type f 2>/dev/null | wc -l | tr -d ' ')"
   [[ "$actual" == "$expected" ]] || die "bucket $bucket: backup holds $actual files, manifest says $expected"
   echo "drill: storage $bucket = $actual files"

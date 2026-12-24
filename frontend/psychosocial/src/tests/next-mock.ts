@@ -39,6 +39,22 @@ export const nextNavigationMock = {
 };
 
 export const nextLinkMock = {
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode } & Record<string, unknown>) =>
-    React.createElement('a', { href, ...rest }, children),
+  default: ({
+    href,
+    children,
+    onNavigate,
+    ...rest
+  }: { href: string; children: React.ReactNode; onNavigate?: () => void } & Record<string, unknown>) =>
+    React.createElement(
+      'a',
+      {
+        href,
+        ...rest,
+        // Like next/link: onNavigate runs only when the page itself changes, not for a new tab.
+        ...(onNavigate
+          ? { onClick: (e: React.MouseEvent) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) onNavigate(); } }
+          : {}),
+      },
+      children,
+    ),
 };
