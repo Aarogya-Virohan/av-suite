@@ -1,4 +1,4 @@
-"""Revision elfix20261224: 32 more library exercises (EL-D-022).
+"""Revision elfix20261224: 32 more library exercises, 19 texts, one bank id (EL-D-022).
 
 - The frozen file: counts, fixed ids, existing values only, no aim on the
   reflex activities.
@@ -6,11 +6,15 @@
   with a prescription that uses a new exercise; every older row unchanged.
 - An exercise that is already there under another id stops the migration.
 - A clinic's own exercise with the same title is not touched.
+- Texts: the old text is the one of a fresh database; one changed by hand stays.
+- Bank id STR-LUM-00564-v1 moves to "Modified side plank"; nothing else on the
+  two rows changes, nor a prescription with "Side plank".
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import uuid
 from collections import Counter
@@ -38,6 +42,9 @@ DATA = rev._data()
 IDS = [row[0] for row in DATA.EXERCISES]
 ID_OF = {row[1]: row[0] for row in DATA.EXERCISES}
 REFLEX = {f"NMC-WBD-0{n}-v1" for n in range(1744, 1756)}
+TEXTS = rev._data("el_fix_texts_20261224").TEXTS
+# Onkar, 25 Dec 2026: the asked wording has 31 words and stays as asked.
+OVER_30_WORDS = {"NMC-SHO-00806-v1": 31}
 LEFT = "SELECT id::text, rx_mode FROM exercises WHERE id = ANY($1::uuid[])"
 
 
@@ -52,6 +59,16 @@ async def chain_db(test_database_url_safety_check):
         yield url, dsn
     finally:
         await _drop_db(admin_dsn, name)
+
+
+async def _library(dsn: str) -> list[set[tuple]]:
+    """The whole library without the two time stamps, which every write moves."""
+    exercises = "SELECT (to_jsonb(e) - 'updated_at' - 'created_at')::text FROM exercises e"
+    return [await _fetch(dsn, exercises), *(await _snapshot(dsn))[1:]]
+
+
+def _diff(old: dict, new: dict) -> dict:
+    return {k: v for k, v in new.items() if old[k] != v}
 
 
 async def _with_conn(dsn: str, fn):
@@ -116,18 +133,32 @@ def test_reflex_activities_carry_no_aim() -> None:
     assert set(ID_OF) - {k for k, g, _ in DATA.LINKS if g == "objective"} == REFLEX
 
 
+def test_frozen_texts() -> None:
+    assert len(TEXTS) == len({t[0] for t in TEXTS}) == len({t[1] for t in TEXTS}) == 19
+    for _id, key, before, after in TEXTS:
+        assert before != after and after == " ".join(after.split()), key
+        assert len(after.split()) <= OVER_30_WORDS.get(key, 30), key
+
+
 # ------------------------------------------------------------------ real chain
 
 
 @pytest.mark.asyncio
 async def test_round_trip(chain_db) -> None:
     url, dsn = chain_db
-    ex_before, links_before, cats_before = await _snapshot(dsn)
+    ex_before, links_before, cats_before = before = await _library(dsn)
 
     out = _alembic(url, "upgrade", REVISION)
     assert '"exercises_added": 32' in out and '"links_added": 284' in out
-    ex_after, links_after, cats_after = after = await _snapshot(dsn)
-    assert len(ex_after) - len(ex_before) == 32
+    assert '"texts_changed": 19' in out and '"texts_left_alone": []' in out and '"bank_key_moved": true' in out
+    ex_after, links_after, cats_after = after = await _library(dsn)
+
+    # Of the older rows only the 19 texts and the bank id of the two planks change.
+    old, new = ({e["id"]: e for e in map(json.loads, (r[0] for r in rows))} for rows in (ex_before, ex_after))
+    assert set(new) - set(old) == set(IDS) and set(old) < set(new)
+    expected = {ex_id: {"description": text} for ex_id, _key, _before, text in TEXTS}
+    expected |= {rev.SIDE_PLANK: {"bank_key": None}, rev.MODIFIED_SIDE_PLANK: {"bank_key": rev.MOVED_KEY}}
+    assert {i: _diff(old[i], new[i]) for i in old if old[i] != new[i]} == expected
     assert cats_after == cats_before
     assert links_before < links_after
     assert links_after - links_before == {(ID_OF[k], str(category_id(g, n))) for k, g, n in DATA.LINKS}
@@ -141,13 +172,14 @@ async def test_round_trip(chain_db) -> None:
 
     # A second run changes nothing.
     again = await _run(url, rev.apply)
+    assert again.pop("texts_left_alone") == [t[1] for t in TEXTS]
     assert not any(again.values()), again
-    assert await _snapshot(dsn) == after
+    assert await _library(dsn) == after
 
     _alembic(url, "downgrade", PARENT)
-    assert await _snapshot(dsn) == [ex_before, links_before, cats_before]
+    assert await _library(dsn) == before
     _alembic(url, "upgrade", REVISION)
-    assert (await _snapshot(dsn))[1:] == after[1:]
+    assert await _library(dsn) == after
 
 
 @pytest.mark.asyncio
@@ -217,3 +249,58 @@ async def test_a_clinics_own_exercise_with_the_same_title_is_untouched(chain_db)
     assert await _fetch(dsn, row) == before
     _alembic(url, "downgrade", PARENT)
     assert await _fetch(dsn, row) == before
+
+
+@pytest.mark.asyncio
+async def test_a_text_changed_by_hand_and_a_side_plank_prescription_stay(chain_db) -> None:
+    url, dsn = chain_db
+    by_hand, later = TEXTS[5], TEXTS[7]
+    text_of = "SELECT description FROM exercises WHERE id = $1::uuid"
+    rx = "SELECT to_jsonb(i)::text FROM prescription_items i"
+    set_text = "UPDATE exercises SET description = $2 WHERE id = $1::uuid"
+
+    async def seed(conn):
+        clinic = await _new_clinic(conn, "TXT")
+        await _prescribe(conn, clinic, rev.SIDE_PLANK)
+        await conn.execute(set_text, by_hand[0], "Our own words.")
+        # A clinic's own exercise with the title, bank id and old text of a corrected row.
+        await conn.execute(
+            "INSERT INTO exercises (id, clinic_id, title, description, bank_key, is_free) "
+            "SELECT gen_random_uuid(), $2, title, description, bank_key, false FROM exercises WHERE id = $1::uuid",
+            later[0], clinic,
+        )
+
+    await _with_conn(dsn, seed)
+    rx_before = await _fetch(dsn, rx)
+    own = "SELECT to_jsonb(e)::text FROM exercises e WHERE clinic_id IS NOT NULL"
+    own_before = await _fetch(dsn, own)
+    assert len(rx_before) == len(own_before) == 1
+
+    out = _alembic(url, "upgrade", REVISION)
+    assert '"texts_changed": 18' in out and f'"texts_left_alone": ["{by_hand[1]}"]' in out
+    assert await _fetch(dsn, text_of, by_hand[0]) == {("Our own words.",)}
+    assert await _fetch(dsn, rx) == rx_before
+    assert await _fetch(dsn, own) == own_before
+
+    # Changed by hand after the upgrade: the downgrade leaves it too.
+    await _with_conn(dsn, lambda conn: conn.execute(set_text, later[0], "Changed later."))
+    out = _alembic(url, "downgrade", PARENT)
+    assert '"texts_restored": 17' in out and '"bank_key_moved_back": true' in out
+    assert await _fetch(dsn, text_of, by_hand[0]) == {("Our own words.",)}
+    assert await _fetch(dsn, text_of, later[0]) == {("Changed later.",)}
+    assert await _fetch(dsn, rx) == rx_before
+    assert await _fetch(dsn, own) == own_before
+
+
+@pytest.mark.asyncio
+async def test_another_bank_id_on_the_modified_side_plank_stops(chain_db) -> None:
+    url, dsn = chain_db
+    await _with_conn(dsn, lambda conn: conn.execute(
+        "UPDATE exercises SET bank_key = 'OTHER-KEY' WHERE id = $1::uuid", rev.MODIFIED_SIDE_PLANK
+    ))
+    before = await _snapshot(dsn)
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _alembic(url, "upgrade", REVISION)
+    assert "OTHER-KEY" in err.value.stderr and "Nothing was changed" in err.value.stderr
+    assert await _snapshot(dsn) == before
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == {(PARENT,)}
