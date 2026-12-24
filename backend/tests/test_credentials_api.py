@@ -8,10 +8,12 @@ users other tests sign in with are never touched.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
@@ -25,14 +27,17 @@ from app.core.security import create_access_token, get_password_hash, verify_pas
 from app.models.audit import AuditLog
 from app.models.clinic import Clinic
 from app.models.document_numbering import DocumentCounter
+from app.models.marketplace_store import LoginInvite
 from app.models.membership import Membership
 from app.models.organization import Organization, OrganizationMembership
 from app.models.platform import PlatformAuditLog, PlatformOperator
 from app.models.product import WorkspaceProduct
 from app.models.user import User
+from app.models.user_security import PasswordResetToken
 from app.enums.user import UserRole
 from app.services import login_guard
 from app.services.credentials import generate_temp_password
+from app.services.mail import mail_config
 
 pytestmark = pytest.mark.asyncio
 API = settings.API_V1_PREFIX
@@ -776,3 +781,94 @@ async def test_staff_created_by_admin_must_change_password(client, platform, db_
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["data"]["must_change_password"] is False
+
+
+# ------------------------- MAIL-b: old links and the 72 hour life end with a new password
+
+
+@pytest.fixture
+def mail_on(monkeypatch):
+    """Only the confirm route needs it; nothing is sent in these tests."""
+    for name, value in {
+        "MAIL_ENABLED": "true", "MAIL_PROVIDER": "resend", "MAIL_API_KEY": "re_test_value_1234567890",
+        "MAIL_FROM": "no-reply@physio-cred.in", "MAIL_REPLY_TO": "",
+        "MAIL_APP_URL": "https://hub.physio-cred.in/crm", "MAIL_TEST_RECIPIENTS": "",
+    }.items():
+        monkeypatch.setenv(name, value)
+    mail_config.cache_clear()
+    yield
+    mail_config.cache_clear()
+
+
+async def _old_ways_in(db_session, user_id) -> list[str]:
+    """Two open "Forgot password" links and a mailed password that ran out."""
+    now = datetime.now(timezone.utc)
+    tokens = [f"link-{uuid.uuid4().hex}" for _ in range(2)]
+    db_session.add_all(
+        [
+            PasswordResetToken(
+                user_id=user_id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                expires_at=now + timedelta(minutes=30),
+            )
+            for token in tokens
+        ]
+    )
+    db_session.add(LoginInvite(user_id=user_id, expires_at=now - timedelta(hours=1), attempts=1))
+    await db_session.commit()
+    return tokens
+
+
+async def _assert_ended(client, db_session, user_id, tokens) -> None:
+    for token in tokens:
+        res = await client.post(
+            f"{API}/auth/password-reset/confirm", json={"token": token, "new_password": "Other-Sunrise-77"})
+        assert res.status_code == 400 and _error_code(res) == "RESET_LINK_INVALID", res.text
+    assert await db_session.scalar(
+        select(func.count()).select_from(LoginInvite).where(LoginInvite.user_id == user_id)) == 0
+
+
+async def test_change_password_ends_open_reset_links(client, platform, db_session, mail_on):
+    clinic = await _new_clinic(client, platform)
+    token = (await _login(client, clinic["email"], clinic["temp"])).json()["data"]["access_token"]
+    links = await _old_ways_in(db_session, clinic["owner_id"])
+    res = await client.post(
+        f"{API}/auth/change-password",
+        json={"current_password": clinic["temp"], "new_password": GOOD_PASSWORD}, headers=_bearer(token))
+    assert res.status_code == 200, res.text
+    await _assert_ended(client, db_session, clinic["owner_id"], links)
+    assert (await _login(client, clinic["email"], GOOD_PASSWORD)).status_code == 200
+
+
+async def test_admin_reset_ends_links_and_the_new_password_has_no_expiry(client, platform, db_session, mail_on):
+    owner = await _owner_session(client, platform)
+    staff = await _add_staff(client, owner)
+    links = await _old_ways_in(db_session, staff["id"])
+    res = await client.post(f"{API}/users/{staff['id']}/reset-password", headers=owner["headers"])
+    assert res.status_code == 200, res.text
+    await _assert_ended(client, db_session, staff["id"], links)
+    login = await _login(client, staff["email"], res.json()["data"]["temp_password"])
+    assert login.status_code == 200 and login.json()["data"]["must_change_password"] is True
+
+
+async def test_av_support_reset_ends_links_and_the_new_password_has_no_expiry(
+    client, platform, db_session, mail_on
+):
+    clinic = await _new_clinic(client, platform)
+    links = await _old_ways_in(db_session, clinic["owner_id"])
+    res = await client.post(f"{PLATFORM}/clinics/{clinic['clinic_id']}/owner/reset-password", headers=platform)
+    assert res.status_code == 200, res.text
+    await _assert_ended(client, db_session, clinic["owner_id"], links)
+    login = await _login(client, clinic["email"], res.json()["data"]["temp_password"])
+    assert login.status_code == 200 and login.json()["data"]["must_change_password"] is True
+
+
+async def test_a_reset_touches_only_that_person(client, platform, db_session, mail_on):
+    first, second = await _new_clinic(client, platform), await _new_clinic(client, platform)
+    await _old_ways_in(db_session, first["owner_id"])
+    [link, _] = await _old_ways_in(db_session, second["owner_id"])
+    res = await client.post(f"{PLATFORM}/clinics/{first['clinic_id']}/owner/reset-password", headers=platform)
+    assert res.status_code == 200
+    assert await db_session.get(LoginInvite, second["owner_id"]) is not None
+    res = await client.post(
+        f"{API}/auth/password-reset/confirm", json={"token": link, "new_password": GOOD_PASSWORD})
+    assert res.status_code == 200, res.text
