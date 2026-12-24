@@ -17,14 +17,20 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.security import get_password_hash_async
 from app.models.user import User
 from app.models.user_security import PasswordResetToken
-from app.services.credentials import NO_STORE, add_audit, check_password_policy
+from app.services.credentials import (
+    NO_STORE,
+    add_audit,
+    check_password_policy,
+    end_old_sign_in,
+    end_reset_links,
+)
 from app.services.mail import build_message, mail_available, mail_config, send_mail
 from app.services.platform_rate_limit import consume_limits
 from app.services.two_step import member_clinic_ids
@@ -117,15 +123,6 @@ async def _lock_user(db: AsyncSession, user_id: UUID) -> User | None:
     )
 
 
-async def _end_links(db: AsyncSession, user_id: UUID, now: datetime) -> None:
-    await db.execute(
-        update(PasswordResetToken)
-        .where(PasswordResetToken.user_id == user_id, PasswordResetToken.used_at.is_(None))
-        .values(used_at=now)
-        .execution_options(synchronize_session=False)
-    )
-
-
 async def _create_link(typed_email: str) -> tuple[UUID, str, str] | None:
     """(row id, address, token) for an active account, else None. Own session,
     closed before the mail goes out, so a slow provider holds no connection."""
@@ -141,7 +138,7 @@ async def _create_link(typed_email: str) -> tuple[UUID, str, str] | None:
         if user is None or not user.is_active:
             return None
         now = datetime.now(timezone.utc)
-        await _end_links(db, user.id, now)
+        await end_reset_links(db, user.id)
         token = secrets.token_urlsafe(32)
         row_id = uuid4()
         db.add(
@@ -214,7 +211,7 @@ async def confirm_reset(db: AsyncSession, *, token: str, new_password: str) -> N
     user.password_hash = await get_password_hash_async(new_password)
     user.must_change_password = False
     user.token_version = int(user.token_version or 0) + 1
-    await _end_links(db, user.id, now)
+    await end_old_sign_in(db, user.id)
     for clinic_id in (await member_clinic_ids(db, user.id))[:MAX_AUDIT_CLINICS]:
         add_audit(
             db,

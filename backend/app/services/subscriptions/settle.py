@@ -16,6 +16,7 @@ cycle Razorpay has merely opened.
 from __future__ import annotations
 
 import logging
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -26,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
+from app.core.security import get_password_hash_async
 from app.models.clinic import Clinic
 from app.models.subscription import (
     CheckoutSession,
@@ -34,6 +36,7 @@ from app.models.subscription import (
     SubscriptionPlan,
 )
 from app.models.user import User
+from app.services import login_invites
 from app.services.clinic_provisioning import create_clinic_with_admin
 from app.services.credentials import add_audit
 from app.services.platform_audit import record_platform_audit
@@ -58,6 +61,7 @@ class SettleResult:
     status: str | None = None  # checkout session status after this run
     applied: int = 0  # payments that gave access in this run
     replaced: tuple[UUID, ...] = ()  # old subscriptions to cancel now
+    new_user_id: UUID | None = None  # the owner created in this run
 
 
 def cut(value: object, size: int = 20) -> str:
@@ -126,6 +130,8 @@ async def settle(subscription_id: str) -> SettleResult:
     # After the commit: these call Razorpay, and a failure must not undo the purchase.
     for event_pk in result.replaced:
         await replacements.process(event_pk)
+    if result.new_user_id is not None:
+        await login_invites.deliver(result.new_user_id)  # never raises
     return result
 
 
@@ -218,9 +224,12 @@ async def _apply(
             continue
         periods.append((row, start, end))
 
+    new_user_id: UUID | None = None
     if periods and clinic is None:
         checkout.razorpay_payment_id = periods[0][0].razorpay_payment_id
         clinic = await _provision(db, checkout, plan, periods[0][0])
+        if clinic is not None:
+            new_user_id = checkout.created_by_user_id
 
     if clinic is not None and (periods or subscription is not None):
         if subscription is None:
@@ -300,6 +309,7 @@ async def _apply(
         status=checkout.status,
         applied=applied,
         replaced=tuple(replaced),
+        new_user_id=new_user_id,
     )
 
 
@@ -332,10 +342,12 @@ def _classify(exc: IntegrityError) -> str:
 
 async def _create(db: AsyncSession, checkout: CheckoutSession) -> Clinic:
     email = (checkout.owner_email or "").lower()
-    if not checkout.password_hash or not email:
+    if not email:
         raise _ProvisionError(DETAILS_REMOVED)
     if await db.scalar(select(User.id).where(func.lower(User.email) == email).limit(1)):
         raise _ProvisionError(EMAIL_TAKEN)
+    # Nobody ever knows this one: the first password comes with the mail.
+    unknown_password = await get_password_hash_async(secrets.token_urlsafe(32))
     clinic, owner = await create_clinic_with_admin(
         db,
         clinic_fields={
@@ -352,14 +364,16 @@ async def _create(db: AsyncSession, checkout: CheckoutSession) -> Clinic:
         },
         owner_fields={
             "email": email,
-            "password_hash": checkout.password_hash,
+            "password_hash": unknown_password,
             "first_name": checkout.owner_first_name,
             "last_name": checkout.owner_last_name,
             "phone": checkout.owner_phone,
-            "must_change_password": False,
+            "must_change_password": True,
         },
     )
     checkout.created_by_user_id = owner.id
+    login_invites.add_invite(db, owner.id)
+    await db.flush()
     return clinic
 
 
@@ -370,7 +384,7 @@ async def _provision(
     payment: SubscriptionPayment,
 ) -> Clinic | None:
     """Create the clinic inside a savepoint. On failure the payment stays and
-    the session is marked paid_not_provisioned, with the password hash kept."""
+    the session is marked paid_not_provisioned, with the sign-up details kept."""
     if checkout.status == "paid_not_provisioned" and checkout.last_error == EMAIL_TAKEN:
         return None  # AV support resolves this one
 

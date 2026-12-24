@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import secrets
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
@@ -22,7 +24,9 @@ from app.core.security import (
     get_password_hash_async,
 )
 from app.models.audit import AuditLog
+from app.models.marketplace_store import LoginInvite
 from app.models.user import User
+from app.models.user_security import PasswordResetToken
 from app.services.audit import serialize_audit_value
 
 TEMP_PASSWORD_LENGTH = 14
@@ -84,17 +88,44 @@ def check_not_same_password(*, new_password: str, current_password: str) -> None
         raise _policy_error("Choose a password different from your current one.")
 
 
-async def apply_temp_password(user: User) -> str:
+async def end_reset_links(db: AsyncSession, user_id: UUID) -> None:
+    """End every open "Forgot password" link of this person. No commit. The
+    caller holds the lock on the user row."""
+    await db.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user_id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def end_old_sign_in(db: AsyncSession, user_id: UUID) -> None:
+    """For every new password that is not a mailed one: end the open reset links
+    and remove the 72 hour limit, which belonged to the mailed password only.
+
+    No commit. Lock order: user (held by the caller), tokens, invite.
+    """
+    await end_reset_links(db, user_id)
+    await db.execute(
+        delete(LoginInvite)
+        .where(LoginInvite.user_id == user_id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def apply_temp_password(db: AsyncSession, user: User) -> str:
     """Give `user` a fresh temporary password and return it (plain, once).
 
     Sets must_change_password and raises token_version so every session of the
-    account ends. The caller commits and must put the returned value only in
-    the response of this request, with Cache-Control: no-store.
+    account ends, and ends open reset links. The caller holds the lock on the
+    user row, commits, and must put the returned value only in the response of
+    this request, with Cache-Control: no-store.
     """
     temp = generate_temp_password()
     user.password_hash = await get_password_hash_async(temp)
     user.must_change_password = True
     user.token_version = int(user.token_version or 0) + 1
+    await end_old_sign_in(db, user.id)
     return temp
 
 

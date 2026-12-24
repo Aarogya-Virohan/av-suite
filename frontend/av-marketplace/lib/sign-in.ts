@@ -42,6 +42,7 @@ export function readStep(status: number, payload: unknown): SignInStep {
     }
     case 'TWO_STEP_CODE_INCORRECT': return say('That code did not work. Please check it and try again.');
     case 'TWO_STEP_UNAVAILABLE': return say('Two-step sign-in is not available right now. Please contact AV support.');
+    case 'TEMP_PASSWORD_EXPIRED': return say('This temporary password has expired. Use "Forgot password?" on the CRM sign-in page, or contact AV support.');
     case 'WORKSPACE_SUSPENDED': return say('This clinic account is paused. Please contact AV support.');
     case 'PASSWORD_CHANGE_REQUIRED': return { kind: 'crm', reason: 'password' };
     case 'TWO_STEP_SETUP_REQUIRED': return { kind: 'crm', reason: 'two-step' };

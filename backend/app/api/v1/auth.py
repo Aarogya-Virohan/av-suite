@@ -47,7 +47,13 @@ from app.services.login_guard import (
     enforce_password_change_limit,
     record_failed_password_change,
 )
-from app.services.credentials import NO_STORE, add_audit, check_not_same_password, check_password_policy
+from app.services.credentials import (
+    NO_STORE,
+    add_audit,
+    check_not_same_password,
+    check_password_policy,
+    end_old_sign_in,
+)
 from app.core.security import get_password_hash_async, verify_password_async
 from app.models.user import User
 from app.models.membership import Membership
@@ -472,6 +478,7 @@ async def change_password(
     user.password_hash = await get_password_hash_async(payload.new_password)
     user.must_change_password = False
     user.token_version = int(user.token_version or 0) + 1
+    await end_old_sign_in(db, user.id)
     add_audit(
         db,
         clinic_id=auth_context.clinic.id,

@@ -827,7 +827,7 @@ async def reset_user_password(
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
 
-    temp_password = await apply_temp_password(target)
+    temp_password = await apply_temp_password(db, target)
     add_audit(
         db,
         clinic_id=clinic.id,

@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.database import AsyncSessionLocal
 from app.models.subscription import CheckoutSession, SubscriptionPayment, WebhookEvent
+from app.services import login_invites
 from app.services.platform_audit import record_platform_audit
 from app.services.subscriptions import razorpay
 from app.services.subscriptions.settle import cut, settle
@@ -33,6 +34,7 @@ MAX_BODY_BYTES = 256 * 1024
 PROVIDER = "razorpay"
 STALE_AFTER = timedelta(minutes=2)
 EXTRA_PER_DELIVERY = 5
+MAILS_PER_DELIVERY = 3
 UNKNOWN_SUBSCRIPTION = "UNKNOWN_SUBSCRIPTION"
 NOT_HANDLED = "NOT_HANDLED"
 
@@ -228,7 +230,8 @@ async def stale_events(limit: int | None, exclude: UUID | None = None) -> list[U
 
 
 async def process_delivery(event_pk: UUID | None) -> None:
-    """The background task of one delivery: this event, then a few old ones."""
+    """The background task of one delivery: this event, then a few old ones,
+    then a few sign-in mails that did not go out."""
     if event_pk is not None:
         await process(event_pk)
     try:
@@ -236,6 +239,10 @@ async def process_delivery(event_pk: UUID | None) -> None:
             await process(old)
     except Exception as exc:
         logger.warning("Retry of old webhook events failed: %s", type(exc).__name__)
+    try:
+        await login_invites.send_unsent(MAILS_PER_DELIVERY)
+    except Exception as exc:
+        logger.warning("Retry of sign-in mails failed: %s", type(exc).__name__)
 
 
 def parse(body: bytes) -> dict | None:

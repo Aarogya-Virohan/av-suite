@@ -218,7 +218,8 @@ async def test_job_dry_run_changes_nothing(shop, fake):
     fake.fail.append(("POST", "/cancel"))
     await settle(new_id)
     session, _ = await shop.checkout(await shop.plan())
-    await shop.change(type(session), session.id,
+    # password_hash: as in a row from before MAIL-b
+    await shop.change(type(session), session.id, password_hash="old-hash",
                       expires_at=session.expires_at.replace(year=2020))
     before_events = [(e.processed_at, e.attempts) for e in await shop.rows(WebhookEvent)]
     posts = sum(1 for method, _ in fake.calls if method == "POST")

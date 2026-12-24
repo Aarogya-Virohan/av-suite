@@ -348,7 +348,7 @@ async def reset_owner_password(
             Membership.user_id == owner.id, Membership.clinic_id != clinic.id
         )
     )
-    temp_password = await apply_temp_password(owner)
+    temp_password = await apply_temp_password(db, owner)
 
     reason = (body.reason.strip() if body and isinstance(body.reason, str) else None) or None
     _audit_platform(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.utils.phone import PhoneNumber
 
@@ -37,12 +37,20 @@ class NewClinicCheckoutBody(_Purchase):
     last_name: str = Field(min_length=1, max_length=100)
     email: EmailStr = Field(max_length=255)
     phone: PhoneNumber
-    password: SecretStr = Field(max_length=200)
     address: str = Field(min_length=1, max_length=500)
     city: str = Field(min_length=1, max_length=120)
     state: str = Field(min_length=1, max_length=120)
     pincode: str = Field(pattern=r"^[1-9][0-9]{5}$")
     gstin: str | None = Field(default=None, max_length=15)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_password(cls, data: object) -> object:
+        """An old client may still send one. Dropped first, because the 422 for a
+        missing field repeats the whole body."""
+        if isinstance(data, dict) and "password" in data:
+            return {name: value for name, value in data.items() if name != "password"}
+        return data
 
     @field_validator("clinic_name", "first_name", "last_name", "address", "city", "pincode",
                      mode="before")
