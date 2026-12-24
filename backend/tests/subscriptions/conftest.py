@@ -153,12 +153,13 @@ class Shop:
             f"{API}/checkout", headers=headers, json={"plan_id": str(plan.id), **extra}
         )
 
-    async def entitle(self, clinic_id, product, *, days=None, status="enabled"):
+    async def entitle(self, clinic_id, product, *, days=None, status="enabled",
+                      source=EntitlementSource.DIRECT):
         async with AsyncSessionLocal() as db, db.begin():
             db.add(
                 WorkspaceProduct(
                     clinic_id=clinic_id, product_id=product, status=EntitlementStatus(status),
-                    source=EntitlementSource.DIRECT,
+                    source=source,
                     valid_until=None if days is None
                     else datetime.now(timezone.utc) + timedelta(days=days),
                 )
