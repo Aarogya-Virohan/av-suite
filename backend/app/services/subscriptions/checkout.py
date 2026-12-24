@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.enums.organization import ClinicStatus
 from app.exceptions import BaseAppException, WorkspaceSuspendedError
+from app.models.audit import AuditLog
 from app.models.clinic import Clinic
 from app.models.subscription import (
     CheckoutSession,
@@ -764,6 +765,8 @@ _SHOWN_STATUS = {
     "completed": "ended",
     "expired": "ended",
 }
+# What the clinic can do after a debit did not go through.
+_PAYMENT_ACTION = {"pending": "update_payment", "halted": "buy_again"}
 
 
 async def mine(clinic_id: UUID) -> dict:
@@ -781,8 +784,12 @@ async def mine(clinic_id: UUID) -> dict:
 
 async def _mine_row(db, sub: Subscription, plan: SubscriptionPlan) -> dict:
     shown = _SHOWN_STATUS.get(sub.status, "starting")
+    if sub.status == "cancelled" and sub.current_end and sub.current_end > _now():
+        shown = "ending"
+    # Rows from before PAY-d, cancelled at the end of the cycle.
     if sub.cancel_at_period_end and shown == "active":
         shown = "ending"
+    ending = shown == "ending"
     return {
         "id": str(sub.id),
         "plan_name": plan.name,
@@ -794,47 +801,63 @@ async def _mine_row(db, sub: Subscription, plan: SubscriptionPlan) -> dict:
         "status": shown,
         # The end of the paid period, without the 7 grace days.
         "paid_until": sub.current_end.isoformat() if sub.current_end else None,
-        "cancel_at_period_end": sub.cancel_at_period_end,
-        "can_cancel": not sub.cancel_at_period_end and sub.status not in FINAL_STATUSES,
+        "cancel_at_period_end": ending,
+        "can_cancel": not ending and sub.status not in FINAL_STATUSES,
+        "payment_action": _PAYMENT_ACTION.get(sub.status),
     }
 
 
-async def cancel(clinic_id: UUID, user_id: UUID, subscription_pk: UUID) -> dict:
-    """An active subscription stops at the end of the paid cycle; any other
-    live state has no cycle to keep and stops now. Access still ends by date."""
+async def _own_subscription(clinic_id: UUID, subscription_pk: UUID) -> Subscription:
     async with AsyncSessionLocal() as db:
         sub = await db.get(Subscription, subscription_pk)
     if sub is None or sub.clinic_id != clinic_id:
         raise errors.not_found("This subscription")
+    return sub
 
-    if not sub.cancel_at_period_end and sub.status not in FINAL_STATUSES:
-        rzp_id = sub.razorpay_subscription_id
-        try:
-            remote = await razorpay.fetch_subscription(rzp_id)
-            at_cycle_end = remote.get("status") == "active"
-            if remote.get("status") not in FINAL_STATUSES:
-                try:
-                    remote = await razorpay.cancel_subscription(rzp_id, at_cycle_end=at_cycle_end)
-                except razorpay.RazorpayRejected:
-                    remote = await razorpay.fetch_subscription(rzp_id)
-                    # Final cycle: no further debit will happen anyway.
-                    if remote.get("status") not in FINAL_STATUSES and not (
-                        at_cycle_end and remote.get("remaining_count") == 0
-                    ):
-                        raise
-        except razorpay.RazorpayError as exc:
-            raise errors.provider_unavailable() from exc
 
-        async with AsyncSessionLocal() as db, db.begin():
-            # Same lock order as settle (clinic, then subscription).
-            await _lock(db, Clinic, Clinic.id == clinic_id)
-            sub = await _lock(db, Subscription, Subscription.id == subscription_pk)
-            status = cut(remote.get("status"))
-            sub.status = status
-            if status == "cancelled":
+async def _stop_mandate(subscription_id: str) -> dict:
+    """Cancel at Razorpay now. Returns the subscription in a final state, or
+    raises razorpay.RazorpayError."""
+    remote = await razorpay.fetch_subscription(subscription_id)
+    if remote.get("status") in FINAL_STATUSES:
+        return remote
+    try:
+        remote = await razorpay.cancel_subscription(subscription_id, at_cycle_end=False)
+        if remote.get("status") in FINAL_STATUSES:
+            return remote
+        failure: razorpay.RazorpayError = razorpay.RazorpayUnavailable("not cancelled yet")
+    except razorpay.RazorpayRejected as exc:
+        failure = exc
+    remote = await razorpay.fetch_subscription(subscription_id)
+    if remote.get("status") not in FINAL_STATUSES:
+        raise failure
+    return remote
+
+
+async def _record_cancel(
+    clinic_id: UUID, user_id: UUID, subscription_pk: UUID, remote: dict | None
+) -> None:
+    """Save the cancel with one audit row, whoever else has recorded the state."""
+    async with AsyncSessionLocal() as db, db.begin():
+        # Same lock order as settle (clinic, then subscription).
+        await _lock(db, Clinic, Clinic.id == clinic_id)
+        sub = await _lock(db, Subscription, Subscription.id == subscription_pk)
+        if remote is not None:
+            sub.status = cut(remote.get("status"))
+            if sub.status == "cancelled" and sub.cancelled_at is None:
                 sub.cancelled_at = moment(remote.get("ended_at")) or _now()
-            elif at_cycle_end:
-                sub.cancel_at_period_end = True
+        recorded = await db.scalar(
+            select(AuditLog.id)
+            .where(
+                AuditLog.clinic_id == clinic_id,
+                AuditLog.action == "subscription_cancel",
+                AuditLog.entity_id == sub.id,
+                # A row from before PAY-d is about another, unconfirmed cancel.
+                AuditLog.details["at_cycle_end"].as_boolean().is_distinct_from(True),
+            )
+            .limit(1)
+        )
+        if recorded is None:
             add_audit(
                 db,
                 clinic_id=clinic_id,
@@ -842,8 +865,30 @@ async def cancel(clinic_id: UUID, user_id: UUID, subscription_pk: UUID) -> dict:
                 action="subscription_cancel",
                 entity_type="subscription",
                 entity_id=sub.id,
-                details={"at_cycle_end": at_cycle_end},
+                details={"at_cycle_end": False},
             )
+
+
+async def cancel(clinic_id: UUID, user_id: UUID, subscription_pk: UUID) -> dict:
+    """Stop the mandate at Razorpay at once, whatever live state it is in.
+    workspace_products is not touched: access ends on the date it already has."""
+    sub = await _own_subscription(clinic_id, subscription_pk)
+
+    if sub.status not in FINAL_STATUSES:
+        rzp_id = sub.razorpay_subscription_id
+        try:
+            await settle(rzp_id)  # record a debit that just landed
+            remote = await _stop_mandate(rzp_id)
+        except razorpay.RazorpayError as exc:
+            raise errors.provider_unavailable() from exc
+        await _record_cancel(clinic_id, user_id, subscription_pk, remote)
+        try:
+            await settle(rzp_id)  # record a debit that landed in between
+        except Exception as exc:  # cancelled all the same; the webhook or the daily job settles
+            logger.warning("Settle after a cancel failed: %s", type(exc).__name__)
+    elif sub.status == "cancelled" and not sub.cancel_at_period_end:
+        # Perhaps our own cancel, whose answer was lost before it was recorded.
+        await _record_cancel(clinic_id, user_id, subscription_pk, None)
 
     async with AsyncSessionLocal() as db:
         sub = await db.get(Subscription, subscription_pk)
