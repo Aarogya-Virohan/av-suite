@@ -10,12 +10,16 @@ Founders' questions EL-7 and EL-8, decided with Onkar on 30 Oct 2026 (EL-D-009):
 - clinic_id NULL is kept for AV templates (shared with every clinic), the same
   rule as global exercises. This release only lets a clinic make its own; AV
   templates come later as data, with no schema change.
+
+EL-D-021: a row with condition_id is one phase of a ready list (see
+av_condition.py), not a template. It has clinic_id NULL and never appears among
+the templates.
 """
 
 import uuid
 from typing import Optional
 
-from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,6 +28,14 @@ from app.models.base import Base, TimestampMixin, UUIDMixin
 
 class ExerciseTemplate(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "exercise_templates"
+    __table_args__ = (
+        UniqueConstraint("condition_id", "phase_order", name="uq_exercise_templates_condition_phase"),
+        CheckConstraint(
+            "condition_id IS NULL OR"
+            " (clinic_id IS NULL AND phase_order IS NOT NULL AND phase_name IS NOT NULL)",
+            name="ck_exercise_templates_condition_row",
+        ),
+    )
 
     clinic_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("clinics.id", ondelete="CASCADE"), nullable=True, index=True
@@ -34,6 +46,21 @@ class ExerciseTemplate(Base, UUIDMixin, TimestampMixin):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
+    # Only on a phase of a ready list (EL-D-021); NULL on every template.
+    condition_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("av_conditions.id", ondelete="CASCADE", name="fk_exercise_templates_condition_id"),
+        nullable=True,
+    )
+    phase_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    phase_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    timing: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    goals: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    start_when: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    move_on_when: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    precautions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    condition = relationship("AvCondition", back_populates="phases")
     items = relationship(
         "ExerciseTemplateItem",
         back_populates="template",

@@ -20,6 +20,7 @@ import { ExerciseRow } from "./ExerciseRow";
 import { PatientPicker } from "./PatientPicker";
 import { AddPatientForm } from "./AddPatientForm";
 import { QuickPicks, addPhrase } from "./QuickPicks";
+import { ReadyListsPanel } from "./ReadyListsPanel";
 import { setUnsavedPrescription } from "@/lib/unsaved";
 import { DEFAULT_PHYSIO_NOTES, guidanceFor, isClinicOnly, itemsKey, splitParts, toPayload } from "@/lib/rx-parts";
 
@@ -209,6 +210,23 @@ export function PrescriptionBuilder({
     setGuidanceText(DEFAULT_PHYSIO_NOTES);
     setGuidanceTyped(false);
     onReplace([]);
+  };
+
+  /** A ready list fills a NEW prescription (EL-D-021): the link to a saved one
+   * is dropped, so saving never overwrites it. False: the user said no. */
+  const applyReadyList = (items: PrescriptionItem[], name: string): boolean => {
+    if (prescription.length > 0 && !isSaved) {
+      const ok = window.confirm(`Replace the exercises on screen with "${name}"? Unsaved changes will be lost.`);
+      if (!ok) return false;
+    }
+    if (saved || prescription.length > 0) {
+      setSaved(null);
+      setGuidanceText(DEFAULT_PHYSIO_NOTES);
+      setGuidanceTyped(false);
+    }
+    onReplace(items);
+    toast(`${name} added. Adjust the dose for this patient, then save.`);
+    return true;
   };
 
   const validate = (): boolean => {
@@ -418,6 +436,8 @@ export function PrescriptionBuilder({
           </div>
         )}
       </div>
+
+      <ReadyListsPanel onUse={applyReadyList} />
 
       {/* Exercises */}
       {prescription.length === 0 ? (
