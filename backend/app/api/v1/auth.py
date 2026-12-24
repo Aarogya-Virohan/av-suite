@@ -12,7 +12,7 @@ Response Format:
 All responses ResponseEnvelope mein wrapped hote hain consistency ke liye.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
@@ -30,6 +30,10 @@ from app.schemas.auth import (
     WorkspaceSwitchRequest,
     TokenResponse,
     LoginCodeRequest,
+    PasswordResetAvailable,
+    PasswordResetConfirm,
+    PasswordResetMessage,
+    PasswordResetRequest,
     AuthMeResponse,
     UserInfoResponse,
     ClinicInfoResponse,
@@ -43,12 +47,13 @@ from app.services.login_guard import (
     enforce_password_change_limit,
     record_failed_password_change,
 )
-from app.services.credentials import add_audit, check_not_same_password, check_password_policy
+from app.services.credentials import NO_STORE, add_audit, check_not_same_password, check_password_policy
 from app.core.security import get_password_hash_async, verify_password_async
 from app.models.user import User
 from app.models.membership import Membership
 from app.models.clinic import Clinic
-from app.services import two_step
+from app.services import password_reset, two_step
+from app.services.mail import mail_available
 from app.services.two_step import record_failed_two_step
 from uuid import UUID
 import logging
@@ -492,3 +497,56 @@ async def change_password(
             ),
         )
     )
+
+
+@router.get(
+    "/password-reset/available",
+    response_model=ResponseEnvelope[PasswordResetAvailable],
+    tags=["Authentication"],
+)
+async def password_reset_available(response: Response) -> ResponseEnvelope[PasswordResetAvailable]:
+    """MAIL-a: whether the sign-in page may offer "Forgot password?"."""
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(data=PasswordResetAvailable(available=mail_available()))
+
+
+@router.post(
+    "/password-reset/request",
+    response_model=ResponseEnvelope[PasswordResetMessage],
+    tags=["Authentication"],
+)
+async def password_reset_request(
+    payload: PasswordResetRequest,
+    http_request: Request,
+    response: Response,
+    background: BackgroundTasks,
+) -> ResponseEnvelope[PasswordResetMessage]:
+    """MAIL-a: ask for a link by email. The answer is the same for every email.
+
+    No database session here: the account is looked up only after the response.
+    """
+    password_reset.ensure_mail_on()
+    await password_reset.enforce_request_limit(payload.email, client_ip(http_request))
+    background.add_task(password_reset.send_reset_link, str(payload.email))
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(data=PasswordResetMessage(message=password_reset.REQUEST_MESSAGE))
+
+
+@router.post(
+    "/password-reset/confirm",
+    response_model=ResponseEnvelope[PasswordResetMessage],
+    tags=["Authentication"],
+)
+async def password_reset_confirm(
+    payload: PasswordResetConfirm,
+    http_request: Request,
+    response: Response,
+    db: SessionDep,
+) -> ResponseEnvelope[PasswordResetMessage]:
+    """MAIL-a: choose a new password with the link. Gives no sign-in token, so
+    two-step sign-in is still asked at the next sign-in."""
+    password_reset.ensure_mail_on()
+    await password_reset.enforce_confirm_limit(client_ip(http_request))
+    await password_reset.confirm_reset(db, token=payload.token, new_password=payload.new_password)
+    response.headers.update(NO_STORE)
+    return ResponseEnvelope(data=PasswordResetMessage(message=password_reset.CONFIRM_MESSAGE))
