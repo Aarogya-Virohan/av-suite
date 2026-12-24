@@ -12,7 +12,7 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.client_ip import trusted_client_ip
@@ -217,3 +217,17 @@ async def cancel_subscription(
     clinic_id, user_id = await _identity(ctx, db)
     await _limit(("sub-cancel-clinic", str(clinic_id), LIMIT_CLINIC))
     return {"data": await checkout.cancel(clinic_id, user_id, subscription_id), "meta": {}}
+
+
+@router.get(
+    "/{subscription_id}/payment-link",
+    response_model=ResponseEnvelope[dict[str, Any]],
+    dependencies=admin_only,
+)
+async def payment_link(
+    subscription_id: UUID, response: Response, ctx: AuthenticatedContextDep, db: SessionDep
+):
+    clinic_id, _ = await _identity(ctx, db)
+    await _limit(("sub-payment-link-clinic", str(clinic_id), LIMIT_CLINIC))
+    response.headers["Cache-Control"] = "no-store"
+    return {"data": await checkout.payment_link(clinic_id, subscription_id), "meta": {}}

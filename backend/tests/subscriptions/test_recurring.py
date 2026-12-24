@@ -79,7 +79,7 @@ async def test_events_out_of_order_do_not_revive_a_cancelled_subscription(shop, 
     assert sub.status == "cancelled" and sub.cancelled_at
 
 
-async def test_cancel_at_cycle_end_and_other_clinic_404(shop, fake):
+async def test_cancel_twice_and_other_clinic_404(shop, fake):
     _, clinic, headers, sub_id = await bought(shop, fake)
     [sub] = await shop.rows(Subscription, Subscription.clinic_id == clinic.id)
     _, stranger = await shop.clinic()
@@ -89,10 +89,10 @@ async def test_cancel_at_cycle_end_and_other_clinic_404(shop, fake):
 
     before = (await shop.products(clinic.id))["posture-tool"].valid_until
     response = await shop.client.post(f"{API}/{sub.id}/cancel", headers=headers)
-    assert response.status_code == 200 and response.json()["data"]["status"] == "ending"
+    assert response.status_code == 200 and response.json()["data"]["status"] == "ended"
     again = await shop.client.post(f"{API}/{sub.id}/cancel", headers=headers)
     assert again.status_code == 200 and fake.of("POST", "/cancel") == 1
-    assert fake.subs[sub_id]["cancel_scheduled"]
+    assert fake.subs[sub_id]["status"] == "cancelled"
     assert (await shop.products(clinic.id))["posture-tool"].valid_until == before
 
 
