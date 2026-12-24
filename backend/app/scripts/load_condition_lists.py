@@ -69,8 +69,19 @@ def _strip(value: Any) -> Any:
     return value.strip() if isinstance(value, str) else value
 
 
+def _blank(value: Any) -> Any:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
 Lines = Annotated[str, BeforeValidator(_lines), Field(max_length=4000)]
-OptionalLines = Annotated[Optional[str], BeforeValidator(_lines), Field(max_length=4000)]
+
+
+def _optional_lines(max_length: int):
+    # The limit is on the inner text: an empty one is already None here.
+    return Annotated[Optional[Annotated[str, Field(max_length=max_length)]], BeforeValidator(_lines)]
+
+
+OptionalLines = _optional_lines(4000)
 
 
 def _name(max_length: int):
@@ -88,15 +99,15 @@ class ItemFile(_Part):
     sets: Optional[int] = Field(default=None, ge=1, le=20)
     reps: Optional[int] = Field(default=None, ge=1, le=200)
     hold: Optional[int] = Field(default=None, ge=0, le=600)
-    frequency: Optional[str] = None
+    frequency: Annotated[Optional[str], BeforeValidator(_blank)] = None
     # The note field of the prescription takes 500.
-    note: Annotated[Optional[str], BeforeValidator(_lines), Field(max_length=500)] = None
+    note: _optional_lines(500) = None
 
 
 class PhaseFile(_Part):
     order: int = Field(ge=1)
     name: _name(120)
-    timing: Annotated[Optional[str], BeforeValidator(_lines), Field(max_length=200)] = None
+    timing: _optional_lines(200) = None
     goals: OptionalLines = None
     start_when: OptionalLines = None
     move_on_when: OptionalLines = None
@@ -106,9 +117,11 @@ class PhaseFile(_Part):
 
 class SourceFile(_Part):
     title: _name(500)
-    organisation: Optional[str] = None
+    organisation: Annotated[Optional[str], BeforeValidator(_blank)] = None
     year: Optional[int] = Field(default=None, ge=1900, le=2100)
-    url: Optional[str] = Field(default=None, pattern=r"^https?://\S+$")
+    url: Annotated[
+        Optional[Annotated[str, Field(pattern=r"^https?://\S+$")]], BeforeValidator(_blank)
+    ] = None
 
 
 class ConditionFile(_Part):
