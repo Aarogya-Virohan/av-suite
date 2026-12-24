@@ -31,7 +31,7 @@ from app.models.user import User
 from app.schemas.subscriptions import ClinicCheckoutBody, NewClinicCheckoutBody
 from app.services import login_invites
 from app.services.credentials import add_audit
-from app.services.mail import mail_config
+from app.services.mail import mail_available, mail_config
 from app.services.platform_audit import record_platform_audit
 from app.services.subscriptions import cart, entitlements, errors, plans, razorpay, replacements
 from app.services.subscriptions.settings import require_config
@@ -675,8 +675,59 @@ async def _session_of(session_id: UUID, clinic_id: UUID | None) -> CheckoutSessi
     return session
 
 
+def _mask(email: str) -> str:
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***@{domain}"
+
+
+async def _public_view(session: CheckoutSession, *, confirmed: bool = False) -> dict:
+    """status_view, and for a finished sign-up how far its sign-in mail is."""
+    view = status_view(session, confirmed=confirmed)
+    if session.kind == "new_clinic" and session.status == "provisioned":
+        mail = await login_invites.look(session.created_by_user_id)
+        view["login_mail"] = {
+            "email": _mask(mail.email if mail else session.owner_email or ""),
+            "state": mail.state if mail else login_invites.STATE_DONE,
+        }
+    return view
+
+
 async def status(session_id: UUID) -> dict:
-    return status_view(await _session_of(session_id, None))
+    return await _public_view(await _session_of(session_id, None))
+
+
+async def send_login(session_id: UUID) -> dict:
+    """The paid page's "Send again". The address is always the account's own."""
+    session = await _session_of(session_id, None)
+    if session.status != "provisioned":
+        raise BaseAppException(
+            "Your account is not ready yet. Please try again in a few minutes.",
+            "CHECKOUT_NOT_READY",
+            409,
+        )
+    mail = await login_invites.look(session.created_by_user_id)
+    if mail is None or mail.state == login_invites.STATE_DONE:
+        raise BaseAppException(
+            "Your sign-in is already set up. Please sign in, or use \"Forgot password?\" on the"
+            " CRM sign-in page.",
+            "LOGIN_ALREADY_SET",
+            409,
+        )
+    if mail.attempts >= login_invites.MAX_ATTEMPTS:
+        raise BaseAppException(
+            "We have sent this email several times. Please contact AV support and we will help"
+            " you sign in.",
+            "LOGIN_MAIL_LIMIT",
+            409,
+        )
+    if not mail_available():
+        raise BaseAppException(
+            "We cannot send email right now. Please try again later or contact AV support.",
+            "LOGIN_MAIL_NOT_AVAILABLE",
+            503,
+        )
+    state = await login_invites.deliver(session.created_by_user_id)
+    return {"login_mail": {"email": _mask(mail.email), "state": state}}
 
 
 async def confirm(
@@ -700,7 +751,7 @@ async def confirm(
         await settle(subscription_id)
     except razorpay.RazorpayError:
         logger.warning("Settle after confirm will be retried by the webhook.")
-    return status_view(await _session_of(session_id, clinic_id), confirmed=True)
+    return await _public_view(await _session_of(session_id, clinic_id), confirmed=True)
 
 
 # --- the clinic's own subscriptions -----------------------------------------
