@@ -312,6 +312,24 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-021] Ready lists: conditions with phases of exercises
+
+- **Date**: 2026-12-24
+- **Context**: Roadmap row 3.41. A physiotherapist opens "Ready lists" next to the prescription, searches a condition, picks a phase and fills a new prescription with its exercises and dose. The lists are written in another lane; this change brings none.
+- **Decision**:
+  - Revision `condlist20261224` (after `toolprice20261223`): table `av_conditions` (row level security on, no policy) and nullable columns on `exercise_templates`: `condition_id`, `phase_order`, `phase_name`, `timing`, `goals`, `start_when`, `move_on_when`, `precautions`. A phase is a template row with `condition_id`; a check keeps its `clinic_id` NULL and its order and name set. Existing rows are not changed.
+  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec.
+  - API, both with `exercises.view` and read only: `GET /condition-lists` (active conditions, phases and the number of exercises, nothing more) and `GET /condition-lists/{key}` (phases with exercises in the shape of the templates API, photos of the caller's clinic only). HIDDEN exercises are left out and counted (`left_out`). An exercise row that is really deleted also leaves the phase and is not counted; global exercises are hidden, never deleted (EL-D-018).
+  - Loader `app/scripts/load_condition_lists.py`: target check of `scripts/safety.py`, dry run by default, `--apply` only with `--only`. Files are checked first and all problems are printed together; one problem and nothing is written. Same version = no change (it says so when the file is different), higher version = the phases are replaced in one transaction, lower version = refused. `--retire` hides a list; a higher version brings it back. Format: `app/scripts/condition_lists/README.md`.
+  - Stricter than the templates API: a home exercise needs sets, reps and frequency in the file, `frequency` is one of the six translated ones, `red_flags` is needed, a note has at most 500 characters (the field in the app), and an unknown field stops the load.
+  - `red_flags`, `summary`, `goals`, `start_when`, `move_on_when` and `precautions` are stored as text with one point per line.
+  - Screen: a "Ready lists" row above the exercises opens a dialog. It is shown only when there is at least one list, so with no lists, or a failed request, nothing changes. Red flags stand first, above the phases. "Use this list" always starts a new prescription (a saved one is never overwritten) and asks first when there are unsaved exercises. The guidance text goes back to the starting text, as with "Start new".
+- **Open**: notes print on the patient's PDF as written, in English. The stored order is the order of the list, but a saved prescription has no position column, so its order is not promised.
+- **Rollback**: hide one list with `--retire <key> --apply`. Whole change: revert the merge, then `alembic downgrade toolprice20261223` (deletes the lists and the new columns; the clinics' templates and all prescriptions stay).
+- **Affected Files**: `backend/alembic/versions/20261224_condition_lists.py`, `app/models/av_condition.py`, `exercise_template.py`, `app/schemas/condition_list.py`, `app/services/condition_list_service.py`, `exercise_template_service.py`, `app/api/v1/condition_lists.py`, `router.py`, `app/scripts/load_condition_lists.py`, `app/scripts/condition_lists/`, EL frontend (`ReadyListsPanel.tsx`, `PrescriptionBuilder.tsx`, `src/lib/api.ts`), tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -336,4 +354,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-23 (EL-D-020) | Branch: feat/rx-clinic*
+*Last updated: 2026-12-24 (EL-D-021) | Branch: feat/cond-app*
