@@ -26,7 +26,7 @@ class AetherRuntimeControl(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="ck_aether_runtime_control_singleton"),
         CheckConstraint(
-            "daily_token_budget > 0 AND global_concurrency_limit > 0 AND active_conversation_limit > 0 AND conversation_idle_seconds > 0",
+            "daily_token_budget > 0 AND global_concurrency_limit > 0",
             name="ck_aether_runtime_control_limits_positive",
         ),
     )
@@ -40,12 +40,6 @@ class AetherRuntimeControl(Base):
     )
     global_concurrency_limit: Mapped[int] = mapped_column(
         Integer, nullable=False, default=8, server_default="8"
-    )
-    active_conversation_limit: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=5, server_default="5"
-    )
-    conversation_idle_seconds: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1800, server_default="1800"
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
@@ -68,7 +62,7 @@ class AetherTokenReservation(Base):
             name="uq_aether_reservation_request_call",
         ),
         CheckConstraint(
-            "call_index BETWEEN 0 AND 2", name="ck_aether_reservation_call_index"
+            "call_index = 0", name="ck_aether_reservation_call_index"
         ),
         CheckConstraint(
             "(state = 'refused' AND reserved_tokens = 0) OR (state != 'refused' AND reserved_tokens > 0)",
@@ -130,56 +124,6 @@ class AetherTokenReservation(Base):
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
     settled_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-
-
-class AetherConversation(Base):
-    __tablename__ = "aether_conversations"
-    __table_args__ = (
-        UniqueConstraint(
-            "clinic_id",
-            "user_id",
-            "conversation_id",
-            name="uq_aether_conversation_identity",
-        ),
-        CheckConstraint(
-            "(turn_lease_id IS NULL) = (turn_lease_expires_at IS NULL)",
-            name="ck_aether_conversation_turn_lease_pair",
-        ),
-        Index(
-            "ix_aether_conversations_user_expiry", "clinic_id", "user_id", "expires_at"
-        ),
-        Index("ix_aether_conversations_expiry", "expires_at"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    clinic_id: Mapped[uuid.UUID] = mapped_column(
-        PGUUID(as_uuid=True),
-        ForeignKey("clinics.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    conversation_id: Mapped[uuid.UUID] = mapped_column(
-        PGUUID(as_uuid=True), nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("now()")
-    )
-    last_activity_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=text("now()")
-    )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-    turn_lease_id: Mapped[uuid.UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), nullable=True
-    )
-    turn_lease_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 

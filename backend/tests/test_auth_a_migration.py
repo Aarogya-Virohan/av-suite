@@ -15,12 +15,12 @@ Everything here runs on throw-away databases built by Alembic:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
-import subprocess
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -29,13 +29,13 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config as AlembicConfig
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from app.core.config import settings
+from app.models import Base
 from httpx import AsyncClient
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.core.config import settings
-from app.models import Base
 from tests.conftest import assert_safe_test_database_url
 from tests.test_cred_migration import _drop_db, _make_db
 from tests.test_d043_migration import _insert
@@ -92,7 +92,11 @@ async def _user(conn, clinic: uuid.UUID, **over) -> uuid.UUID:
 
 
 async def _recovery(conn, user: uuid.UUID, **over) -> uuid.UUID:
-    row = {"id": uuid.uuid4(), "user_id": user, "code_hash": uuid.uuid4().hex + uuid.uuid4().hex}
+    row = {
+        "id": uuid.uuid4(),
+        "user_id": user,
+        "code_hash": uuid.uuid4().hex + uuid.uuid4().hex,
+    }
     row.update(over)
     await _insert(conn, "user_recovery_codes", row)
     return row["id"]
@@ -103,7 +107,7 @@ async def _reset_token(conn, user: uuid.UUID, **over) -> uuid.UUID:
         "id": uuid.uuid4(),
         "user_id": user,
         "token_hash": uuid.uuid4().hex + uuid.uuid4().hex,
-        "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+        "expires_at": datetime.now(UTC) + timedelta(minutes=30),
     }
     row.update(over)
     await _insert(conn, "password_reset_tokens", row)
@@ -133,8 +137,14 @@ async def _present_tables(conn) -> list[str]:
     return sorted(r[0] for r in rows)
 
 
-async def _row_json(conn, table: str, row_id: uuid.UUID, drop: tuple[str, ...] = ()) -> dict:
-    data = json.loads(await conn.fetchval(f"SELECT to_jsonb(t)::text FROM {table} t WHERE id = $1", row_id))
+async def _row_json(
+    conn, table: str, row_id: uuid.UUID, drop: tuple[str, ...] = ()
+) -> dict:
+    data = json.loads(
+        await conn.fetchval(
+            f"SELECT to_jsonb(t)::text FROM {table} t WHERE id = $1", row_id
+        )
+    )
     for key in drop:
         data.pop(key, None)
     return data
@@ -156,21 +166,74 @@ async def mfadb():
 
 
 def test_revision_sits_on_the_payments_revision_and_there_is_one_head():
-    script = ScriptDirectory.from_config(AlembicConfig(str(BACKEND_DIR / "alembic.ini")))
+    script = ScriptDirectory.from_config(
+        AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+    )
     assert script.get_revision(REVISION).down_revision == PARENT
     # Later revisions chain on top (owneracc20261220); there is still one head.
     assert script.get_revision("owneracc20261220").down_revision == REVISION
     assert script.get_revision("aether20261218").down_revision == "elnew20261223"
     assert len(script.get_heads()) == 1
-    assert script.get_heads() == ["aetherrls20261223"]
+    assert script.get_heads() == ["aether20261218"]
 
 
 @pytest.mark.asyncio
-async def test_aether_rls_upgrade_downgrade_and_non_bypass_tenant_scope():
+async def test_aether_migration_rls_and_downgrade_preserve_parent_objects():
     admin_dsn, name, url, dsn = await _make_db(_source())
-    role = f"aether_rls_test_{uuid.uuid4().hex[:10]}"
     try:
-        _alembic(url, "upgrade", "head")
+        _alembic(url, "upgrade", "elnew20261223")
+        marketplace_order_id = uuid.uuid4()
+        marketplace_item_id = uuid.uuid4()
+        marketplace_order_number = f"TEST-{uuid.uuid4().hex[:12]}"
+        conn = await asyncpg.connect(dsn)
+        try:
+            parent_objects = await conn.fetch(
+                "SELECT tablename FROM pg_tables WHERE schemaname='public' "
+                "AND tablename IN ('store_orders', 'store_order_items', 'exercises')"
+            )
+            assert {row["tablename"] for row in parent_objects} == {
+                "store_orders",
+                "store_order_items",
+                "exercises",
+            }
+            exercise_count = await conn.fetchval("SELECT count(*) FROM exercises")
+            await conn.execute(
+                "INSERT INTO store_orders "
+                "(id, order_number, buyer_name, buyer_email, buyer_phone, address_line, "
+                "city, state, pincode, taxable_paise, gst_paise, shipping_paise, total_paise) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                marketplace_order_id,
+                marketplace_order_number,
+                "Synthetic Buyer",
+                "synthetic-buyer@example.invalid",
+                "0000000000",
+                "Synthetic address",
+                "Test City",
+                "Test State",
+                "000000",
+                100,
+                0,
+                0,
+                100,
+            )
+            await conn.execute(
+                "INSERT INTO store_order_items "
+                "(id, order_id, product_name, product_slug, quantity, unit_price_paise, "
+                "gst_rate, line_total_paise) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                marketplace_item_id,
+                marketplace_order_id,
+                "Synthetic item",
+                "synthetic-item",
+                1,
+                100,
+                0,
+                100,
+            )
+        finally:
+            await conn.close()
+
+        _alembic(url, "upgrade", "aether20261218")
         conn = await asyncpg.connect(dsn)
         try:
             status = await conn.fetch(
@@ -180,94 +243,112 @@ async def test_aether_rls_upgrade_downgrade_and_non_bypass_tenant_scope():
                 [
                     "aether_runtime_control",
                     "aether_token_reservations",
-                    "aether_conversations",
                     "aether_provider_leases",
                 ],
             )
-            assert len(status) == 4
-            assert all(row["relrowsecurity"] and row["relforcerowsecurity"] for row in status)
-
-            clinic_a, clinic_b = await _clinic(conn), await _clinic(conn)
-            user_a, user_b = await _user(conn, clinic_a), await _user(conn, clinic_b)
-            reservation_id = uuid.uuid4()
-            async with conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.aether_clinic_id', $1, true), "
-                    "set_config('app.aether_user_id', $2, true)",
-                    str(clinic_b),
-                    str(user_b),
-                )
-                await _insert(
-                    conn,
-                    "aether_token_reservations",
-                    {
-                        "id": reservation_id,
-                        "clinic_id": clinic_b,
-                        "user_id": user_b,
-                        "idempotency_key": uuid.uuid4(),
-                        "call_index": 0,
-                        "budget_day": datetime.now(timezone.utc).date(),
-                        "request_hash": "a" * 64,
-                        "reserved_tokens": 100,
-                        "state": "uncertain",
-                    },
-                )
-            await conn.execute(f'CREATE ROLE "{role}"')
-            await conn.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
-            await conn.execute(f'GRANT SELECT ON aether_token_reservations TO "{role}"')
-            role_security = await conn.fetchrow(
-                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1", role
+            assert {row["relname"] for row in status} == {
+                "aether_runtime_control",
+                "aether_token_reservations",
+                "aether_provider_leases",
+            }
+            assert all(
+                row["relrowsecurity"] and not row["relforcerowsecurity"]
+                for row in status
             )
-            assert not role_security["rolsuper"] and not role_security["rolbypassrls"]
-            await conn.execute(f'SET ROLE "{role}"')
-            async with conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.aether_clinic_id', $1, true), "
-                    "set_config('app.aether_user_id', $2, true)",
-                    str(clinic_a),
-                    str(user_a),
+            policies = await conn.fetchval(
+                "SELECT count(*) FROM pg_policies WHERE schemaname='public' "
+                "AND tablename LIKE 'aether_%'"
+            )
+            assert policies == 0
+            assert (
+                await conn.fetchval(
+                    "SELECT to_regclass('public.aether_conversations') IS NOT NULL"
                 )
-                hidden = await conn.fetchval(
-                    "SELECT count(*) FROM aether_token_reservations WHERE id=$1", reservation_id
+                is False
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM pg_indexes WHERE schemaname='public' "
+                    "AND tablename LIKE 'aether_%'"
                 )
-            assert hidden == 0
-            async with conn.transaction():
-                await conn.execute(
-                    "SELECT set_config('app.aether_clinic_id', $1, true), "
-                    "set_config('app.aether_user_id', $2, true)",
-                    str(clinic_b),
-                    str(user_b),
-                )
-                visible = await conn.fetchval(
-                    "SELECT count(*) FROM aether_token_reservations WHERE id=$1", reservation_id
-                )
-            assert visible == 1
-            await conn.execute("RESET ROLE")
+                >= 4
+            )
         finally:
             await conn.close()
 
-        _alembic(url, "downgrade", "aether20261218")
+        # The documented target is the migration's direct parent. Only Aether
+        # objects disappear; marketplace and exercise objects remain intact.
+        _alembic(url, "downgrade", "elnew20261223")
         conn = await asyncpg.connect(dsn)
         try:
-            assert not await conn.fetchval(
-                "SELECT relrowsecurity FROM pg_class WHERE oid='aether_token_reservations'::regclass"
+            remaining = await conn.fetchval(
+                "SELECT count(*) FROM pg_tables WHERE schemaname='public' "
+                "AND tablename IN ('aether_runtime_control', 'aether_token_reservations', 'aether_provider_leases')"
+            )
+            assert remaining == 0
+            assert (
+                await conn.fetchval("SELECT count(*) FROM exercises") == exercise_count
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT to_regclass('public.store_orders') IS NOT NULL"
+                )
+                is True
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT to_regclass('public.store_order_items') IS NOT NULL"
+                )
+                is True
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM store_orders WHERE id=$1 AND order_number=$2",
+                    marketplace_order_id,
+                    marketplace_order_number,
+                )
+                == 1
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM store_order_items WHERE id=$1 AND order_id=$2",
+                    marketplace_item_id,
+                    marketplace_order_id,
+                )
+                == 1
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM pg_indexes WHERE schemaname='public' "
+                    "AND tablename LIKE 'aether_%'"
+                )
+                == 0
             )
         finally:
             await conn.close()
-        _alembic(url, "upgrade", "head")
+        _alembic(url, "upgrade", "aether20261218")
+        conn = await asyncpg.connect(dsn)
+        try:
+            assert (
+                await conn.fetchval("SELECT version_num FROM alembic_version")
+                == "aether20261218"
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM store_orders WHERE id=$1 AND order_number=$2",
+                    marketplace_order_id,
+                    marketplace_order_number,
+                )
+                == 1
+            )
+        finally:
+            await conn.close()
+        script = ScriptDirectory.from_config(
+            AlembicConfig(str(BACKEND_DIR / "alembic.ini"))
+        )
+        assert len(script.get_heads()) == 1
+        assert script.get_heads() == ["aether20261218"]
     finally:
-        # Grants created in the temporary database make the test role own
-        # dependent ACL entries. Remove those before dropping the global role.
-        cleanup = await asyncpg.connect(dsn)
-        try:
-            await cleanup.execute(f'DROP OWNED BY "{role}"')
-        finally:
-            await cleanup.close()
-        admin = await asyncpg.connect(admin_dsn)
-        try:
-            await admin.execute(f'DROP ROLE IF EXISTS "{role}"')
-        finally:
-            await admin.close()
         await _drop_db(admin_dsn, name)
 
 
@@ -295,7 +376,10 @@ async def test_round_trip_keeps_old_rows_and_gives_them_the_defaults():
         _alembic(url, "upgrade", REVISION)
         conn = await asyncpg.connect(dsn)
         try:
-            assert await conn.fetchval("SELECT version_num FROM alembic_version") == REVISION
+            assert (
+                await conn.fetchval("SELECT version_num FROM alembic_version")
+                == REVISION
+            )
             assert await _present_tables(conn) == sorted(NEW_TABLES)
             for user_id, before in zip((admin, staff), users_before):
                 after = await _row_json(conn, "users", user_id)
@@ -313,7 +397,9 @@ async def test_round_trip_keeps_old_rows_and_gives_them_the_defaults():
             new_user = await _user(conn, clinic)
             fresh = await _row_json(conn, "users", new_user)
             assert (fresh["mfa_enabled"], fresh["mfa_secret"]) == (False, None)
-            assert (await _row_json(conn, "clinics", await _clinic(conn)))["mfa_policy"] == "optional"
+            assert (await _row_json(conn, "clinics", await _clinic(conn)))[
+                "mfa_policy"
+            ] == "optional"
             await _recovery(conn, admin)
             await _reset_token(conn, admin)
             await conn.execute("DELETE FROM users WHERE id = $1", new_user)
@@ -324,7 +410,9 @@ async def test_round_trip_keeps_old_rows_and_gives_them_the_defaults():
         _alembic(url, "downgrade", PARENT)
         conn = await asyncpg.connect(dsn)
         try:
-            assert await conn.fetchval("SELECT version_num FROM alembic_version") == PARENT
+            assert (
+                await conn.fetchval("SELECT version_num FROM alembic_version") == PARENT
+            )
             assert await _present_tables(conn) == []
             assert not (set(USER_COLUMNS) & await _columns(conn, "users"))
             assert "mfa_policy" not in await _columns(conn, "clinics")
@@ -343,10 +431,23 @@ async def test_round_trip_keeps_old_rows_and_gives_them_the_defaults():
         _alembic(url, "upgrade", REVISION)
         conn = await asyncpg.connect(dsn)
         try:
-            assert await conn.fetchval("SELECT version_num FROM alembic_version") == REVISION
+            assert (
+                await conn.fetchval("SELECT version_num FROM alembic_version")
+                == REVISION
+            )
             assert await _present_tables(conn) == sorted(NEW_TABLES)
-            assert await conn.fetchval("SELECT mfa_enabled FROM users WHERE id = $1", admin) is False
-            assert await conn.fetchval("SELECT mfa_policy FROM clinics WHERE id = $1", clinic) == "optional"
+            assert (
+                await conn.fetchval(
+                    "SELECT mfa_enabled FROM users WHERE id = $1", admin
+                )
+                is False
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT mfa_policy FROM clinics WHERE id = $1", clinic
+                )
+                == "optional"
+            )
         finally:
             await conn.close()
     finally:
@@ -364,7 +465,10 @@ async def test_two_step_cannot_be_on_without_a_secret(mfadb):
     try:
         clinic = await _clinic(conn)
         ok = await _user(conn, clinic, mfa_enabled=True, mfa_secret="encrypted-secret")
-        assert await conn.fetchval("SELECT mfa_enabled FROM users WHERE id = $1", ok) is True
+        assert (
+            await conn.fetchval("SELECT mfa_enabled FROM users WHERE id = $1", ok)
+            is True
+        )
         # off without a secret, and a pending secret while still off, are both allowed
         await _user(conn, clinic, mfa_enabled=False, mfa_secret=None)
         await _user(conn, clinic, mfa_enabled=False, mfa_secret="pending-secret")
@@ -386,7 +490,9 @@ async def test_two_step_cannot_be_on_without_a_secret(mfadb):
             "ck_users_mfa_enabled_needs_secret",
             conn.execute("UPDATE users SET mfa_secret = NULL WHERE id = $1", ok),
         )
-        await conn.execute("UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE id = $1", ok)
+        await conn.execute(
+            "UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE id = $1", ok
+        )
     finally:
         await conn.close()
 
@@ -398,16 +504,27 @@ async def test_clinic_policy_is_one_of_three_values(mfadb):
     try:
         for policy in ("optional", "admins", "everyone"):
             clinic = await _clinic(conn, mfa_policy=policy)
-            assert await conn.fetchval("SELECT mfa_policy FROM clinics WHERE id = $1", clinic) == policy
+            assert (
+                await conn.fetchval(
+                    "SELECT mfa_policy FROM clinics WHERE id = $1", clinic
+                )
+                == policy
+            )
         await _rejected(
-            asyncpg.CheckViolationError, "ck_clinics_mfa_policy", _clinic(conn, mfa_policy="required")
+            asyncpg.CheckViolationError,
+            "ck_clinics_mfa_policy",
+            _clinic(conn, mfa_policy="required"),
         )
         await _rejected(
-            asyncpg.CheckViolationError, "ck_clinics_mfa_policy", _clinic(conn, mfa_policy="")
+            asyncpg.CheckViolationError,
+            "ck_clinics_mfa_policy",
+            _clinic(conn, mfa_policy=""),
         )
         clinic = await _clinic(conn)
         with pytest.raises(asyncpg.NotNullViolationError):
-            await conn.execute("UPDATE clinics SET mfa_policy = NULL WHERE id = $1", clinic)
+            await conn.execute(
+                "UPDATE clinics SET mfa_policy = NULL WHERE id = $1", clinic
+            )
     finally:
         await conn.close()
 
@@ -446,7 +563,10 @@ async def test_recovery_code_constraints(mfadb):
             _recovery(conn, uuid.uuid4()),
         )
         # used_at is empty and created_at is filled by default
-        row = await conn.fetchrow("SELECT used_at, created_at FROM user_recovery_codes WHERE code_hash = $1", "b" * 64)
+        row = await conn.fetchrow(
+            "SELECT used_at, created_at FROM user_recovery_codes WHERE code_hash = $1",
+            "b" * 64,
+        )
         assert row["used_at"] is None and row["created_at"] is not None
     finally:
         await conn.close()
@@ -468,7 +588,9 @@ async def test_reset_token_constraints(mfadb):
             "uq_password_reset_tokens_token_hash",
             _reset_token(conn, other, token_hash=same),
         )
-        await _reset_token(conn, user, token_hash="e" * 64)  # a second token for one user is fine
+        await _reset_token(
+            conn, user, token_hash="e" * 64
+        )  # a second token for one user is fine
         with pytest.raises(asyncpg.StringDataRightTruncationError):
             await _reset_token(conn, user, token_hash="f" * 65)
         with pytest.raises(asyncpg.NotNullViolationError):
@@ -484,13 +606,19 @@ async def test_reset_token_constraints(mfadb):
             "fk_password_reset_tokens_user_id",
             _reset_token(conn, uuid.uuid4()),
         )
-        row = await conn.fetchrow("SELECT used_at, created_at FROM password_reset_tokens WHERE token_hash = $1", same)
+        row = await conn.fetchrow(
+            "SELECT used_at, created_at FROM password_reset_tokens WHERE token_hash = $1",
+            same,
+        )
         assert row["used_at"] is None and row["created_at"] is not None
         # the user_id index exists under its own name
-        assert await conn.fetchval(
-            "SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_password_reset_tokens_user_id' "
-            "AND tablename = 'password_reset_tokens'"
-        ) == 1
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_password_reset_tokens_user_id' "
+                "AND tablename = 'password_reset_tokens'"
+            )
+            == 1
+        )
     finally:
         await conn.close()
 
@@ -517,7 +645,11 @@ async def test_every_constraint_and_index_has_a_given_name(mfadb):
             # NOT NULL constraints are not listed by Postgres 16 in pg_constraint
         }
         indexes = {
-            r[0] for r in await conn.fetch("SELECT indexname FROM pg_indexes WHERE tablename = ANY($1)", list(NEW_TABLES))
+            r[0]
+            for r in await conn.fetch(
+                "SELECT indexname FROM pg_indexes WHERE tablename = ANY($1)",
+                list(NEW_TABLES),
+            )
         }
         assert indexes == {
             "pk_user_recovery_codes",
@@ -548,13 +680,38 @@ async def test_deleting_a_user_deletes_its_codes_and_tokens_and_only_those(mfadb
             await _reset_token(conn, user)
         await conn.execute("DELETE FROM users WHERE id = $1", gone)
         for table in NEW_TABLES:
-            assert await conn.fetchval(f"SELECT count(*) FROM {table} WHERE user_id = $1", gone) == 0
-        assert await conn.fetchval("SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", kept) == 2
-        assert await conn.fetchval("SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", kept) == 1
+            assert (
+                await conn.fetchval(
+                    f"SELECT count(*) FROM {table} WHERE user_id = $1", gone
+                )
+                == 0
+            )
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", kept
+            )
+            == 2
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", kept
+            )
+            == 1
+        )
         # deleting the clinic removes its users (existing behaviour) and so their rows too
         await conn.execute("DELETE FROM clinics WHERE id = $1", clinic)
-        assert await conn.fetchval("SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", kept) == 0
-        assert await conn.fetchval("SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", kept) == 0
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", kept
+            )
+            == 0
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", kept
+            )
+            == 0
+        )
     finally:
         await conn.close()
 
@@ -576,9 +733,13 @@ async def test_row_level_security_is_on_without_policies_or_force(mfadb):
         assert sorted(r["relname"] for r in rows) == sorted(NEW_TABLES)
         assert all(r["relrowsecurity"] for r in rows)
         assert not any(r["relforcerowsecurity"] for r in rows)
-        assert await conn.fetchval(
-            "SELECT count(*) FROM pg_policies WHERE tablename = ANY($1)", list(NEW_TABLES)
-        ) == 0
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM pg_policies WHERE tablename = ANY($1)",
+                list(NEW_TABLES),
+            )
+            == 0
+        )
     finally:
         await conn.close()
 
@@ -620,7 +781,8 @@ def _model_vs_database(sync_conn):
     )
     diffs = [repr(d) for d in _flatten(compare_metadata(context, Base.metadata))]
     return [
-        d for d in diffs
+        d
+        for d in diffs
         if "mfa" in d or "user_recovery_codes" in d or "password_reset_tokens" in d
     ]
 
@@ -638,9 +800,13 @@ async def test_models_match_the_migrated_database():
             # Control: the comparison does see a difference when there is one.
             raw = await asyncpg.connect(dsn)
             try:
-                await raw.execute("ALTER TABLE clinics ALTER COLUMN mfa_policy TYPE varchar(20)")
+                await raw.execute(
+                    "ALTER TABLE clinics ALTER COLUMN mfa_policy TYPE varchar(20)"
+                )
                 await raw.execute("ALTER TABLE users DROP COLUMN mfa_last_step")
-                await raw.execute("ALTER TABLE password_reset_tokens ALTER COLUMN used_at SET NOT NULL")
+                await raw.execute(
+                    "ALTER TABLE password_reset_tokens ALTER COLUMN used_at SET NOT NULL"
+                )
                 await raw.execute("DROP INDEX ix_password_reset_tokens_user_id")
             finally:
                 await raw.close()
@@ -671,8 +837,18 @@ async def test_demo_reset_still_works_with_rows_in_the_new_tables():
         conn = await asyncpg.connect(dsn)
         try:
             demo = await _clinic(conn, slug=DEMO_SLUG, mfa_policy="admins")
-            demo_user = await _user(conn, demo, email=f"admin@{DEMO_DOMAIN}", mfa_enabled=True, mfa_secret="s")
-            await _insert(conn, "memberships", {"user_id": demo_user, "clinic_id": demo, "role": "admin"})
+            demo_user = await _user(
+                conn,
+                demo,
+                email=f"admin@{DEMO_DOMAIN}",
+                mfa_enabled=True,
+                mfa_secret="s",
+            )
+            await _insert(
+                conn,
+                "memberships",
+                {"user_id": demo_user, "clinic_id": demo, "role": "admin"},
+            )
             await _recovery(conn, demo_user)
             await _reset_token(conn, demo_user)
             # a stray demo account without any clinic, and a real clinic that must survive
@@ -680,7 +856,11 @@ async def test_demo_reset_still_works_with_rows_in_the_new_tables():
             await _reset_token(conn, stray)
             real = await _clinic(conn)
             real_user = await _user(conn, real, email="real@example.com")
-            await _insert(conn, "memberships", {"user_id": real_user, "clinic_id": real, "role": "admin"})
+            await _insert(
+                conn,
+                "memberships",
+                {"user_id": real_user, "clinic_id": real, "role": "admin"},
+            )
             await _recovery(conn, real_user)
             await _reset_token(conn, real_user)
         finally:
@@ -689,23 +869,68 @@ async def test_demo_reset_still_works_with_rows_in_the_new_tables():
         env = os.environ.copy()
         env.update(DEBUG="false", DATABASE_URL=url)
         env.pop("TEST_DATABASE_URL", None)
-        result = subprocess.run(
-            [sys.executable, "-c", "import asyncio; from tests.seed import reset_demo; asyncio.run(reset_demo())"],
-            cwd=BACKEND_DIR, env=env, capture_output=True, text=True,
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import asyncio; from tests.seed import reset_demo; asyncio.run(reset_demo())",
+            cwd=BACKEND_DIR,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "deleted" in result.stdout
+        stdout, stderr = await process.communicate()
+        assert process.returncode == 0, stdout.decode() + stderr.decode()
+        assert b"deleted" in stdout
 
         conn = await asyncpg.connect(dsn)
         try:
-            assert await conn.fetchval("SELECT count(*) FROM clinics WHERE slug = $1", DEMO_SLUG) == 0
-            assert await conn.fetchval("SELECT count(*) FROM users WHERE email LIKE $1", f"%@{DEMO_DOMAIN}") == 0
-            assert await conn.fetchval("SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", demo_user) == 0
-            assert await conn.fetchval("SELECT count(*) FROM password_reset_tokens WHERE user_id = ANY($1)", [demo_user, stray]) == 0
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM clinics WHERE slug = $1", DEMO_SLUG
+                )
+                == 0
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM users WHERE email LIKE $1", f"%@{DEMO_DOMAIN}"
+                )
+                == 0
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM user_recovery_codes WHERE user_id = $1",
+                    demo_user,
+                )
+                == 0
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM password_reset_tokens WHERE user_id = ANY($1)",
+                    [demo_user, stray],
+                )
+                == 0
+            )
             # nothing of the real clinic was touched
-            assert await conn.fetchval("SELECT count(*) FROM users WHERE id = $1", real_user) == 1
-            assert await conn.fetchval("SELECT count(*) FROM user_recovery_codes WHERE user_id = $1", real_user) == 1
-            assert await conn.fetchval("SELECT count(*) FROM password_reset_tokens WHERE user_id = $1", real_user) == 1
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM users WHERE id = $1", real_user
+                )
+                == 1
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM user_recovery_codes WHERE user_id = $1",
+                    real_user,
+                )
+                == 1
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM password_reset_tokens WHERE user_id = $1",
+                    real_user,
+                )
+                == 1
+            )
         finally:
             await conn.close()
     finally:
@@ -763,7 +988,9 @@ def test_no_response_schema_has_a_two_step_or_reset_field():
 
 
 @pytest.mark.asyncio
-async def test_api_answers_never_contain_the_new_user_columns(client: AsyncClient, db_session, auth_headers):
+async def test_api_answers_never_contain_the_new_user_columns(
+    client: AsyncClient, db_session, auth_headers
+):
     prefix = settings.API_V1_PREFIX
     me = await client.get(f"{prefix}/auth/me", headers=auth_headers)
     assert me.status_code == 200
@@ -778,7 +1005,9 @@ async def test_api_answers_never_contain_the_new_user_columns(client: AsyncClien
         {"s": SENTINEL, "id": admin_id},
     )
     await db_session.execute(
-        text("INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES (:i, :u, :h)"),
+        text(
+            "INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES (:i, :u, :h)"
+        ),
         {"i": uuid.uuid4(), "u": admin_id, "h": SENTINEL.lower().ljust(64, "0")},
     )
     await db_session.execute(
@@ -793,25 +1022,40 @@ async def test_api_answers_never_contain_the_new_user_columns(client: AsyncClien
         answers = {
             "me": await client.get(f"{prefix}/auth/me", headers=auth_headers),
             "users": await client.get(f"{prefix}/users", headers=auth_headers),
-            "user_access": await client.get(f"{prefix}/users/{admin_id}/access", headers=auth_headers),
-            "user_tools": await client.get(f"{prefix}/users/{admin_id}/tools", headers=auth_headers),
+            "user_access": await client.get(
+                f"{prefix}/users/{admin_id}/access", headers=auth_headers
+            ),
+            "user_tools": await client.get(
+                f"{prefix}/users/{admin_id}/tools", headers=auth_headers
+            ),
             "platform_me": await client.get(f"{prefix}/me", headers=auth_headers),
             "login": await client.post(
-                f"{prefix}/auth/login", json={"email": "admin@avtest.com", "password": "Password123!"}
+                f"{prefix}/auth/login",
+                json={"email": "admin@avtest.com", "password": "Password123!"},
             ),
         }
         for label, response in answers.items():
             # AUTH-b: with two-step on, the password step answers with a challenge, not a token.
             expected = 400 if label == "login" else 200
-            assert response.status_code == expected, (label, response.status_code, response.text[:200])
+            assert response.status_code == expected, (
+                label,
+                response.status_code,
+                response.text[:200],
+            )
             body = response.json()
             assert not (set(_keys(body)) & FORBIDDEN_KEYS), label
             lowered = response.text.lower()
             assert SENTINEL.lower() not in lowered, label
             assert "123456" not in {str(v) for v in _scalars(body)}, label
     finally:
-        await db_session.execute(text("DELETE FROM user_recovery_codes WHERE user_id = :id"), {"id": admin_id})
-        await db_session.execute(text("DELETE FROM password_reset_tokens WHERE user_id = :id"), {"id": admin_id})
+        await db_session.execute(
+            text("DELETE FROM user_recovery_codes WHERE user_id = :id"),
+            {"id": admin_id},
+        )
+        await db_session.execute(
+            text("DELETE FROM password_reset_tokens WHERE user_id = :id"),
+            {"id": admin_id},
+        )
         await db_session.execute(
             text(
                 "UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_step = NULL, "

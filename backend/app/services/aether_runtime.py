@@ -10,10 +10,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.core.aether_settings import aether_settings
 from app.core.database import AsyncSessionLocal
 from app.models.aether import (
-    AetherConversation,
     AetherProviderLease,
     AetherRuntimeControl,
     AetherTokenReservation,
@@ -126,7 +125,7 @@ async def reserve_tokens(
                         ),
                     )
                 ) or 0
-                if questions_today >= settings.AETHER_DAILY_QUESTION_LIMIT:
+                if questions_today >= aether_settings.AETHER_DAILY_QUESTION_LIMIT:
                     raise RuntimeError("question_budget_exhausted")
             usage = (
                 await session.scalar(
@@ -232,7 +231,7 @@ async def record_refused_request(
                     ),
                 )
             ) or 0
-            if questions_today >= settings.AETHER_DAILY_QUESTION_LIMIT:
+            if questions_today >= aether_settings.AETHER_DAILY_QUESTION_LIMIT:
                 raise RuntimeError("question_budget_exhausted")
             session.add(
                 AetherTokenReservation(
@@ -380,154 +379,41 @@ async def release_provider_lease(lease_id: UUID) -> None:
             )
 
 
-async def admit_conversation(
-    clinic_id: UUID,
-    user_id: UUID,
-    conversation_id: UUID,
-    turn_id: UUID,
-    now: datetime | None = None,
-) -> None:
-    current = now or datetime.now(timezone.utc)
-    async with AsyncSessionLocal() as session:
-        async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
-            await advisory_lock(
-                session,
-                _lock_key(str(clinic_id)),
-                _lock_key(f"conversation:{clinic_id}:{user_id}"),
-            )
-            control = await session.get(AetherRuntimeControl, 1)
-            if control is None or not control.enabled:
-                raise RuntimeError("assistant_disabled")
-            await session.execute(
-                delete(AetherConversation).where(
-                    AetherConversation.expires_at < current - CLEANUP_GRACE,
-                    (
-                        AetherConversation.turn_lease_id.is_(None)
-                        | (AetherConversation.turn_lease_expires_at < current)
-                    ),
-                )
-            )
-            row = await session.scalar(
-                select(AetherConversation)
-                .where(
-                    AetherConversation.clinic_id == clinic_id,
-                    AetherConversation.user_id == user_id,
-                    AetherConversation.conversation_id == conversation_id,
-                )
-                .with_for_update()
-            )
-            if row is None:
-                active = (
-                    await session.scalar(
-                        select(func.count())
-                        .select_from(AetherConversation)
-                        .where(
-                            AetherConversation.clinic_id == clinic_id,
-                            AetherConversation.user_id == user_id,
-                            AetherConversation.expires_at > current,
-                        )
-                    )
-                    or 0
-                )
-                if active >= control.active_conversation_limit:
-                    raise RuntimeError("conversation_limit")
-                row = AetherConversation(
-                    clinic_id=clinic_id,
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                    created_at=current,
-                    last_activity_at=current,
-                    expires_at=current
-                    + timedelta(seconds=control.conversation_idle_seconds),
-                )
-                session.add(row)
-                await session.flush()
-            elif row.expires_at <= current:
-                row.last_activity_at = current
-                row.expires_at = current + timedelta(
-                    seconds=control.conversation_idle_seconds
-                )
-            if (
-                row.turn_lease_id
-                and row.turn_lease_expires_at
-                and row.turn_lease_expires_at > current
-            ):
-                raise RuntimeError("conversation_busy")
-            row.turn_lease_id = turn_id
-            turn_lease_expires_at = current + timedelta(
-                seconds=max(300, settings.AETHER_PROVIDER_TIMEOUT_SECONDS + 120)
-            )
-            row.turn_lease_expires_at = turn_lease_expires_at
-            row.last_activity_at = current
-            row.expires_at = max(
-                current + timedelta(seconds=control.conversation_idle_seconds),
-                turn_lease_expires_at,
-            )
-
-
-async def release_conversation(
-    clinic_id: UUID, user_id: UUID, conversation_id: UUID, turn_id: UUID
-) -> None:
-    now = datetime.now(timezone.utc)
-    async with AsyncSessionLocal() as session:
-        async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
-            row = await session.scalar(
-                select(AetherConversation)
-                .where(
-                    AetherConversation.clinic_id == clinic_id,
-                    AetherConversation.user_id == user_id,
-                    AetherConversation.conversation_id == conversation_id,
-                    AetherConversation.turn_lease_id == turn_id,
-                )
-                .with_for_update()
-            )
-            if row:
-                row.turn_lease_id = None
-                row.turn_lease_expires_at = None
-                row.last_activity_at = now
-                control = await session.get(AetherRuntimeControl, 1)
-                row.expires_at = now + timedelta(
-                    seconds=(control.conversation_idle_seconds if control else 1800)
-                )
-
-
-async def cleanup_expired() -> dict[str, int]:
+async def cleanup_expired(*, apply: bool = True) -> dict[str, int]:
     cutoff = datetime.now(timezone.utc) - CLEANUP_GRACE
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            if session.get_bind().dialect.name == "postgresql":
-                await session.execute(
-                    text("SELECT set_config('app.aether_maintenance', 'true', true)")
-                )
-            conv = await session.execute(
-                delete(AetherConversation).where(
-                    AetherConversation.expires_at < cutoff,
-                    AetherConversation.turn_lease_id.is_(None)
-                    | (
-                        AetherConversation.turn_lease_expires_at
-                        < datetime.now(timezone.utc)
-                    ),
-                )
+            lease_stmt = delete(AetherProviderLease).where(
+                AetherProviderLease.expires_at < cutoff
             )
-            leases = await session.execute(
-                delete(AetherProviderLease).where(
-                    AetherProviderLease.expires_at < cutoff
-                )
+            reservation_stmt = delete(AetherTokenReservation).where(
+                AetherTokenReservation.created_at
+                < datetime.now(timezone.utc) - timedelta(days=400),
+                AetherTokenReservation.state.in_(
+                    ("settled", "released", "refused")
+                ),
             )
-            # Old unresolved rows remain as an audit ledger but do not consume a later day.
-            token = await session.execute(
-                delete(AetherTokenReservation).where(
-                    AetherTokenReservation.created_at
-                    < datetime.now(timezone.utc) - timedelta(days=400),
-                    AetherTokenReservation.state.in_(
-                        ("settled", "released", "refused")
-                    ),
-                )
-            )
+            if apply:
+                leases = await session.execute(lease_stmt)
+                token = await session.execute(reservation_stmt)
+                lease_count = leases.rowcount or 0
+                reservation_count = token.rowcount or 0
+            else:
+                lease_count = await session.scalar(
+                    select(func.count()).select_from(AetherProviderLease).where(
+                        AetherProviderLease.expires_at < cutoff
+                    )
+                ) or 0
+                reservation_count = await session.scalar(
+                    select(func.count()).select_from(AetherTokenReservation).where(
+                        AetherTokenReservation.created_at
+                        < datetime.now(timezone.utc) - timedelta(days=400),
+                        AetherTokenReservation.state.in_(
+                            ("settled", "released", "refused")
+                        ),
+                    )
+                ) or 0
             return {
-                "conversations": conv.rowcount or 0,
-                "leases": leases.rowcount or 0,
-                "reservations": token.rowcount or 0,
+                "leases": lease_count,
+                "reservations": reservation_count,
             }

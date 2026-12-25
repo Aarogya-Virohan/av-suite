@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from app.core.config import settings
+from app.core.aether_settings import aether_settings
 
 
 @dataclass(frozen=True)
@@ -40,15 +40,21 @@ class PreparedProviderRequest:
     body: bytes
 
 
+class ProviderInputTooLarge(RuntimeError):
+    """The complete serialized request exceeds the configured profile bound."""
+
+
 # Intentionally empty until founders approve a provider and its byte/output
 # accounting contract. Unknown endpoints and models fail closed.
 SUPPORTED_PROVIDER_PROFILES: dict[tuple[str, str], ProviderProfile] = {}
 
 
 def _configuration() -> tuple[ProviderProfile, str, int, float]:
-    base = settings.AETHER_API_BASE_URL.strip().rstrip("/")
-    key = settings.AETHER_API_KEY.strip()
-    model = settings.AETHER_MODEL.strip()
+    if not aether_settings.valid:
+        raise RuntimeError("invalid_aether_settings")
+    base = aether_settings.AETHER_API_BASE_URL.strip().rstrip("/")
+    key = aether_settings.AETHER_API_KEY.strip()
+    model = aether_settings.AETHER_MODEL.strip()
     if not all((base, key, model)):
         raise RuntimeError("provider_configuration_missing")
     profile = SUPPORTED_PROVIDER_PROFILES.get((base, model))
@@ -56,16 +62,15 @@ def _configuration() -> tuple[ProviderProfile, str, int, float]:
         raise RuntimeError("unsupported_or_unverified_provider_profile")
     if (
         profile.max_input_bytes < 1
-        or settings.AETHER_INPUT_BYTE_LIMIT < 1
-        or settings.AETHER_OUTPUT_TOKEN_LIMIT < 1
-        or settings.AETHER_PROVIDER_TIMEOUT_SECONDS < 1
-        or settings.AETHER_USER_RATE_LIMIT < 1
-        or settings.AETHER_USER_RATE_WINDOW_SECONDS < 1
-        or settings.AETHER_DAILY_QUESTION_LIMIT < 1
-        or not 1 <= settings.AETHER_MAX_MODEL_CALLS_PER_TURN <= 3
+        or aether_settings.AETHER_INPUT_BYTE_LIMIT < 1
+        or aether_settings.AETHER_OUTPUT_TOKEN_LIMIT < 1
+        or aether_settings.AETHER_PROVIDER_TIMEOUT_SECONDS < 1
+        or aether_settings.AETHER_USER_RATE_LIMIT < 1
+        or aether_settings.AETHER_USER_RATE_WINDOW_SECONDS < 1
+        or aether_settings.AETHER_DAILY_QUESTION_LIMIT < 1
     ):
         raise RuntimeError("invalid_provider_limits")
-    return profile, key, settings.AETHER_OUTPUT_TOKEN_LIMIT, settings.AETHER_PROVIDER_TIMEOUT_SECONDS
+    return profile, key, aether_settings.AETHER_OUTPUT_TOKEN_LIMIT, aether_settings.AETHER_PROVIDER_TIMEOUT_SECONDS
 
 
 def validate_provider_configuration() -> None:
@@ -88,11 +93,12 @@ def prepare_provider_request(payload: dict[str, Any]) -> PreparedProviderRequest
     # schemas, metadata and JSON framing without claiming exact provider tokens.
     body = _serialize_request(payload, profile.model, output_limit)
     input_upper_bound = len(body)
-    if input_upper_bound > settings.AETHER_INPUT_BYTE_LIMIT:
-        raise RuntimeError("input_byte_limit_exceeded")
+    if input_upper_bound > aether_settings.AETHER_INPUT_BYTE_LIMIT:
+        raise ProviderInputTooLarge("input_byte_limit_exceeded")
     if input_upper_bound > profile.max_input_bytes:
-        raise RuntimeError("provider_input_byte_limit_exceeded")
-    reserved = (input_upper_bound + output_limit) * settings.AETHER_MAX_MODEL_CALLS_PER_TURN
+        raise ProviderInputTooLarge("provider_input_byte_limit_exceeded")
+    # The assistant route currently performs one provider request per question.
+    reserved = input_upper_bound + output_limit
     return PreparedProviderRequest(
         endpoint=profile.endpoint,
         model=profile.model,
@@ -114,8 +120,7 @@ async def complete(request: PreparedProviderRequest) -> ProviderResult:
         or request.model != profile.model
         or request.output_limit != output_limit
         or len(request.body) > profile.max_input_bytes
-        or request.reserved_tokens
-        != (len(request.body) + output_limit) * settings.AETHER_MAX_MODEL_CALLS_PER_TURN
+        or request.reserved_tokens != len(request.body) + output_limit
     ):
         raise RuntimeError("prepared_provider_request_profile_changed")
     async with httpx.AsyncClient(timeout=timeout) as client:

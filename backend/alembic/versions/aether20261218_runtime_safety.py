@@ -1,4 +1,4 @@
-"""Add Aether runtime controls, accounting, conversation identities and leases.
+"""Add Aether runtime controls, accounting and provider leases.
 
 Revision ID: aether20261218
 Revises: elnew20261223
@@ -31,18 +31,6 @@ def upgrade() -> None:
             "global_concurrency_limit", sa.Integer(), nullable=False, server_default="8"
         ),
         sa.Column(
-            "active_conversation_limit",
-            sa.Integer(),
-            nullable=False,
-            server_default="5",
-        ),
-        sa.Column(
-            "conversation_idle_seconds",
-            sa.Integer(),
-            nullable=False,
-            server_default="1800",
-        ),
-        sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             nullable=False,
@@ -56,7 +44,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("id = 1", name="ck_aether_runtime_control_singleton"),
         sa.CheckConstraint(
-            "daily_token_budget > 0 AND global_concurrency_limit > 0 AND active_conversation_limit > 0 AND conversation_idle_seconds > 0",
+            "daily_token_budget > 0 AND global_concurrency_limit > 0",
             name="ck_aether_runtime_control_limits_positive",
         ),
     )
@@ -98,7 +86,7 @@ def upgrade() -> None:
             name="uq_aether_reservation_request_call",
         ),
         sa.CheckConstraint(
-            "call_index BETWEEN 0 AND 2", name="ck_aether_reservation_call_index"
+            "call_index = 0", name="ck_aether_reservation_call_index"
         ),
         sa.CheckConstraint(
             "(state = 'refused' AND reserved_tokens = 0) OR (state != 'refused' AND reserved_tokens > 0)",
@@ -130,56 +118,6 @@ def upgrade() -> None:
         "ix_aether_reservations_created_at", "aether_token_reservations", ["created_at"]
     )
     op.create_table(
-        "aether_conversations",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column(
-            "clinic_id",
-            postgresql.UUID(as_uuid=True),
-            sa.ForeignKey("clinics.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-        sa.Column(
-            "user_id",
-            postgresql.UUID(as_uuid=True),
-            sa.ForeignKey("users.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-        sa.Column("conversation_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            nullable=False,
-            server_default=sa.func.now(),
-        ),
-        sa.Column(
-            "last_activity_at",
-            sa.DateTime(timezone=True),
-            nullable=False,
-            server_default=sa.func.now(),
-        ),
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("turn_lease_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("turn_lease_expires_at", sa.DateTime(timezone=True), nullable=True),
-        sa.UniqueConstraint(
-            "clinic_id",
-            "user_id",
-            "conversation_id",
-            name="uq_aether_conversation_identity",
-        ),
-        sa.CheckConstraint(
-            "(turn_lease_id IS NULL) = (turn_lease_expires_at IS NULL)",
-            name="ck_aether_conversation_turn_lease_pair",
-        ),
-    )
-    op.create_index(
-        "ix_aether_conversations_user_expiry",
-        "aether_conversations",
-        ["clinic_id", "user_id", "expires_at"],
-    )
-    op.create_index(
-        "ix_aether_conversations_expiry", "aether_conversations", ["expires_at"]
-    )
-    op.create_table(
         "aether_provider_leases",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column("request_key", postgresql.UUID(as_uuid=True), nullable=False),
@@ -201,6 +139,15 @@ def upgrade() -> None:
     op.execute(
         sa.text("INSERT INTO aether_runtime_control (id, enabled) VALUES (1, false)")
     )
+    # Match established project convention: ENABLE RLS only, with no policy or
+    # FORCE. Application authorization and clinic-wide advisory-lock accounting
+    # enforce access and budget behavior.
+    for table in (
+        "aether_runtime_control",
+        "aether_token_reservations",
+        "aether_provider_leases",
+    ):
+        op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
@@ -209,11 +156,6 @@ def downgrade() -> None:
         "ix_aether_provider_leases_expiry", table_name="aether_provider_leases"
     )
     op.drop_table("aether_provider_leases")
-    op.drop_index("ix_aether_conversations_expiry", table_name="aether_conversations")
-    op.drop_index(
-        "ix_aether_conversations_user_expiry", table_name="aether_conversations"
-    )
-    op.drop_table("aether_conversations")
     op.drop_index(
         "ix_aether_reservations_created_at", table_name="aether_token_reservations"
     )

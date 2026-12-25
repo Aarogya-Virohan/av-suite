@@ -178,19 +178,6 @@ class Settings(BaseSettings):
     # Production mein proper Redis instance use karo
     REDIS_URL: str = "redis://localhost:6379"
 
-    # Aether is disabled by its database control row. These remain empty until
-    # an operator approves a compatible provider contract.
-    AETHER_API_BASE_URL: str = ""
-    AETHER_API_KEY: str = ""
-    AETHER_MODEL: str = ""
-    AETHER_INPUT_BYTE_LIMIT: int = Field(default=8192, gt=0, le=1_000_000)
-    AETHER_OUTPUT_TOKEN_LIMIT: int = Field(default=1024, gt=0, le=8192)
-    AETHER_PROVIDER_TIMEOUT_SECONDS: int = Field(default=60, gt=0, le=900)
-    AETHER_USER_RATE_LIMIT: int = Field(default=10, gt=0, le=10_000)
-    AETHER_USER_RATE_WINDOW_SECONDS: int = Field(default=60, gt=0, le=900)
-    AETHER_DAILY_QUESTION_LIMIT: int = Field(default=100, gt=0, le=100_000)
-    AETHER_MAX_MODEL_CALLS_PER_TURN: int = Field(default=3, gt=0, le=3)
-    
     # Supabase Configuration
     SUPABASE_URL: str
     SUPABASE_SECRET_KEY: str
