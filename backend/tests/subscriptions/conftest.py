@@ -50,6 +50,9 @@ def env(monkeypatch):
             "RAZORPAY_WEBHOOK_SECRET": WEBHOOK_SECRET,
             "SUBSCRIPTION_SELLER_STATE": "Delhi",
             "SUBSCRIPTION_SAC_CODE": "998314",
+            "SUBSCRIPTION_SELLER_NAME": "Example Seller Private Limited",
+            "SUBSCRIPTION_SELLER_ADDRESS": "12 Sample Road, New Delhi 110001",
+            "SUBSCRIPTION_SELLER_GSTIN": "07ABCDE1234F1Z5",
         }
         base.update(values)
         for name, value in base.items():
