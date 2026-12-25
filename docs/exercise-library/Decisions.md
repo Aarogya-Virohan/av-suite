@@ -330,6 +330,22 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-022] 32 more exercises, 19 corrected texts, one bank id moved, time rows on the PDF
+
+- **Date**: 2026-12-24
+- **Context**: The founders' decision list "New exercises for approval 20Dec2026.xlsx" (sha256 `ac37e168...`) and a check of the texts. Continues EL-D-019.
+- **Decision**:
+  - Revision `elfix20261224` (after `condlist20261224`) adds 32 exercises: the 15 rows marked ADD in "Your decision", the reflex activities 01744 to 01753, the protective reactions 01710 to 01713, 01769, 01942 and 01949. 20 therapist only, 4 with a carer, 8 patient. Name, instruction and "Who does it" as in sheet "Final list". The 35 LEAVE OUT rows and the 21 pelvic rows that wait for pictures stay out. No pictures yet.
+  - Same id rule, conflict check, frozen data file and downgrade as EL-D-019. Data `backend/alembic/data/el_fix_20261224.py`, built by `backend/scripts/el_fix/build_el_fix.py`.
+  - The sheet has no category or filter tags. They are in `TAGS` of the generator, existing values only, the way EL-D-019 tagged the same section. The reflex activities had no tagged section: Neuromuscular Control, Developmental motor skills, and no objective, because an aim would be a treatment claim. Movement from the title rules only; 2 matches are left out (`MOVEMENT_DROP`).
+  - 19 texts are corrected (`backend/alembic/data/el_fix_texts_20261224.py`, old and new text), global rows only, and only when the text is still the one of a fresh database. Otherwise the row is left alone and its bank id is in the migration log (`texts_left_alone`). Limit 30 words; NMC-SHO-00806 has 31 (Onkar, 25 Dec).
+  - Bank id `STR-LUM-00564-v1` means the side plank on the knees. It moves from "Side plank" to "Modified side plank"; "Side plank" has no bank id now. Title, text, pictures and tags of both rows stay. Another bank id on the target stops the migration. Prescriptions and ready lists hold the exercise's own id, so they do not change; a ready list loaded before this with that bank id still shows "Side plank" until a higher version is loaded.
+  - PDF: a home row with 1 set, 1 rep, no hold and a filled note ("10 to 15 minutes") prints a dash for sets and reps, as an empty hold does. Every other row prints as before; saved data does not change.
+- **Rollback**: first `alembic downgrade condlist20261224` while this code is deployed, then `git revert -m 1 <merge>`. The downgrade removes the 32 exercises (one used in a prescription, a template or a clinic photo stays as HIDDEN), puts back the old text where the new one still stands, and moves the bank id back.
+- **Affected Files**: `backend/alembic/versions/20261224_el_fix.py`, `backend/alembic/data/el_fix_20261224.py`, `el_fix_texts_20261224.py`, `backend/scripts/el_fix/build_el_fix.py`, `app/services/prescription_pdf.py`, tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -354,4 +370,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-24 (EL-D-021) | Branch: feat/cond-app*
+*Last updated: 2026-12-25 (EL-D-022) | Branch: feat/el-fix-dec24*
