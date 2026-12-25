@@ -78,6 +78,13 @@ const ACTION_LABEL: Record<string, string> = {
   'operator.password_changed': 'Password changed',
   'operator.password_change_failed': 'Password change not completed',
   'cli.operator.created': 'Operator created (CLI)',
+  'payment.refund_requested': 'Refund asked for',
+  'payment.refund_pending': 'Refund accepted by Razorpay',
+  'payment.refund_processed': 'Refund done',
+  'payment.refund_failed': 'Refund did not go through',
+  'payment.auto_debit_stopped': 'Auto-debit stopped',
+  'payment.auto_debit_still_running': 'Auto-debit not stopped yet',
+  'payment.tools_closed': 'Tools closed after a refund',
   'auth.mfa_enrollment_started': 'Two-step setup started',
   'auth.mfa_verified': 'Operator signed in',
 };

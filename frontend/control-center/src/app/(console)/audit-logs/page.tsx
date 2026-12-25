@@ -228,7 +228,11 @@ const TARGET_KIND: Record<string, string> = {
   clinic: 'Clinic',
   entitlement: 'Tool access',
   operator: 'Operator',
+  subscription_payment: 'Payment',
 };
+
+/** A refund of a payment we do not know is logged with Razorpay's id, which has no page. */
+const UUID = /^[0-9a-f-]{36}$/i;
 
 /** Target name with a link to its page; operators have no page, so plain text. */
 function TargetLink({ log }: { log: AuditLog }) {
@@ -239,7 +243,9 @@ function TargetLink({ log }: { log: AuditLog }) {
       ? `/organizations/${log.organization_id}`
       : (log.target_type === 'clinic' || log.target_type === 'entitlement') && log.clinic_id
         ? `/clinics/${log.clinic_id}`
-        : null;
+        : log.target_type === 'subscription_payment' && log.target_id && UUID.test(log.target_id)
+          ? `/payments?open=${log.target_id}`
+          : null;
   return (
     <div className="min-w-0">
       {href ? (
