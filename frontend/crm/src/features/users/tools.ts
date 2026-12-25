@@ -42,6 +42,15 @@ export const toolLabel = (key: ToolKey) => DEFAULT_TOOL_LABELS[key];
 
 export const enabledTools = (state: ToolState | undefined): ToolKey[] => TOOL_KEYS.filter((k) => state?.[k]);
 
+/** Admin defaults include currently available tools except Assistant, which is opt-in. */
+export const defaultToolsForNewRole = (
+  role: string,
+  available: ToolState | undefined,
+): ToolKey[] =>
+  role === 'admin'
+    ? TOOL_KEYS.filter((key) => key !== 'ai-assistant' && available?.[key] === true)
+    : [];
+
 export function useUserTools(userId: string | null | undefined, enabled = true) {
   return useQuery<UserTools>({
     queryKey: [...USERS_QUERY_KEY, userId, 'tools'],

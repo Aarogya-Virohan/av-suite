@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ToolCheckboxes } from './components/ToolCheckboxes';
+import { defaultToolsForNewRole } from './tools';
 
 const box = (key: string) => document.getElementById(`tool-${key}`) as HTMLInputElement;
 
@@ -29,6 +30,20 @@ describe('ToolCheckboxes (CRM-6)', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="admin" available={{ 'ai-assistant': false }} />);
     expect(box('ai-assistant')).toBeNull();
     expect(screen.queryByText('Assistant')).toBeNull();
+  });
+  it('leaves Assistant unchecked for a new admin and allows an explicit opt-in', () => {
+    const defaults = defaultToolsForNewRole('admin', {
+      'psycho-social-screening': true,
+      'exercise-library': true,
+      'posture-tool': true,
+      'ai-assistant': true,
+    });
+    expect(defaults).toEqual(['psycho-social-screening', 'exercise-library', 'posture-tool']);
+    const onChange = vi.fn();
+    render(<ToolCheckboxes value={defaults} onChange={onChange} role="admin" available={{ 'ai-assistant': true }} />);
+    expect(box('ai-assistant').checked).toBe(false);
+    fireEvent.click(box('ai-assistant'));
+    expect(onChange).toHaveBeenCalledWith([...defaults, 'ai-assistant']);
   });
   it('uses the one set of tool names (D1)', () => {
     render(<ToolCheckboxes value={[]} onChange={() => {}} role="therapist" />);
