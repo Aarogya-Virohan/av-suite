@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { signInApi, type ClinicOption, type SignInStep } from '../../lib/sign-in';
+import { useCart } from './Cart';
 
 const api = signInApi(process.env.NEXT_PUBLIC_API_URL);
 
@@ -17,8 +18,10 @@ const CRM_TEXT = {
   'two-step': 'Your clinic uses two-step sign-in. Please set it up in the CRM first. Then sign in here again.',
 };
 
-export function SignIn({ crmUrl }: { crmUrl: string | null }) {
+/** `toCart` = the visitor came from the cart and goes back to it. */
+export function SignIn({ crmUrl, toCart }: { crmUrl: string | null; toCart: boolean }) {
   const router = useRouter();
+  const { open: openCart } = useCart();
   const [screen, setScreen] = useState<Screen>({ name: 'password' });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,8 +43,9 @@ export function SignIn({ crmUrl }: { crmUrl: string | null }) {
     if (step.kind === 'token') {
       step = await api.open(step.token);
       if (step === null) {
-        // The button stays off until the account page is there.
-        router.replace('/account');
+        // The button stays off until the next page is there.
+        router.replace(toCart ? '/' : '/account');
+        if (toCart) openCart();
         return;
       }
     }
@@ -61,7 +65,7 @@ export function SignIn({ crmUrl }: { crmUrl: string | null }) {
 
   return (
     <section className="ah si"><div className="w">
-      <div className="si-text"><h1>Sign in</h1><p className="lead">Use your AV Suite account to see your tools.</p></div>
+      <div className="si-text"><h1>Sign in</h1><p className="lead">{toCart ? 'Use your AV Suite account. Then you are back in your cart.' : 'Use your AV Suite account to see your tools.'}</p></div>
       <div className="pn">
         {screen.name === 'password' && (
           <form onSubmit={submitPassword}>

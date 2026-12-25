@@ -6,7 +6,7 @@ import { CartProvider } from '../../components/store/Cart';
 import { SiteFooter } from '../../components/store/SiteFooter';
 import { SiteHeader } from '../../components/store/SiteHeader';
 import { cartCatalogue } from '../../lib/cart';
-import { getEquipment, getSiteItems, getTools, isLaunched } from '../../lib/server/store-api';
+import { getEquipment, getPrices, getSiteItems, getTools, isLaunched } from '../../lib/server/store-api';
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -18,12 +18,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function StoreLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const [tools, equipment, siteItems, launched] = await Promise.all([getTools(), getEquipment(), getSiteItems(), isLaunched()]);
+  const [tools, equipment, siteItems, launched, prices] = await Promise.all([getTools(), getEquipment(), getSiteItems(), isLaunched(), getPrices()]);
   const banner = siteItems?.banners[0];
   return (
     <html lang="en">
       <body>
-        <CartProvider catalogue={cartCatalogue(tools, equipment)}>
+        <CartProvider catalogue={cartCatalogue(tools, equipment, prices)}>
           {banner && <Banner item={banner} />}
           <SiteHeader />
           {children}

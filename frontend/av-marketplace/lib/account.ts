@@ -1,6 +1,7 @@
 // What /account shows, built from GET /marketplace/installed and /subscriptions/mine.
+import { formatPaise, isAmount } from './prices';
 import type { StoreImage, StoreTool } from './store-types';
-import { isRecord, safeUrl, text } from './values';
+import { isRecord, isUuid, safeUrl, text } from './values';
 
 export interface AccountTool { key: string; name: string; image: StoreImage | null; note: string }
 
@@ -33,6 +34,67 @@ export function toolsHomeUrl(crmUrl: string | null): string | null {
   if (!address) return null;
   const url = new URL(address);
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}/home`;
+}
+
+export type SubscriptionStatus = 'starting' | 'active' | 'ending' | 'payment_due' | 'ended';
+
+export interface SubscriptionRow {
+  id: string;
+  /** Product keys. */
+  tools: string[];
+  names: string;
+  amount: string;
+  status: SubscriptionStatus;
+  /** Already written as a date. */
+  paidUntil: string | null;
+  canCancel: boolean;
+  action: 'update_payment' | 'buy_again' | null;
+}
+
+export const STATUS_TEXT: Record<SubscriptionStatus, string> = {
+  starting: 'Starting', active: 'Active', ending: 'Ending', payment_due: 'Payment did not go through', ended: 'Ended',
+};
+
+/** One row of GET /subscriptions/mine, also the answer of a cancel. */
+export function subscriptionRow(row: unknown): SubscriptionRow | null {
+  if (!isRecord(row) || !isUuid(row.id) || typeof row.status !== 'string' || !(row.status in STATUS_TEXT)) return null;
+  const tools = (Array.isArray(row.tools) ? row.tools : []).flatMap((tool) => {
+    const id = isRecord(tool) ? text(tool.id) : null;
+    return id && isRecord(tool) ? [{ id, name: text(tool.name) ?? id }] : [];
+  });
+  const shown = tools.filter((tool) => tool.id !== HIDDEN);
+  const until = text(row.paid_until);
+  return {
+    id: row.id,
+    tools: tools.map((tool) => tool.id),
+    names: (shown.length ? shown : tools).map((tool) => tool.name).join(', ') || text(row.plan_name) || 'AV Suite',
+    amount: isAmount(row.total_paise) ? `${formatPaise(row.total_paise)} incl. GST every ${row.billing_period === 'yearly' ? 'year' : 'month'}` : '',
+    status: row.status as SubscriptionStatus,
+    paidUntil: until && formatDate(until),
+    canCancel: row.can_cancel === true,
+    action: row.payment_action === 'update_payment' || row.payment_action === 'buy_again' ? row.payment_action : null,
+  };
+}
+
+export const subscriptionRows = (data: unknown): SubscriptionRow[] => (isRecord(data) && Array.isArray(data.subscriptions) ? data.subscriptions : []).flatMap((row) => subscriptionRow(row) ?? []);
+
+/** Razorpay's page to change the payment method, or null for any other address. */
+export function paymentLink(data: unknown): string | null {
+  const address = isRecord(data) ? safeUrl(data.url) : null;
+  if (!address) return null;
+  const url = new URL(address);
+  return url.protocol === 'https:' && !url.username && !url.port && /(^|\.)(rzp\.io|razorpay\.com)$/.test(url.hostname) ? url.href : null;
+}
+
+export interface InvoiceRow { id: string; number: string; note: string }
+
+export function invoiceRows(data: unknown): InvoiceRow[] {
+  return (isRecord(data) && Array.isArray(data.invoices) ? data.invoices : []).flatMap((row) => {
+    if (!isRecord(row) || !isUuid(row.id)) return [];
+    const issued = text(row.issued_at);
+    const parts = [issued && formatDate(issued), text(row.description), isAmount(row.total_paise) ? formatPaise(row.total_paise) : null, isAmount(row.refunded_paise) ? `${formatPaise(row.refunded_paise)} refunded` : null];
+    return [{ id: row.id, number: text(row.number) ?? 'Invoice', note: parts.filter(Boolean).join(', ') }];
+  });
 }
 
 export interface Answer { status: number; data: unknown }

@@ -4,7 +4,7 @@ import { PostBody } from '../components/store/PostBody';
 import { cartCatalogue, restoreCart } from '../lib/cart';
 import { articleJsonLd, jsonForScript } from '../lib/json-ld';
 import { NEWSLETTER_DONE, NEWSLETTER_FAILED, subscribe } from '../lib/newsletter';
-import { toolPrice } from '../lib/prices';
+import { mapPrices, toolPrice } from '../lib/prices';
 import { mapEquipment, mapImage, mapPostDetail, mapPosts, mapSiteItems, mapTools } from '../lib/store-map';
 import { safeUrl } from '../lib/values';
 import { equipment, posts, siteItems, tools } from './fixtures.mjs';
@@ -68,23 +68,19 @@ describe('links and text', () => {
 });
 
 describe('prices', () => {
-  const plan = (over: object) => ({ billing_period: 'monthly', billing_interval: 1, total_paise: 118000, currency: 'INR', tools: [{ id: 'crm', name: 'CRM' }], ...over });
+  const row = (over: object) => ({ id: 'crm', name: 'CRM', billing_period: 'monthly', billing_interval: 1, total_paise: 118000, currency: 'INR', ...over });
 
-  it('takes the plan with exactly this one tool, monthly before yearly', () => {
-    const plans = [
-      plan({ billing_period: 'yearly', total_paise: 1180000 }),
-      plan({ total_paise: 99900, tools: [{ id: 'crm' }, { id: 'posture-tool' }] }),
-      plan({}),
-    ];
-    expect(toolPrice(plans, 'crm')).toEqual({ plan: 'Monthly plan', text: '₹1,180 incl. GST' });
-    expect(toolPrice(plans.slice(0, 2), 'crm')).toEqual({ plan: 'Yearly plan', text: '₹11,800 incl. GST' });
-    expect(toolPrice(plans, 'posture-tool')).toBeNull();
+  it('takes the price of this product key, monthly before yearly', () => {
+    const prices = mapPrices([row({ billing_period: 'yearly', total_paise: 1180000 }), row({ id: 'posture-tool', total_paise: 99900 }), row({})]);
+    expect(toolPrice(prices, 'crm')).toEqual({ plan: 'Monthly plan', text: '₹1,180 incl. GST' });
+    expect(toolPrice(prices.slice(0, 2), 'crm')).toEqual({ plan: 'Yearly plan', text: '₹11,800 incl. GST' });
+    expect(toolPrice(prices, 'exercise-library')).toBeNull();
   });
 
   it('has no price for anything else', () => {
-    for (const plans of [null, {}, [], [plan({ total_paise: '118000' })], [plan({ total_paise: 0 })], [plan({ billing_period: 'weekly' })], [plan({ currency: 'USD' })]]) expect(toolPrice(plans, 'crm')).toBeNull();
-    expect(toolPrice([plan({})], null)).toBeNull();
-    expect(toolPrice([plan({ total_paise: 117950 })], 'crm').text).toBe('₹1,179.50 incl. GST');
+    for (const data of [null, {}, [], [row({ total_paise: '118000' })], [row({ total_paise: 0 })], [row({ billing_period: 'weekly' })], [row({ billing_interval: 3 })], [row({ currency: 'USD' })]]) expect(mapPrices(data)).toEqual([]);
+    expect(toolPrice(mapPrices([row({})]), null)).toBeNull();
+    expect(toolPrice(mapPrices([row({ total_paise: 117950 })]), 'crm').text).toBe('₹1,179.50 incl. GST');
   });
 });
 
