@@ -36,20 +36,6 @@ async def advisory_lock(session: AsyncSession, first: int, second: int) -> None:
         )
 
 
-async def set_aether_rls_scope(
-    session: AsyncSession, clinic_id: UUID, user_id: UUID
-) -> None:
-    """Set transaction-local tenant context used by Aether ledger policies."""
-    if session.get_bind().dialect.name == "postgresql":
-        await session.execute(
-            text(
-                "SELECT set_config('app.aether_clinic_id', :clinic_id, true), "
-                "set_config('app.aether_user_id', :user_id, true)"
-            ),
-            {"clinic_id": str(clinic_id), "user_id": str(user_id)},
-        )
-
-
 async def assistant_enabled() -> bool:
     async with AsyncSessionLocal() as session:
         return bool(
@@ -84,7 +70,6 @@ async def reserve_tokens(
     budget_day = current.astimezone(BUDGET_TZ).date()
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
             await advisory_lock(
                 session,
                 _lock_key(f"idempotency:{clinic_id}:{user_id}"),
@@ -192,7 +177,6 @@ async def record_refused_request(
     current = now or datetime.now(timezone.utc)
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
             await advisory_lock(
                 session,
                 _lock_key(f"idempotency:{clinic_id}:{user_id}"),
@@ -257,7 +241,6 @@ async def settle_tokens(
 ) -> bool:
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
             reservation = await session.scalar(
                 select(AetherTokenReservation)
                 .where(AetherTokenReservation.id == reservation_id)
@@ -285,7 +268,6 @@ async def check_idempotency(
     clinic_id: UUID, user_id: UUID, key: UUID, request_hash: str
 ) -> None:
     async with AsyncSessionLocal() as session:
-        await set_aether_rls_scope(session, clinic_id, user_id)
         row = await session.scalar(
             select(AetherTokenReservation)
             .where(
@@ -308,7 +290,6 @@ async def release_pre_send(
 ) -> None:
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
             await session.execute(
                 update(AetherTokenReservation)
                 .where(
@@ -324,7 +305,6 @@ async def mark_uncertain(
 ) -> None:
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            await set_aether_rls_scope(session, clinic_id, user_id)
             await session.execute(
                 update(AetherTokenReservation)
                 .where(

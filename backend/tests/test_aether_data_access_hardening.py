@@ -217,7 +217,7 @@ async def test_appointment_ist_formatting_is_explicit_and_host_timezone_independ
 ):
     from app.services.aether_tools import format_appointment_time
 
-    timestamp = datetime(2026, 5, 4, 4, 30, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 5, 4, 4, 30, tzinfo=UTC)
     expected = "2026-05-04 10:00 AM IST"
     original_tz = os.environ.get("TZ")
     try:
@@ -245,7 +245,7 @@ async def test_appointment_truncation_only_when_more_than_twenty():
     format_results = aether_tools.format_appointment_results
     rows = [
         SimpleNamespace(
-            scheduled_at=datetime(2026, 5, 4, 4, 30, tzinfo=timezone.utc),
+            scheduled_at=datetime(2026, 5, 4, 4, 30, tzinfo=UTC),
             duration_minutes=30,
             status="scheduled",
         )
@@ -297,6 +297,79 @@ async def test_appointment_truncation_disclosure_reaches_final_answer(
     assert aether_tools.APPOINTMENT_TRUNCATION_NOTICE in response.json()["answer"]
 
 
+async def test_patient_name_redaction_handles_full_individual_reversed_and_mixed_case():
+    names = ("Rajat Saxena",)
+    assert (
+        aether_api._safe_question("What does Rajat owe?", names)
+        == "What does [redacted] owe?"
+    )
+    assert (
+        aether_api._safe_question("What does Saxena Rajat owe?", names)
+        == "What does [redacted] [redacted] owe?"
+    )
+    assert (
+        aether_api._safe_question("RAJAT visited with saxena", names)
+        == "[redacted] visited with [redacted]"
+    )
+    assert aether_api._safe_question("RajatSaxena owes", names) == "RajatSaxena owes"
+    assert (
+        aether_api._safe_question("The Rajatness plan", names) == "The Rajatness plan"
+    )
+
+
+async def test_patient_name_redaction_uses_defensive_short_and_common_word_rules():
+    names = ("An Ram", "May Care", "Rajat Saxena")
+    assert (
+        aether_api._safe_question("Patient name: An Ram.", names)
+        == "Patient name: [redacted]."
+    )
+    assert (
+        aether_api._safe_question("I need back pain care.", names)
+        == "I need back pain care."
+    )
+    assert (
+        aether_api._safe_question("May I discuss the report?", names)
+        == "May I discuss the report?"
+    )
+    assert "[redacted]" not in aether_api._safe_question("An unrelated plan.", names)
+    assert (
+        aether_api._safe_question("Patient name: An.", names)
+        == "Patient name: [redacted]."
+    )
+    assert (
+        aether_api._safe_question("Patient named May.", names)
+        == "Patient named [redacted]."
+    )
+
+
+async def test_patient_name_redaction_preserves_dates_times_and_ranges():
+    question = (
+        "Rajat says visits 2026-12-24 2026-12-26, "
+        "2026-12-24 10-11, 2026-12-24T10:30:00Z, "
+        "and 10:30 AM to 11:45 AM."
+    )
+    result = aether_api._safe_question(question, ("Rajat Saxena",))
+    assert "[redacted] says visits" in result
+    assert "2026-12-24" in result
+    assert "2026-12-26" in result
+    assert "10-11" in result
+    assert "2026-12-24T10:30:00Z" in result
+    assert "10:30 AM to 11:45 AM" in result
+
+
+async def test_multiple_overlapping_patients_are_redacted_consistently():
+    names = ("Rajat Saxena", "Rajat Kumar", "Amit Kumar")
+    result = aether_api._safe_question(
+        "Rajat, Saxena, Kumar, Amit, and Rajat Kumar are listed.",
+        names,
+    )
+    assert "Rajat" not in result
+    assert "Saxena" not in result
+    assert "Kumar" not in result
+    assert "Amit" not in result
+    assert result.count("[redacted]") >= 5
+
+
 async def test_signed_history_binding_expiry_and_bounds(monkeypatch):
     user_id, clinic_id = uuid4(), uuid4()
     history = [
@@ -319,6 +392,105 @@ async def test_signed_history_binding_expiry_and_bounds(monkeypatch):
     monkeypatch.setattr(aether_api.time, "time", lambda: 1)
     with pytest.raises(aether_api.HTTPException):
         aether_api._restore_history(oversized_token, user_id, clinic_id)
+
+
+async def test_4302_character_assistant_answer_is_truncated_before_signing():
+    user_id, clinic_id = uuid4(), uuid4()
+    answer = "A" * 4302
+    history = [
+        {"role": "user", "content": "synthetic question"},
+        {"role": "assistant", "content": answer},
+    ]
+    restored = aether_api._restore_history(
+        aether_api._sign_history(history, user_id, clinic_id),
+        user_id,
+        clinic_id,
+    )
+    assert len(restored[-1]["content"]) <= aether_api.HISTORY_ASSISTANT_MAX_CHARS
+    assert restored[-1]["content"].endswith("…")
+
+
+async def test_unicode_and_multiple_long_turns_round_trip_without_split_characters():
+    user_id, clinic_id = uuid4(), uuid4()
+    unicode_answer = "रोग पुनर्वास 🌟" * 300 + "अंत"
+    history = []
+    for index in range(10):
+        history.extend(
+            [
+                {"role": "user", "content": f"प्रश्न {index} " + "म" * 2000},
+                {"role": "assistant", "content": unicode_answer},
+            ]
+        )
+    history = history[-aether_api.HISTORY_MAX_TURNS * 2 :]
+    while sum(len(item["content"]) for item in history) > aether_api.HISTORY_MAX_CHARS:
+        history = history[2:]
+    token = aether_api._sign_history(history, user_id, clinic_id)
+    assert len(token) <= 30_000
+    restored = aether_api._restore_history(token, user_id, clinic_id)
+    assert len(restored) <= aether_api.HISTORY_MAX_TURNS * 2
+    assert all(
+        len(item["content"])
+        <= (
+            aether_api.HISTORY_ASSISTANT_MAX_CHARS
+            if item["role"] == "assistant"
+            else aether_api.HISTORY_USER_MAX_CHARS
+        )
+        for item in restored
+    )
+    assert all(
+        not item["content"].endswith("\ud800")
+        for item in restored
+        if isinstance(item["content"], str)
+    )
+
+
+async def test_long_multilingual_answers_match_display_and_signed_history(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+    provider_calls = []
+    long_answer = ("स्वास्थ्य संवाद 🌟 தமிழ் 中文 " * 400) + "समाप्त"
+    expected_answer = aether_api._truncate_unicode(
+        long_answer, aether_api.HISTORY_ASSISTANT_MAX_CHARS
+    )
+
+    async def fake_tool(*args, **kwargs):
+        return {"result": "synthetic"}
+
+    async def fake_complete(_request):
+        provider_calls.append(True)
+        return ProviderResult(long_answer, 10, 4)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    token = None
+    for turn in range(3):
+        response = await client.post(
+            "/api/v1/aether/assistant",
+            headers=auth_headers,
+            json={
+                "conversation_id": str(uuid4()),
+                "idempotency_key": str(uuid4()),
+                "intent": "help",
+                "section": "appointments",
+                "message": f"synthetic multilingual follow-up {turn}",
+                "history_token": token,
+            },
+        )
+        assert response.status_code == 200, response.text
+        token = response.json()["history_token"]
+        history = aether_api._restore_history(token, user.id, user.clinic_id)
+        assert len(token) <= 30_000
+        assert history[-1] == {
+            "role": "assistant",
+            "content": expected_answer,
+        }
+        displayed = response.json()["answer"].removesuffix(f"\n\n{DISCLAIMER}")
+        assert displayed == expected_answer
+
+    assert len(provider_calls) == 3
 
 
 def _use_synthetic_provider(monkeypatch):
@@ -864,7 +1036,7 @@ async def test_reservation_settlement_duplicate_and_uncertain_is_day_scoped(db_s
         request_hash=digest,
         call_index=0,
         reserved_tokens=100,
-        now=datetime.now(timezone.utc) + timedelta(days=1),
+        now=datetime.now(UTC) + timedelta(days=1),
     )
     assert next_day.budget_day > uncertain.budget_day
 
@@ -911,7 +1083,7 @@ async def test_daily_question_limit_and_india_day_boundary(db_session, monkeypat
         request_hash="d" * 64,
         call_index=0,
         reserved_tokens=100,
-        now=datetime(2026, 3, 2, 18, 29, tzinfo=timezone.utc),
+        now=datetime(2026, 3, 2, 18, 29, tzinfo=UTC),
     )
     assert first.budget_day.isoformat() == "2026-03-02"
     with pytest.raises(RuntimeError, match="question_budget_exhausted"):
@@ -922,7 +1094,7 @@ async def test_daily_question_limit_and_india_day_boundary(db_session, monkeypat
             request_hash="e" * 64,
             call_index=0,
             reserved_tokens=100,
-            now=datetime(2026, 3, 2, 18, 29, 59, tzinfo=timezone.utc),
+            now=datetime(2026, 3, 2, 18, 29, 59, tzinfo=UTC),
         )
     next_day = await reserve_tokens(
         clinic_id=user.clinic_id,
@@ -931,7 +1103,7 @@ async def test_daily_question_limit_and_india_day_boundary(db_session, monkeypat
         request_hash="f" * 64,
         call_index=0,
         reserved_tokens=100,
-        now=datetime(2026, 3, 2, 18, 30, tzinfo=timezone.utc),
+        now=datetime(2026, 3, 2, 18, 30, tzinfo=UTC),
     )
     assert next_day.budget_day.isoformat() == "2026-03-03"
 
@@ -952,7 +1124,7 @@ async def test_daily_question_limit_is_shared_across_users_in_same_clinic(
     db_session.add(other_user)
     await db_session.commit()
     monkeypatch.setattr(aether_settings, "AETHER_DAILY_QUESTION_LIMIT", 1)
-    request_time = datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc)
+    request_time = datetime(2026, 3, 2, 12, 0, tzinfo=UTC)
 
     await reserve_tokens(
         clinic_id=user.clinic_id,
@@ -1195,7 +1367,7 @@ async def test_postgres_competing_workers_respect_global_provider_lease_cap(
     await db_session.execute(delete(AetherProviderLease))
     await db_session.commit()
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expired_key, expired_id = uuid4(), uuid4()
     db_session.add(
         AetherProviderLease(
@@ -1235,7 +1407,7 @@ async def test_postgres_competing_workers_respect_global_provider_lease_cap(
         active_count = await session.scalar(
             select(func.count())
             .select_from(AetherProviderLease)
-            .where(AetherProviderLease.expires_at > datetime.now(timezone.utc))
+            .where(AetherProviderLease.expires_at > datetime.now(UTC))
         )
         rejected_rows = await session.scalar(
             select(func.count())
@@ -1265,9 +1437,9 @@ async def test_postgres_competing_workers_respect_global_provider_lease_cap(
 
 
 async def test_rate_limit_is_ten_per_fixed_sixty_second_window():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     keys = [("aether_test", str(uuid4()), 10, timedelta(seconds=60))]
     value = keys[0][1]
     for _ in range(10):
@@ -1290,17 +1462,17 @@ async def test_rate_limit_is_ten_per_fixed_sixty_second_window():
 
 
 async def test_expired_lease_cleanup_keeps_uncertain_reservations(db_session):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     user = await _identity(db_session)
     await _clean(db_session, user.clinic_id, user.id)
     expired_lease = AetherProviderLease(
         request_key=uuid4(),
-        acquired_at=datetime.now(timezone.utc) - timedelta(days=2),
-        expires_at=datetime.now(timezone.utc) - timedelta(days=2),
+        acquired_at=datetime.now(UTC) - timedelta(days=2),
+        expires_at=datetime.now(UTC) - timedelta(days=2),
     )
-    cutoff_created_at = datetime.now(timezone.utc) - timedelta(days=401)
-    old_budget_day = datetime.now(timezone.utc).date() - timedelta(days=401)
+    cutoff_created_at = datetime.now(UTC) - timedelta(days=401)
+    old_budget_day = datetime.now(UTC).date() - timedelta(days=401)
     reservations = [
         AetherTokenReservation(
             clinic_id=user.clinic_id,
@@ -1335,14 +1507,14 @@ async def test_expired_lease_cleanup_keeps_uncertain_reservations(db_session):
 
 
 async def test_daily_cleanup_dry_run_does_not_delete_rows(db_session):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     user = await _identity(db_session)
     await _clean(db_session, user.clinic_id, user.id)
     expired_lease = AetherProviderLease(
         request_key=uuid4(),
-        acquired_at=datetime.now(timezone.utc) - timedelta(days=2),
-        expires_at=datetime.now(timezone.utc) - timedelta(days=2),
+        acquired_at=datetime.now(UTC) - timedelta(days=2),
+        expires_at=datetime.now(UTC) - timedelta(days=2),
     )
     db_session.add(expired_lease)
     await db_session.commit()

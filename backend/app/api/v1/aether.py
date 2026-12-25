@@ -353,7 +353,77 @@ class AssistantResponse(BaseModel):
 
 HISTORY_TTL_SECONDS = 30 * 60
 HISTORY_MAX_TURNS = 8
-HISTORY_MAX_CHARS = 12_000
+# Keep JSON-escaped history below the request's 30,000-character token limit.
+HISTORY_MAX_CHARS = 3_000
+HISTORY_USER_MAX_CHARS = 2_000
+HISTORY_ASSISTANT_MAX_CHARS = 1_000
+
+_COMMON_NAME_WORDS = frozenset(
+    {
+        "an",
+        "at",
+        "back",
+        "bill",
+        "day",
+        "care",
+        "hope",
+        "june",
+        "lane",
+        "clinic",
+        "date",
+        "do",
+        "doctor",
+        "may",
+        "medical",
+        "me",
+        "pain",
+        "patient",
+        "plan",
+        "ram",
+        "report",
+        "risk",
+        "summer",
+        "visit",
+        "will",
+        "pay",
+    }
+)
+
+_CLINICAL_NAME_TERMS = frozenset(
+    {
+        "back",
+        "blood",
+        "care",
+        "chest",
+        "clinical",
+        "diagnosis",
+        "exercise",
+        "fever",
+        "heart",
+        "knee",
+        "lung",
+        "medical",
+        "pain",
+        "patient",
+        "plan",
+        "rehabilitation",
+        "report",
+        "risk",
+        "shoulder",
+        "therapy",
+        "treatment",
+    }
+)
+
+
+def _truncate_unicode(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    content_limit = max(1, limit - 1)
+    truncated = text[:content_limit]
+    if truncated and __import__("unicodedata").category(truncated[-1]).startswith("M"):
+        truncated = truncated[:-1]
+    return truncated.rstrip() + "…"
 
 
 def _b64encode(value: bytes) -> str:
@@ -361,6 +431,19 @@ def _b64encode(value: bytes) -> str:
 
 
 def _sign_history(history: list[dict[str, str]], user_id: UUID, clinic_id: UUID) -> str:
+    history = [
+        {
+            **item,
+            "content": (
+                _truncate_unicode(item["content"], HISTORY_ASSISTANT_MAX_CHARS)
+                if item.get("role") == "assistant"
+                else _truncate_unicode(item["content"], HISTORY_USER_MAX_CHARS)
+            ),
+        }
+        for item in history[-HISTORY_MAX_TURNS * 2 :]
+    ]
+    while history and sum(len(item["content"]) for item in history) > HISTORY_MAX_CHARS:
+        history = history[2:] if len(history) > 1 else history[1:]
     payload = json.dumps(
         {
             "u": str(user_id),
@@ -369,8 +452,8 @@ def _sign_history(history: list[dict[str, str]], user_id: UUID, clinic_id: UUID)
             "h": history,
         },
         separators=(",", ":"),
-        ensure_ascii=True,
-    ).encode()
+        ensure_ascii=False,
+    ).encode("utf-8", errors="backslashreplace")
     encoded = _b64encode(payload)
     signature = hmac.new(
         settings.JWT_SECRET_KEY.encode(), encoded.encode(), hashlib.sha256
@@ -410,6 +493,14 @@ def _restore_history(
             or item.get("role") not in {"user", "assistant"}
             or not isinstance(item.get("content"), str)
             or len(item["content"]) > 4000
+            or (
+                item.get("role") == "assistant"
+                and len(item["content"]) > HISTORY_ASSISTANT_MAX_CHARS
+            )
+            or (
+                item.get("role") == "user"
+                and len(item["content"]) > HISTORY_USER_MAX_CHARS
+            )
             for item in history
         ):
             raise ValueError
@@ -431,6 +522,42 @@ def _restore_history(
 def _safe_question(text: str | None, names: tuple[str, ...] = ()) -> str:
     if not text:
         return ""
+    # Preserve date/time expressions before identifier matching.
+    protected: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        token = f"\ue000{len(protected)}\ue001"
+        protected.append(match.group(0))
+        return token
+
+    text = re.sub(
+        r"\b\d{4}-\d{2}-\d{2}[T ]"
+        r"(?:[01]?\d|2[0-3]):[0-5]\d"
+        r"(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b",
+        protect,
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b\d{4}-\d{2}-\d{2}\b",
+        protect,
+        text,
+    )
+    text = re.sub(
+        r"\b(?:[01]?\d|2[0-3]):[0-5]\d"
+        r"(?:\:[0-5]\d(?:\.\d+)?)?"
+        r"(?:\s*(?:AM|PM|IST|UTC|GMT|[+-]\d{2}:?\d{2}))?\b",
+        protect,
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b\d{1,2}(?::[0-5]\d)?\s*(?:-|–|to)\s*\d{1,2}(?::[0-5]\d)?\b",
+        protect,
+        text,
+        flags=re.IGNORECASE,
+    )
+
     # Strip direct identifiers and known clinic patient/staff names before provider use.
     text = re.sub(
         r"\b[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}\b|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b",
@@ -445,10 +572,53 @@ def _safe_question(text: str | None, names: tuple[str, ...] = ()) -> str:
         return "[redacted]" if len(digits) >= 10 else match.group(0)
 
     text = _PHONE_CANDIDATE.sub(redact_phone, text)
-    for name in sorted((name for name in names if name.strip()), key=len, reverse=True):
+    unique_full_names: set[str] = set()
+    individual_names: set[str] = set()
+    for name in names:
         normalized = re.sub(r"\s+", " ", name.strip())
-        pattern = r"(?<!\w)" + re.escape(normalized).replace(r"\ ", r"\s+") + r"(?!\w)"
+        if not normalized:
+            continue
+        parts = normalized.split(" ")
+        if len(parts) > 1:
+            unique_full_names.add(normalized)
+        elif len(normalized) >= 3:
+            folded = normalized.casefold()
+            if folded not in _COMMON_NAME_WORDS and folded not in _CLINICAL_NAME_TERMS:
+                unique_full_names.add(normalized)
+        if len(parts) == 1:
+            individual_names.add(parts[0])
+        else:
+            individual_names.update(part for part in parts if part)
+
+    for name in sorted(unique_full_names, key=len, reverse=True):
+        pattern = r"(?<!\w)" + re.escape(name).replace(r"\ ", r"\s+") + r"(?!\w)"
         text = re.sub(pattern, "[redacted]", text, flags=re.IGNORECASE)
+
+    for name in sorted(individual_names, key=len, reverse=True):
+        folded = name.casefold()
+        name_pattern = r"(?<!\w)" + re.escape(name) + r"(?!\w)"
+        if (
+            len(name) < 3
+            or folded in _COMMON_NAME_WORDS
+            or folded in _CLINICAL_NAME_TERMS
+        ):
+            context_pattern = (
+                r"\b(?:patient\s+(?:name\s*(?:is|:|=)|named|called)"
+                r"|patient\s*[:=]|name\s*(?:is|:|=))\s*" + name_pattern
+            )
+            text = re.sub(
+                context_pattern,
+                lambda match, pattern=name_pattern: re.sub(
+                    pattern, "[redacted]", match.group(0), flags=re.IGNORECASE
+                ),
+                text,
+                flags=re.IGNORECASE,
+            )
+            continue
+        text = re.sub(name_pattern, "[redacted]", text, flags=re.IGNORECASE)
+
+    for index, original in enumerate(protected):
+        text = text.replace(f"\ue000{index}\ue001", original)
     return text
 
 
@@ -460,7 +630,7 @@ def _answer(text: str) -> AssistantResponse:
 
 
 class SwitchCheckedJSONResponse(JSONResponse):
-    """Check and lock the global switch through the final response send."""
+    """Check the global switch and send the answer or a temporary-unavailability response."""
 
     async def __call__(self, scope, receive, send) -> None:
         try:
@@ -495,8 +665,9 @@ def _checked_answer(
         additions.append("PubMed research results:\n" + "\n".join(pubmed_citations))
     if additions:
         answer_without_disclaimer = response["answer"].removesuffix(f"\n\n{DISCLAIMER}")
+        additions_text = "\n\n".join(additions)
         response["answer"] = (
-            f"{answer_without_disclaimer}\n\n{'\n\n'.join(additions)}\n\n{DISCLAIMER}"
+            f"{answer_without_disclaimer}\n\n{additions_text}\n\n{DISCLAIMER}"
         )
     response["history_token"] = history_token
     return SwitchCheckedJSONResponse(content=response)
@@ -637,9 +808,13 @@ async def assistant_request(
             )
         ).all()
         names = tuple(
-            " ".join(part for part in row if part).strip()
+            part
             for row in (*patient_names, *clinician_names)
-            if any(row)
+            for part in (
+                " ".join(value for value in row if value).strip(),
+                *(str(value).strip() for value in row if value),
+            )
+            if part
         )
         # No request-scoped DB connection survives beyond this point.
         await db.commit()
@@ -814,11 +989,19 @@ async def assistant_request(
         reservation_id = None
         if not await assistant_enabled():
             raise HTTPException(503, "Assistant is temporarily unavailable.")
-        safe_provider_answer = safe_output_text(provider_result.text)
+        safe_provider_answer = _truncate_unicode(
+            safe_output_text(provider_result.text),
+            HISTORY_ASSISTANT_MAX_CHARS,
+        )
         updated_history = (
             history
             + [
-                {"role": "user", "content": _safe_question(body.message, names)},
+                {
+                    "role": "user",
+                    "content": _truncate_unicode(
+                        _safe_question(body.message, names), HISTORY_USER_MAX_CHARS
+                    ),
+                },
                 {"role": "assistant", "content": safe_provider_answer},
             ]
         )[-HISTORY_MAX_TURNS * 2 :]
