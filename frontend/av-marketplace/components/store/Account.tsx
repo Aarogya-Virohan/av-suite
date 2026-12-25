@@ -1,30 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { accountTools, installedKeys, toolsHomeUrl, type Answer } from '../../lib/account';
 import { toolCartItem } from '../../lib/cart';
+import { payApi, type ApiAnswer } from '../../lib/pay-api';
 import type { StoreImage, StoreTool } from '../../lib/store-types';
-import { errorCode, isRecord, text } from '../../lib/values';
-import { AddButton } from './Cart';
+import { isRecord, text } from '../../lib/values';
+import { AddButton, useCart } from './Cart';
 import { Picture, Quiet } from './Picture';
+import { Invoices, Subscriptions } from './Subscriptions';
+
+const api = payApi(undefined);
 
 type View =
   | { name: 'loading' | 'signed-out' | 'down' | 'crm' | 'paused' }
-  | { name: 'ready'; clinic: string; installed: Answer; mine: Answer };
-
-async function read(path: string): Promise<Answer & { code: string | null }> {
-  try {
-    const response = await fetch(`/api/platform/${path}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
-    const payload: unknown = await response.json().catch(() => null);
-    return { status: response.status, data: isRecord(payload) ? payload.data : null, code: errorCode(payload) };
-  } catch {
-    return { status: 0, data: null, code: null };
-  }
-}
+  | { name: 'ready'; clinic: string; installed: Answer; mine: ApiAnswer };
 
 async function load(): Promise<View> {
-  const [me, installed, mine] = await Promise.all([read('me'), read('marketplace/installed'), read('subscriptions/mine')]);
+  const [me, installed, mine] = await Promise.all([api.me(), api.installed(), api.mine()]);
   if (me.status === 401) return { name: 'signed-out' };
   if (me.status === 403) return { name: me.code === 'PASSWORD_CHANGE_REQUIRED' || me.code === 'TWO_STEP_SETUP_REQUIRED' ? 'crm' : 'paused' };
   if (me.status !== 200 || !isRecord(me.data)) return { name: 'down' };
@@ -55,12 +49,17 @@ export function Account({ hasSession, store, crmUrl }: { hasSession: boolean; st
   const [view, setView] = useState<View>({ name: hasSession ? 'loading' : 'signed-out' });
   const [problem, setProblem] = useState('');
 
+  const { payments } = useCart();
+
   useEffect(() => {
     if (!hasSession) return;
     let current = true;
     void load().then((next) => { if (current) setView(next); });
     return () => { current = false; };
-  }, [hasSession]);
+    // Read again after a payment: the new tools and dates are in it.
+  }, [hasSession, payments]);
+
+  const reload = useCallback(async () => setView(await load()), []);
 
   async function signOut() {
     setProblem('');
@@ -90,13 +89,14 @@ export function Account({ hasSession, store, crmUrl }: { hasSession: boolean; st
       <section className="w ac">
         <div>
           <div className="pn"><h2>Your tools</h2><Quiet list={owned} />{owned?.map((tool) => <Row key={tool.key} image={tool.image} name={tool.name} note={tool.note} />)}</div>
+          <Subscriptions mine={view.mine} store={store ?? []} reload={reload} />
           {/* Without the clinic's own list we cannot know what is missing from it. */}
           {loaded && (!more || more.length > 0) && <div className="pn"><h2>Add to your clinic</h2><Quiet list={more} />{more?.map((tool) => (
             <Row key={tool.slug} image={tool.image} name={tool.name} note={tool.comingSoon ? 'In development' : tool.price ? `${tool.price.plan}, ${tool.price.text}` : 'Price at launch'}>{tool.comingSoon ? <em className="soon">Coming soon</em> : <AddButton item={toolCartItem(tool)} />}</Row>
           ))}</div>}
         </div>
         <div>
-          <div className="pn"><h2>Invoices</h2><p>Your invoices will show here.</p></div>
+          <Invoices mine={view.mine} />
           <div className="pn"><h2>Equipment orders</h2><p>Your orders will show here.</p></div>
         </div>
       </section>
