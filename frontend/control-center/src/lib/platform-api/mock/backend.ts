@@ -55,6 +55,8 @@ import {
   type SeedOperator,
   type SeedOrganization,
 } from './seed';
+import { MockPayments } from './payments';
+import type { MockPayment } from './payments-seed';
 import { MockStore } from './store';
 import type { MockStoreState } from './store-seed';
 
@@ -158,6 +160,8 @@ export interface MockBackendState {
   counter: number;
   /** Absent in a state saved before the marketplace screens existed. */
   store?: MockStoreState;
+  /** Absent in a state saved before the payments page existed. */
+  payments?: MockPayment[];
 }
 
 export class MockPlatformBackend {
@@ -183,6 +187,7 @@ export class MockPlatformBackend {
   private readonly tokenVersions = new Map<string, number>();
   private counter = 0;
   private readonly store: MockStore;
+  private readonly payments: MockPayments;
 
   constructor(options: MockBackendOptions = {}) {
     this.now = options.now ?? (() => new Date());
@@ -199,6 +204,7 @@ export class MockPlatformBackend {
       state.sessions.forEach(([k, v]) => this.sessions.set(k, v));
       state.tokenVersions.forEach(([k, v]) => this.tokenVersions.set(k, v));
       this.counter = state.counter;
+      this.payments = new MockPayments(this.now(), this.clinics, state.payments);
       this.ensureCodes();
       return;
     }
@@ -207,6 +213,7 @@ export class MockPlatformBackend {
     this.organizations = seed.organizations;
     this.clinics = seed.clinics;
     this.entitlements = seed.entitlements;
+    this.payments = new MockPayments(this.now(), this.clinics);
     this.usageProfile = this.buildUsageProfile();
     this.ensureCodes();
     this.seedAuditHistory();
@@ -226,6 +233,7 @@ export class MockPlatformBackend {
       tokenVersions: [...this.tokenVersions.entries()],
       counter: this.counter,
       store: this.store.state,
+      payments: this.payments.rows,
     };
   }
 
@@ -239,6 +247,15 @@ export class MockPlatformBackend {
         newId: (kind) => this.newId(kind),
         page,
         productKeys: () => this.catalog.map((p) => p.key),
+      }),
+      ...this.payments.api({
+        auth,
+        now: this.now,
+        newId: (kind) => this.newId(kind),
+        page,
+        requireReason,
+        audit: (operator, action, payment, reason, details) =>
+          this.audit(operator, action, 'subscription_payment', payment.id, { clinic_id: payment.clinic_id ?? undefined }, reason, details),
       }),
       login: async (body) => item(this.login(body.email, body.password)),
       verifyMfa: async (body) => item(this.verifyMfa(body.challenge_token, body.code)),

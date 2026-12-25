@@ -459,7 +459,7 @@ export interface UsageRow {
 /* Audit (platform_audit_logs, 4.2)                                    */
 /* ------------------------------------------------------------------ */
 
-export type AuditTargetType = 'organization' | 'clinic' | 'entitlement' | 'operator';
+export type AuditTargetType = 'organization' | 'clinic' | 'entitlement' | 'operator' | 'subscription_payment';
 
 export interface AuditLog {
   id: string;
@@ -504,3 +504,6 @@ export interface Overview {
 
 /* Marketplace (/platform/store) */
 export * from './store-types';
+
+/* Payments (/platform/payments) */
+export * from './payment-types';

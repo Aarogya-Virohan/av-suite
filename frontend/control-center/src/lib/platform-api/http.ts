@@ -5,6 +5,8 @@ import { toPlatformApiError } from './http-errors';
 
 /** A 10 MB picture on a slow line needs longer than the 20 s of a normal call. */
 const UPLOAD_TIMEOUT_MS = 180_000;
+/** The server asks Razorpay several times before it answers. */
+const REFUND_TIMEOUT_MS = 120_000;
 
 /** Public routes: a 401 here is a wrong password or code, not an expired session. */
 const PUBLIC_PATHS = ['/auth/login', '/auth/mfa'];
@@ -67,7 +69,7 @@ export function createHttpPlatformApi(
   );
 
   const get = async <T>(url: string, params?: object) => (await client.get<T>(url, { params: cleanParams(params) })).data;
-  const post = async <T>(url: string, body?: unknown) => (await client.post<T>(url, body)).data;
+  const post = async <T>(url: string, body?: unknown, timeout?: number) => (await client.post<T>(url, body, timeout ? { timeout } : undefined)).data;
   const patch = async <T>(url: string, body: unknown) => (await client.patch<T>(url, body)).data;
   const put = async <T>(url: string, body: unknown) => (await client.put<T>(url, body)).data;
   const del = async (url: string) => (await client.delete<unknown>(url)).data;
@@ -148,6 +150,11 @@ export function createHttpPlatformApi(
       return response.data;
     },
     getNewsletterCount: () => get('/store/newsletter'),
+
+    listPayments: (params) => get('/payments', params),
+    getPayment: (paymentId) => get(`/payments/${id(paymentId)}`),
+    refundPayment: (paymentId, body) => post(`/payments/${id(paymentId)}/refund`, body, REFUND_TIMEOUT_MS),
+    stopAutoDebit: (paymentId, body) => post(`/payments/${id(paymentId)}/stop-auto-debit`, body, REFUND_TIMEOUT_MS),
   };
 }
 
