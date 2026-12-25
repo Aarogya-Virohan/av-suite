@@ -5,6 +5,7 @@ import { SidebarNavigation } from './SidebarNavigation';
 import { CommandBar } from './CommandBar';
 import { AvBrand, ClinicBrand } from './ClinicBrand';
 import { HeaderCalendar } from './HeaderCalendar';
+import { PaymentBanner } from './PaymentBanner';
 import { AuthGuard } from '../auth/AuthGuard';
 import { useUiStore, useAuthStore } from '../../store';
 import { CalendarDays, Menu, Search } from 'lucide-react';
@@ -101,7 +102,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </header>
 
           {/* Page Body */}
-          <main className="flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-6">{children}</main>
+          <main className="flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-6">
+            <PaymentBanner />
+            {children}
+          </main>
         </div>
 
         {/* Global Cmd+K CommandBar */}

@@ -3,6 +3,7 @@
 import React from 'react';
 import { LogOut } from 'lucide-react';
 import { AvBrand, ClinicBrand } from '../layout/ClinicBrand';
+import { PaymentBanner } from '../layout/PaymentBanner';
 import { useAuthStore } from '../../store';
 import { useClinicSettings } from '../../features/settings/api';
 import { hasCapability } from '../../config/permissions';
@@ -34,7 +35,10 @@ export function HomeShell({ children }: { children: React.ReactNode }) {
           <LogOut className="h-[18px] w-[18px]" />
         </button>
       </header>
-      <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 md:px-8 md:py-8">
+        <PaymentBanner />
+        {children}
+      </main>
     </div>
   );
 }
