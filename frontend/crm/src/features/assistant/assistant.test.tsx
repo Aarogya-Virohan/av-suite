@@ -1,0 +1,570 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AssistantChat } from './components/AssistantChat';
+import AssistantPage from '../../app/(dashboard)/assistant/page';
+import HomePage from '../../app/home/page';
+import { SidebarNavigation } from '../../components/layout/SidebarNavigation';
+import {
+  ASSISTANT_DISCLAIMER,
+  ASSISTANT_MESSAGES,
+  isAssistantExplicitlyDenied,
+  mapAssistantError,
+  parseAssistantAnswer,
+  validateAssistantDateRange,
+} from './api';
+import { useAuthStore, useUiStore } from '../../store';
+
+const mockPost = vi.fn();
+const mockGet = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/assistant',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('../../lib/api-client', () => ({
+  apiClient: {
+    post: (...args: unknown[]) => mockPost(...args),
+    get: (...args: unknown[]) => mockGet(...args),
+  },
+}));
+
+vi.mock('../../components/auth/AuthGuard', () => ({
+  AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock('../../components/layout/AppShell', () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => <div data-testid="app-shell">{children}</div>,
+}));
+
+function renderWithQuery(node: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  mockPost.mockReset();
+  mockGet.mockReset();
+  mockGet.mockResolvedValue({
+    data: {
+      data: [{ product_key: 'crm', status: 'enabled', is_effective: true }],
+    },
+  });
+  useAuthStore.setState({
+    isAuthenticated: true,
+    role: 'admin',
+    capabilities: { 'patients.view': 'all', 'appointments.view': 'all', 'settings.view': 'all' },
+  });
+  useUiStore.setState({ isSidebarOpen: true });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('Assistant helpers and contract parsing', () => {
+  it('extracts verified PubMed source links, normalizes CRLF, and strips the trailing disclaimer', () => {
+    const raw = [
+      'Here is a brief summary of rehabilitation findings.',
+      '',
+      'PubMed research results:',
+      '- Exercise therapy for low back pain (PMID: 12345678) — https://pubmed.ncbi.nlm.nih.gov/12345678/',
+      '- Clinical trial without identifier (PMID unavailable; PubMed link omitted.)',
+      '',
+      ASSISTANT_DISCLAIMER,
+    ].join('\r\n');
+
+    const parsed = parseAssistantAnswer(raw, '');
+    expect(parsed.text).toBe('Here is a brief summary of rehabilitation findings.');
+    expect(parsed.sources).toEqual([
+      {
+        title: 'Exercise therapy for low back pain',
+        url: 'https://pubmed.ncbi.nlm.nih.gov/12345678/',
+      },
+      {
+        title: 'Clinical trial without identifier',
+        url: null,
+        note: 'PMID unavailable; PubMed link omitted.',
+      },
+    ]);
+  });
+
+  it('rejects non-HTTPS or credentialed source URLs', () => {
+    const parsed = parseAssistantAnswer(
+      [
+        'Summary.',
+        '',
+        'PubMed research results:',
+        '- Unsafe link (PMID: 12345678) — https://user:pass@example.com/paper',
+        '',
+        ASSISTANT_DISCLAIMER,
+      ].join('\n'),
+      ASSISTANT_DISCLAIMER,
+    );
+    expect(parsed.sources).toEqual([{ title: 'Unsafe link', url: null }]);
+  });
+
+  it('evaluates explicit denial consistently', () => {
+    expect(isAssistantExplicitlyDenied({ 'assistant.use': 'none' })).toBe(true);
+    expect(isAssistantExplicitlyDenied({ 'assistant.use': 'all' })).toBe(false);
+    expect(isAssistantExplicitlyDenied({ 'patients.view': 'all' })).toBe(false);
+    expect(isAssistantExplicitlyDenied(null)).toBe(false);
+  });
+
+  it('maps 503, 429 usage limit, 403, and failures to calm messages without leaking internals', () => {
+    expect(
+      mapAssistantError({
+        response: { status: 503, data: { detail: 'Aether provider_key invalid stacktrace' } },
+      }),
+    ).toEqual({ kind: 'disabled', message: ASSISTANT_MESSAGES.disabled });
+
+    expect(
+      mapAssistantError({
+        response: {
+          status: 429,
+          data: { detail: 'The clinic assistant usage limit has been reached.' },
+        },
+      }),
+    ).toEqual({ kind: 'usage_limit', message: ASSISTANT_MESSAGES.usageLimit });
+
+    expect(
+      mapAssistantError({
+        response: {
+          status: 429,
+          data: { detail: 'The clinic assistant daily question limit has been reached.' },
+        },
+      }),
+    ).toEqual({ kind: 'usage_limit', message: ASSISTANT_MESSAGES.usageLimit });
+
+    expect(
+      mapAssistantError({
+        response: { status: 403, data: { detail: 'Missing required capability: assistant.use' } },
+      }),
+    ).toEqual({ kind: 'no_access', message: ASSISTANT_MESSAGES.noAccess });
+
+    expect(mapAssistantError(new Error('ECONNRESET internal-host:8000'))).toEqual({
+      kind: 'network',
+      message: ASSISTANT_MESSAGES.failure,
+    });
+
+    expect(
+      mapAssistantError({
+        response: { status: 400, data: { detail: 'Conversation history token is invalid or expired.' } },
+      }),
+    ).toEqual({
+      kind: 'session_expired',
+      message: ASSISTANT_MESSAGES.sessionExpired,
+      resetConversationRequired: true,
+    });
+  });
+
+  it('validates inclusive calendar date ranges with a 31-day maximum', () => {
+    expect(validateAssistantDateRange('2026-12-01', '2026-12-01')).toBeNull();
+    expect(validateAssistantDateRange('2026-12-01', '2026-12-31')).toBeNull();
+    expect(validateAssistantDateRange('2026-12-01', '2027-01-01')).toBe(
+      'Please choose a date range of 31 days or fewer.',
+    );
+    expect(validateAssistantDateRange('2026-12-20', '2026-12-10')).toBe(
+      'The end date must be on or after the start date.',
+    );
+    expect(validateAssistantDateRange('2026-02-30', '2026-03-01')).toBe(
+      'Please choose valid dates.',
+    );
+  });
+});
+
+describe('Opening the assistant from the CRM hub and sidebar', () => {
+  it('renders an accessible Assistant tile on the CRM Home hub linking to /assistant', async () => {
+    renderWithQuery(<HomePage />);
+    const tile = await screen.findByRole('link', { name: /Assistant/i });
+    expect(tile.getAttribute('href')).toBe('/assistant');
+  });
+
+  it('renders an Assistant link in the CRM sidebar', async () => {
+    renderWithQuery(<SidebarNavigation />);
+    const link = await screen.findByRole('link', { name: 'Assistant' });
+    expect(link.getAttribute('href')).toBe('/assistant');
+  });
+
+  it('hides the sidebar link and disables the hub tile when assistant.use is explicitly none', async () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'none', 'patients.view': 'all' },
+    });
+    const { unmount } = renderWithQuery(<SidebarNavigation />);
+    expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
+    unmount();
+
+    renderWithQuery(<HomePage />);
+    await waitFor(() => {
+      const tile = document.querySelector('[data-tool="assistant"]');
+      expect(tile).not.toBeNull();
+      expect(tile?.getAttribute('aria-disabled')).toBe('true');
+      expect(tile?.textContent).toContain('Ask your admin for access');
+    });
+  });
+
+  it('shows the no-access state on /assistant when assistant.use is explicitly none', () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'none' },
+    });
+    renderWithQuery(<AssistantPage />);
+    expect(screen.getByText('Not part of your access')).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_MESSAGES.noAccess)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Back to CRM/i }).getAttribute('href')).toBe('/dashboard');
+  });
+});
+
+describe('AssistantChat experience', () => {
+  it('shows empty state, disclaimer, and a Back to CRM link', () => {
+    renderWithQuery(<AssistantChat />);
+
+    expect(screen.getByTestId('assistant-empty-state')).toBeTruthy();
+    expect(screen.getByText('Welcome to your clinic assistant')).toBeTruthy();
+    expect(screen.getByTestId('assistant-disclaimer').textContent).toContain(ASSISTANT_DISCLAIMER);
+    expect(screen.getByRole('link', { name: /Back to CRM/i }).getAttribute('href')).toBe('/dashboard');
+  });
+
+  it('prevents duplicate submissions, shows loading state, and carries history_token across turns', async () => {
+    let resolveFirst!: (val: unknown) => void;
+    mockPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    renderWithQuery(<AssistantChat />);
+
+    const input = screen.getByLabelText('Your question');
+    fireEvent.change(input, { target: { value: 'How do I view scheduled appointments?' } });
+
+    const form = input.closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    // Only one network request sent even with rapid duplicate submit
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('assistant-loading')).toBeTruthy();
+    expect(screen.getByText('Preparing a reply...')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sending/i }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('How do I view scheduled appointments?')).toBeTruthy();
+
+    resolveFirst({
+      data: {
+        answer: `Use Appointments to review scheduled visits.\n\n${ASSISTANT_DISCLAIMER}`,
+        disclaimer: ASSISTANT_DISCLAIMER,
+        history_token: 'signed-turn-1',
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Use Appointments to review scheduled visits.')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('assistant-loading')).toBeNull();
+
+    const [url, firstPayload, firstConfig] = mockPost.mock.calls[0];
+    expect(url).toBe('/aether/assistant');
+    expect(firstConfig?.signal).toBeInstanceOf(AbortSignal);
+    expect(firstPayload).toMatchObject({
+      intent: 'help',
+      section: 'appointments',
+      topic: null,
+      date_from: null,
+      date_to: null,
+      message: 'How do I view scheduled appointments?',
+      history_token: null,
+    });
+    expect(firstPayload.conversation_id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(firstPayload.idempotency_key).toMatch(/^[0-9a-f-]{36}$/i);
+
+    mockPost.mockResolvedValueOnce({
+      data: {
+        answer: `Appointments follow your clinic permissions.\n\n${ASSISTANT_DISCLAIMER}`,
+        disclaimer: ASSISTANT_DISCLAIMER,
+        history_token: 'signed-turn-2',
+      },
+    });
+
+    fireEvent.change(screen.getByLabelText('Your question'), {
+      target: { value: 'Who can see them?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Appointments follow your clinic permissions.')).toBeTruthy();
+    });
+    const [, secondPayload] = mockPost.mock.calls[1];
+    expect(secondPayload.conversation_id).toBe(firstPayload.conversation_id);
+    expect(secondPayload.idempotency_key).not.toBe(firstPayload.idempotency_key);
+    expect(secondPayload.history_token).toBe('signed-turn-1');
+  });
+
+  it('ignores Enter while composing IME text', () => {
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question');
+    fireEvent.change(input, { target: { value: 'नमस्ते' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('validates the schedule overview date range inclusively (31 calendar days max) before sending', () => {
+    renderWithQuery(<AssistantChat />);
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule overview' }));
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2027-01-01' } });
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Show schedule' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(screen.getByRole('alert').textContent).toBe('Please choose a date range of 31 days or fewer.');
+    expect(mockPost).not.toHaveBeenCalled();
+
+    // Changing to 31 inclusive calendar days clears the alert and is allowed
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-12-31' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1]).toMatchObject({
+      intent: 'appointments',
+      date_from: '2026-12-01',
+      date_to: '2026-12-31',
+    });
+  });
+
+  it('aborts and ignores an in-flight reply when starting a new conversation', async () => {
+    let resolvePending!: (val: unknown) => void;
+    let capturedSignal: AbortSignal | undefined;
+    mockPost.mockImplementationOnce((_url: string, _body: unknown, config?: { signal?: AbortSignal }) => {
+      capturedSignal = config?.signal;
+      return new Promise((resolve) => {
+        resolvePending = resolve;
+      });
+    });
+
+    renderWithQuery(<AssistantChat />);
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Old question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(screen.getByTestId('assistant-loading')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByTestId('assistant-loading')).toBeNull();
+    expect(screen.getByTestId('assistant-empty-state')).toBeTruthy();
+
+    resolvePending({
+      data: {
+        answer: `Stale reply from previous conversation.\n\n${ASSISTANT_DISCLAIMER}`,
+        disclaimer: ASSISTANT_DISCLAIMER,
+        history_token: 'stale-token',
+      },
+    });
+
+    await Promise.resolve();
+    expect(screen.queryByText('Stale reply from previous conversation.')).toBeNull();
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).disabled).toBe(false);
+  });
+
+  it('renders clickable PubMed source links safely for research responses', async () => {
+    mockPost.mockResolvedValueOnce({
+      data: {
+        answer: [
+          'Published studies suggest structured exercise supports recovery.',
+          '',
+          'PubMed research results:',
+          '- Exercise for chronic low back pain (PMID: 34567890) — https://pubmed.ncbi.nlm.nih.gov/34567890/',
+          '- Rehabilitation review (PMID unavailable; PubMed link omitted.)',
+          '',
+          ASSISTANT_DISCLAIMER,
+        ].join('\n'),
+        disclaimer: ASSISTANT_DISCLAIMER,
+        history_token: 'tok-pubmed',
+      },
+    });
+
+    renderWithQuery(<AssistantChat />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Research summary' }));
+    fireEvent.change(screen.getByLabelText('Your question'), {
+      target: { value: 'Share research on low back pain.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const sourceLink = await screen.findByRole('link', { name: /Exercise for chronic low back pain/i });
+    expect(sourceLink.getAttribute('href')).toBe('https://pubmed.ncbi.nlm.nih.gov/34567890/');
+    expect(sourceLink.getAttribute('target')).toBe('_blank');
+    expect(sourceLink.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByText(/Rehabilitation review/)).toBeTruthy();
+    expect(screen.getByText(/PMID unavailable; PubMed link omitted\./)).toBeTruthy();
+    expect(screen.getByTestId('assistant-disclaimer').textContent).toContain(ASSISTANT_DISCLAIMER);
+  });
+
+  it('shows the disabled message, marks the message not sent, restores draft, and lets the user dismiss', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 503, data: { detail: 'Aether runtime switch disabled by operator' } },
+      message: 'Aether runtime switch disabled by operator',
+    });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Hello clinic assistant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The assistant is currently unavailable. Please try again later.');
+    expect(alert.textContent).not.toMatch(/aether|503|operator/i);
+    expect(screen.getByText('Not sent')).toBeTruthy();
+    expect(input.value).toBe('Hello clinic assistant');
+    expect(input.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('requires starting a new conversation after an expired history token instead of continuing silently', async () => {
+    mockPost
+      .mockResolvedValueOnce({
+        data: {
+          answer: `First reply.\n\n${ASSISTANT_DISCLAIMER}`,
+          disclaimer: ASSISTANT_DISCLAIMER,
+          history_token: 'expiring-token',
+        },
+      })
+      .mockRejectedValueOnce({
+        response: { status: 400, data: { detail: 'Conversation history token is invalid or expired.' } },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          answer: `Fresh reply.\n\n${ASSISTANT_DISCLAIMER}`,
+          disclaimer: ASSISTANT_DISCLAIMER,
+          history_token: 'fresh-token',
+        },
+      });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('First reply.');
+    const firstConversationId = mockPost.mock.calls[0][1].conversation_id;
+
+    fireEvent.change(input, { target: { value: 'Second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.sessionExpired);
+    expect(alert.textContent).not.toMatch(/token/i);
+    expect(screen.queryByRole('button', { name: 'Dismiss message' })).toBeNull();
+    expect(input.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
+
+    // Submitting the form directly cannot bypass the expired-session block
+    fireEvent.submit(input.closest('form')!);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+
+    // Starting a new conversation clears old messages, rotates conversation_id, and preserves the draft
+    fireEvent.click(screen.getByRole('button', { name: 'Start new conversation' }));
+    expect(screen.queryByText('First reply.')).toBeNull();
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('Second');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Fresh reply.');
+    expect(mockPost.mock.calls[2][1].conversation_id).not.toBe(firstConversationId);
+    expect(mockPost.mock.calls[2][1].history_token).toBeNull();
+    expect(mockPost.mock.calls[2][1].idempotency_key).not.toBe(mockPost.mock.calls[1][1].idempotency_key);
+  });
+
+  it('keeps the existing history token when a transient 503 failure occurs', async () => {
+    mockPost
+      .mockResolvedValueOnce({
+        data: {
+          answer: `First reply.\n\n${ASSISTANT_DISCLAIMER}`,
+          disclaimer: ASSISTANT_DISCLAIMER,
+          history_token: 'valid-token',
+        },
+      })
+      .mockRejectedValueOnce({
+        response: { status: 503, data: { detail: 'Assistant is temporarily unavailable.' } },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          answer: `Second reply.\n\n${ASSISTANT_DISCLAIMER}`,
+          disclaimer: ASSISTANT_DISCLAIMER,
+          history_token: 'valid-token-2',
+        },
+      });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question');
+
+    fireEvent.change(input, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('First reply.');
+
+    fireEvent.change(input, { target: { value: 'Second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Second reply.');
+    expect(mockPost.mock.calls[2][1].history_token).toBe('valid-token');
+    expect(mockPost.mock.calls[2][1].idempotency_key).not.toBe(mockPost.mock.calls[1][1].idempotency_key);
+  });
+
+  it('shows the clinic usage limit message on 429 limit exhaustion', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: {
+        status: 429,
+        data: { detail: 'The clinic assistant usage limit has been reached.' },
+      },
+    });
+
+    renderWithQuery(<AssistantChat />);
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(
+      'Your clinic has reached its assistant usage limit. Please contact your clinic administrator.',
+    );
+  });
+
+  it('shows the no-access alert with Back to CRM link on a mid-session 403', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 403, data: { detail: 'Missing capability: assistant.use' } },
+    });
+
+    renderWithQuery(<AssistantChat />);
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.noAccess);
+    expect(alert.textContent).not.toContain('assistant.use');
+    expect(alert.querySelector('a')?.getAttribute('href')).toBe('/dashboard');
+  });
+
+  it('shows the generic failure message on network errors without leaking raw error text', async () => {
+    mockPost.mockRejectedValueOnce(new Error('Network Error: ECONNREFUSED internal.service'));
+
+    renderWithQuery(<AssistantChat />);
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("We couldn't complete that request. Please try again.");
+    expect(alert.textContent).not.toMatch(/ECONNREFUSED|internal\.service/i);
+  });
+});

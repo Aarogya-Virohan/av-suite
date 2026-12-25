@@ -22,6 +22,7 @@ import {
   ClipboardList,
   Lock,
   UserCircle,
+  MessageSquareText,
 } from 'lucide-react';
 import { useAuthStore, useUiStore } from '../../store';
 import { canAccessModule, hasCapability, ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
@@ -32,6 +33,7 @@ import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
 import { TOOLS, TOOL_STATE_TEXT, useEnabledProducts, visibleToolState, type ToolDef } from '../../features/hub/tools';
 import { crmOnlyNavHidden } from '../../features/hub/home';
+import { isAssistantExplicitlyDenied } from '../../features/assistant/api';
 
 const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
   exercises: Dumbbell,
@@ -42,7 +44,7 @@ const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
 interface NavItem {
   label: string;
   href: string;
-  moduleKey: keyof ModuleVisibility | 'home';
+  moduleKey: keyof ModuleVisibility | 'home' | 'assistant';
   icon: React.ElementType;
   /** Path prefix that marks the item active, when href carries a query. */
   activePath?: string;
@@ -65,6 +67,7 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'Leads', href: '/leads', moduleKey: 'leads', icon: UserPlus },
       { label: 'Billing', href: '/billing', moduleKey: 'billing', icon: CreditCard },
       { label: 'Analytics', href: '/analytics', moduleKey: 'analytics', icon: BarChart3 },
+      { label: 'Assistant', href: '/assistant', moduleKey: 'assistant', icon: MessageSquareText },
     ],
   },
   {
@@ -103,9 +106,14 @@ export function SidebarNavigation() {
   const sections = NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter(
-      (item) =>
+      (item) => {
         // Home is open to every signed-in user; CRM-only pages go when CRM is not in the plan.
-        item.moduleKey === 'home' || (canAccessModule(item.moduleKey) && !crmOnlyNavHidden(item.moduleKey, enabledProducts)),
+        if (item.moduleKey === 'home') return true;
+        if (item.moduleKey === 'assistant') {
+          return !isAssistantExplicitlyDenied(capabilities) && !crmOnlyNavHidden('dashboard', enabledProducts);
+        }
+        return canAccessModule(item.moduleKey) && !crmOnlyNavHidden(item.moduleKey, enabledProducts);
+      },
     ),
   })).filter((section) => section.items.length > 0);
   // D-045: staff without Settings access still reach My account (change password).

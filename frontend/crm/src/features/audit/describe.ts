@@ -173,6 +173,31 @@ function toolChanges(details: Details): { changes: AuditChange[]; summary: strin
 }
 
 const EXPORTS: Record<string, string> = { lead: 'leads', leads: 'leads', patient: 'patients', patients: 'patients', invoice: 'invoices', invoices: 'invoices' };
+const AETHER_TOOLS: Record<string, string> = {
+  help: 'Clinic help',
+  pubmed: 'Research lookup',
+  appointments: 'Appointments overview',
+};
+const AETHER_OUTCOMES: Record<string, string> = {
+  success: 'Completed',
+  refused: 'Declined',
+  failure: 'Could not complete',
+};
+
+function aetherToolChanges(details: Details): AuditChange[] {
+  const toolKey = typeof details.tool_key === 'string' ? details.tool_key : '';
+  const outcome = typeof details.outcome === 'string' ? details.outcome : '';
+  const toolLabel = toolKey
+    ? (Object.hasOwn(AETHER_TOOLS, toolKey) ? AETHER_TOOLS[toolKey] : 'Approved tool')
+    : null;
+  const outcomeLabel = outcome
+    ? (Object.hasOwn(AETHER_OUTCOMES, outcome) ? AETHER_OUTCOMES[outcome] : 'Recorded')
+    : null;
+  return [
+    ...fact('Tool', toolLabel),
+    ...fact('Result', outcomeLabel),
+  ];
+}
 
 /** The filters a leads CSV was downloaded with, in the words of the Leads screen. */
 function leadFilterText(filters: Record<string, string | undefined>, names: Record<string, string>): string {
@@ -494,6 +519,15 @@ export function describeAudit(log: AuditLog): AuditLine {
         return `${{ product_installed: 'added', product_enabled: 'switched on', product_disabled: 'switched off' }[log.action as 'product_installed']} the product ${words(String(d.product_key ?? '').replace(/-/g, ' '))}`.trim();
       case 'marketplace_bundle:bundle_installed':
         return `added the bundle ${words(String(d.bundle_key ?? '').replace(/-/g, ' '))}`.trim();
+    }
+    if (
+      `${log.entity_type}:${log.action}` === 'assistant_tool:aether.tool_execution' ||
+      log.action === 'aether_tool_execution' ||
+      log.action === 'aether.tool_execution'
+    ) {
+      heading = 'Assistant used an approved tool';
+      changes = aetherToolChanges(d);
+      return 'used the assistant with an approved tool';
     }
     if (log.action === 'export' && (log.entity_type === 'lead' || log.entity_type === 'leads')) {
       const used = (d.filters ?? {}) as Record<string, string | undefined>;
