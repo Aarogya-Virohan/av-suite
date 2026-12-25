@@ -143,6 +143,12 @@ class RxItem:
     alt_image_urls: list[str] = field(default_factory=list)
 
     @property
+    def by_time(self) -> bool:
+        """Done for a time that the note gives ("10 to 15 minutes"), not in sets and
+        reps: saved as 1 x 1 without a hold (EL-D-022)."""
+        return self.sets == 1 and self.reps == 1 and not self.hold and bool((self.note or "").strip())
+
+    @property
     def in_clinic(self) -> bool:
         """Done by the therapist in the clinic, never at home (EL-D-020)."""
         return self.rx_mode == RX_BLOCKED
@@ -438,6 +444,8 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
     # the pair is isolated, so a unit that falls back to English still reads "5 s" in an
     # Urdu or Arabic page.
     hold = bdi(label("rx.holdSeconds", lang, seconds=item.hold), lang).replace(" ", "&nbsp;") if item.hold else "&ndash;"
+    # "1" and "1" would mislead the patient when the note gives the time.
+    sets, reps = ("&ndash;" if item.by_time else bdi(n, lang, force="ltr") for n in (item.sets, item.reps))
     note = (
         f'<div class="ex-note"><p class="lbl">{_esc(label("rx.note", lang))}</p>'
         f'<p{block_dir(item.note, lang)}>{_esc(item.note)}</p></div>'
@@ -465,7 +473,7 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
     {f'<p class="ex-flags">{flags}</p>' if flags else ""}
     {instructions}
     <table class="dose grid"><tr><th>{_esc(label("rx.sets", lang))}</th><th>{_esc(label("rx.reps", lang))}</th><th>{_esc(label("rx.hold", lang))}</th><th>{_esc(label("rx.frequency", lang))}</th></tr>
-      <tr><td>{bdi(item.sets, lang, force="ltr")}</td><td>{bdi(item.reps, lang, force="ltr")}</td><td>{hold}</td><td>{bdi(frequency_text(item.frequency, lang), lang)}</td></tr></table>
+      <tr><td>{sets}</td><td>{reps}</td><td>{hold}</td><td>{bdi(frequency_text(item.frequency, lang), lang)}</td></tr></table>
     {note}
   </div></td>
 </tr></table>
