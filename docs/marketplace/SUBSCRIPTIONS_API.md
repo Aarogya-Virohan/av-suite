@@ -407,6 +407,51 @@ load `/mine` again: the payment may have gone through meanwhile.
 | 429 | RATE_LIMITED | `details.retry_after` is in seconds |
 | 503 | PAYMENTS_NOT_AVAILABLE | Payments are off (the default). Hide buying |
 
+## Invoices of the clinic
+
+Clinic admin only; the clinic comes from the token. Both routes also work while
+payments are off, so they never answer `PAYMENTS_NOT_AVAILABLE`.
+
+### List: GET /invoices
+
+Newest first, no limit on calls. No invoices = an empty list.
+
+```json
+{
+  "data": {
+    "invoices": [
+      {
+        "id": "5d1c4a52-7d0b-4e0c-9f0b-0f6c5b1c2a10",
+        "number": "AVS-2627-000001",
+        "issued_at": "2026-12-24T10:00:00+00:00",
+        "description": "AV Suite subscription: Posture Analysis (monthly)",
+        "total_paise": 118000,
+        "currency": "INR",
+        "refunded_paise": 0
+      }
+    ]
+  },
+  "meta": {}
+}
+```
+
+- `refunded_paise` is the sum of the refunds of that payment that went through.
+- A payment can be without an invoice; then it is not in the list.
+
+### PDF: GET /invoices/{invoice_id}/pdf
+
+`application/pdf` as an attachment named `<number>.pdf`. 20 per 15 minutes per
+clinic. The first download builds and stores the file; every later one returns
+that same file, whatever has changed since. The first one can take a few seconds.
+
+| Status | Code | What to do |
+|---|---|---|
+| 401 / 403 | (existing login, role and suspended-clinic answers) | Clinic admin only |
+| 404 | NOT_FOUND | Unknown invoice, or not one of this clinic |
+| 409 | INVOICE_NOT_READY | Show the message (AV support); trying again does not help |
+| 429 | RATE_LIMITED | `details.retry_after` is in seconds |
+| 503 | INVOICE_FILE_UNAVAILABLE | Show the message; try again in a few minutes |
+
 ## Loading prices (AV team)
 
 `backend/app/scripts/load_tool_prices.py` explains the YAML file. It is a dry run
