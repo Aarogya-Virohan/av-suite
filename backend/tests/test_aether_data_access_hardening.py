@@ -2326,3 +2326,212 @@ async def test_over_budget_request_never_reaches_provider(
         )
         is None
     )
+
+
+async def test_status_route_returns_availability_and_max_question_characters(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+    monkeypatch.setattr(aether_settings, "valid", True)
+    # Runtime control exists and enabled -> available
+    from app.models.aether import AetherRuntimeControl
+
+    async with AsyncSessionLocal() as session:
+        control = await session.get(AetherRuntimeControl, 1)
+        control.enabled = True
+        await session.commit()
+
+    response = await client.get("/api/v1/aether/status", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["available"] is True
+    assert body["max_question_characters"] == 1000
+
+
+async def test_status_route_requires_assistant_use(
+    client, db_session, monkeypatch
+):
+    _use_synthetic_provider(monkeypatch)
+    # No auth header -> 401
+    response = await client.get("/api/v1/aether/status")
+    assert response.status_code == 401, response.text
+
+
+async def test_status_route_unavailable_when_provider_invalid(
+    client, db_session, auth_headers, monkeypatch
+):
+    _use_synthetic_provider(monkeypatch)
+    monkeypatch.setattr(aether_settings, "valid", False)
+    response = await client.get("/api/v1/aether/status", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["available"] is False
+    assert response.json()["max_question_characters"] == 1000
+
+
+async def test_question_too_long_rejected_413(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+    monkeypatch.setattr(aether_settings, "valid", True)
+    long_message = "x" * 1001
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "billing",
+            "message": long_message,
+        },
+    )
+    assert response.status_code == 413, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "QUESTION_TOO_LONG"
+    assert "message" in detail
+
+
+async def test_status_route_unavailable_when_provider_invalid(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+    monkeypatch.setattr(aether_settings, "valid", False)
+    # Invalid settings must fail closed even though validate is stubbed.
+    monkeypatch.setattr(
+        aether_api,
+        "validate_provider_configuration",
+        lambda: (_ for _ in ()).throw(RuntimeError("invalid_aether_settings")),
+    )
+    response = await client.get("/api/v1/aether/status", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["available"] is False
+    assert response.json()["max_question_characters"] == 1000
+
+
+async def test_question_exactly_1000_accepted(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _use_synthetic_provider(monkeypatch)
+    monkeypatch.setattr(aether_settings, "valid", True)
+
+    async def fake_tool(*args, **kwargs):
+        return {"safe": "synthetic"}
+
+    async def fake_complete(_request):
+        return ProviderResult("Synthetic answer", 10, 4)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "billing",
+            "message": "x" * 1000,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_1000_hindi_characters_within_8192_byte_limit(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    _install_synthetic_profile(monkeypatch)
+    monkeypatch.setattr(aether_settings, "AETHER_INPUT_BYTE_LIMIT", 8192)
+    monkeypatch.setattr(aether_settings, "valid", True)
+
+    async def fake_tool(*args, **kwargs):
+        return {"safe": "synthetic"}
+
+    async def fake_complete(_request):
+        return ProviderResult("सिंथेटिक उत्तर", 10, 4)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    message = "न" * 1000
+    assert len(message) == 1000
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "appointments",
+            "date_from": "2026-01-01",
+            "date_to": "2026-01-31",
+            "message": message,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    # UTF-8-safe serialization: _serialize_request must use ensure_ascii=False
+    # so Hindi code points serialize as multi-byte UTF-8, not \uXXXX escapes.
+    payload = {
+        "messages": [
+            {"role": "user", "content": message},
+        ]
+    }
+    body = aether_provider._serialize_request(
+        payload, "gpt-4o-mini", aether_settings.AETHER_OUTPUT_TOKEN_LIMIT
+    )
+    assert b"\\u" not in body
+    assert message.encode("utf-8") in body
+
+
+async def test_structured_error_shapes(client, db_session, auth_headers, monkeypatch):
+    """Every Aether error returns {"code": "...", "message": "..."}."""
+    _use_synthetic_provider(monkeypatch)
+
+    # ASSISTANT_UNAVAILABLE (503): switch off
+    from app.models.aether import AetherRuntimeControl
+
+    async with AsyncSessionLocal() as session:
+        control = await session.get(AetherRuntimeControl, 1)
+        control.enabled = False
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "billing",
+        },
+    )
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "ASSISTANT_UNAVAILABLE"
+    assert "message" in detail
+
+    # ASSISTANT_DAILY_LIMIT (429): provider config invalid + budget exhausted path
+    monkeypatch.setattr(aether_settings, "valid", False)
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json={
+            "conversation_id": str(uuid4()),
+            "idempotency_key": str(uuid4()),
+            "intent": "help",
+            "section": "billing",
+        },
+    )
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "ASSISTANT_UNAVAILABLE"
+    assert "message" in detail

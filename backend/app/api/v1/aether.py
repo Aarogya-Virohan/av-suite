@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from datetime import date, timedelta
+from typing import NoReturn
 from uuid import UUID
 
 import httpx
@@ -56,6 +57,7 @@ from app.services.aether_tools import (
 )
 from app.services.platform_audit import record_platform_audit
 from app.services.platform_rate_limit import consume_limits
+from app.core.tool_access import entitled_tools
 
 router = APIRouter()
 platform_router = APIRouter()
@@ -153,6 +155,43 @@ _CLINICAL_SCORE_INTERPRETATION_REQUEST = re.compile(
 )
 _PHONE_CANDIDATE = re.compile(r"(?<!\w)\+?\d[\d ()-]{7,}\d(?!\w)")
 _CLINICAL_REFUSAL = "I can’t provide diagnoses, clinical scores, severity classifications, or treatment decisions."
+
+# Status route: shares availability logic with entitled_tools(). Any error
+# (missing config, invalid settings, failed provider validation) means
+# unavailable. No Aether availability is added to /auth/me.
+
+
+async def _aether_available(db, clinic_id: UUID) -> bool:
+    """Share availability logic with entitled_tools(); any error means unavailable."""
+    try:
+        validate_provider_configuration()
+        return bool(
+            (
+                await entitled_tools(db, clinic_id)
+            ).get("ai-assistant")
+        )
+    except Exception:
+        return False
+
+
+@router.get("/status", response_model=dict)
+async def aether_status(
+    db: SessionDep,
+    perm_ctx: PermissionContextDep,
+    _scope=_ASSISTANT_USE_DEPENDENCY,
+) -> dict:
+    """Availability of the Aether assistant, without exposing internal details."""
+    available = await _aether_available(db, perm_ctx.clinic.id)
+    return {"available": available, "max_question_characters": 1000}
+
+
+def aether_error(code: str, message: str, status_code: int, headers: dict | None = None) -> NoReturn:
+    """Raise a structured Aether error: {"code": ..., "message": ...}."""
+    raise HTTPException(
+        status_code,
+        detail={"code": code, "message": message},
+        headers=headers,
+    )
 
 
 def is_clinical_request(text: str | None) -> bool:
@@ -297,7 +336,7 @@ class AssistantRequest(BaseModel):
     conversation_id: UUID
     idempotency_key: UUID
     intent: str
-    message: str | None = Field(default=None, max_length=4000)
+    message: str | None = Field(default=None)
     history_token: str | None = Field(default=None, max_length=30000)
     section: str | None = None
     topic: str | None = None
@@ -640,13 +679,13 @@ class SwitchCheckedJSONResponse(JSONResponse):
                 else:
                     await JSONResponse(
                         status_code=503,
-                        content={"detail": "Assistant is temporarily unavailable."},
+                        content={"detail": {"code": "ASSISTANT_UNAVAILABLE", "message": "Assistant is temporarily unavailable."}},
                     )(scope, receive, send)
         except SQLAlchemyError:
             # If the uncached switch cannot be read/locked, fail closed.
             await JSONResponse(
                 status_code=503,
-                content={"detail": "Assistant is temporarily unavailable."},
+                content={"detail": {"code": "ASSISTANT_UNAVAILABLE", "message": "Assistant is temporarily unavailable."}},
             )(scope, receive, send)
 
 
@@ -683,10 +722,12 @@ async def assistant_request(
     identity = perm_ctx
     clinic_id, user_id = identity.clinic.id, identity.user.id
     history = _restore_history(body.history_token, user_id, clinic_id)
+    if body.message is not None and len(body.message) > 1000:
+        aether_error("QUESTION_TOO_LONG", "Question is too long. Maximum 1,000 characters.", 413)
     if not await assistant_enabled():
-        raise HTTPException(503, "Assistant is temporarily unavailable.")
+        aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
     if not aether_settings.valid:
-        raise HTTPException(503, "Assistant configuration is invalid.")
+        aether_error("ASSISTANT_UNAVAILABLE", "Assistant configuration is invalid.", 503)
 
     canonical = {
         "intent": body.intent,
@@ -718,16 +759,16 @@ async def assistant_request(
             ]
         )
         if not limits.allowed:
-            raise HTTPException(
-                429,
+            aether_error(
+                "RATE_LIMITED",
                 "Please wait before sending another request.",
+                429,
                 headers={"Retry-After": str(max(1, int(limits.retry_after)))},
             )
-
         # Raw message is inspected locally only for deterministic clinical refusals.
         if is_clinical_request(body.message):
             if not await assistant_enabled():
-                raise HTTPException(503, "Assistant is temporarily unavailable.")
+                aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
             try:
                 await _write_tool_audit(
                     clinic_id=clinic_id,
@@ -737,7 +778,7 @@ async def assistant_request(
                     request_id=body.idempotency_key,
                 )
             except Exception:
-                raise HTTPException(503, "Assistant audit is unavailable.") from None
+                aether_error("ASSISTANT_UNAVAILABLE", "Assistant audit is unavailable.", 503)
             try:
                 await record_refused_request(
                     clinic_id=clinic_id,
@@ -751,20 +792,19 @@ async def assistant_request(
                 ) from exc
             except RuntimeError as exc:
                 if str(exc) == "question_budget_exhausted":
-                    raise HTTPException(
-                        429,
+                    aether_error(
+                        "ASSISTANT_DAILY_LIMIT",
                         "The clinic assistant daily question limit has been reached.",
-                    ) from exc
-                raise HTTPException(
-                    503, "Assistant is temporarily unavailable."
-                ) from None
+                        429,
+                    )
+                aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
             return _checked_answer(
                 "I can’t provide diagnoses, clinical scores, severity classifications, or treatment decisions.",
                 body.history_token,
             )
 
         if not await assistant_enabled():
-            raise HTTPException(503, "Assistant is temporarily unavailable.")
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
         tool_fields = {
             "section": body.section,
             "topic": body.topic,
@@ -790,8 +830,8 @@ async def assistant_request(
 
         try:
             validate_provider_configuration()
-        except RuntimeError as exc:
-            raise HTTPException(503, "Assistant provider is not approved.") from exc
+        except RuntimeError:
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant provider is not approved.", 503)
 
         patient_names = (
             await db.execute(
@@ -828,7 +868,7 @@ async def assistant_request(
                 request_id=body.idempotency_key,
             )
         except Exception:
-            raise HTTPException(503, "Assistant audit is unavailable.") from None
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant audit is unavailable.", 503)
         try:
             result = await execute_tool(
                 body.intent,
@@ -839,10 +879,11 @@ async def assistant_request(
                 fields=tool_fields,
             )
         except Exception:
-            # The committed pre-execution audit row remains outcome=failure.
-            raise HTTPException(
-                503, "Assistant tool could not complete this request."
-            ) from None
+            aether_error(
+                "ASSISTANT_UNAVAILABLE",
+                "Assistant tool could not complete this request.",
+                503,
+            )
         if contains_unsafe_output(result):
             try:
                 await _write_tool_audit(
@@ -860,9 +901,11 @@ async def assistant_request(
                     request_hash=request_hash,
                 )
             except Exception:
-                raise HTTPException(
-                    503, "Assistant usage accounting is unavailable."
-                ) from None
+                aether_error(
+                    "ASSISTANT_UNAVAILABLE",
+                    "Assistant usage accounting is unavailable.",
+                    503,
+                )
             return _checked_answer(_CLINICAL_REFUSAL, body.history_token)
         try:
             await _write_tool_audit(
@@ -876,7 +919,7 @@ async def assistant_request(
         except Exception:
             raise HTTPException(503, "Assistant audit is unavailable.") from None
         if not await assistant_enabled():
-            raise HTTPException(503, "Assistant is temporarily unavailable.")
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
         payload = {
             "messages": [
                 {
@@ -904,10 +947,8 @@ async def assistant_request(
             prepared_request, history = _prepare_request_with_history_trim(
                 payload, history
             )
-        except RuntimeError as exc:
-            # Unverified provider profiles fail closed before a reservation or
-            # network request can be made.
-            raise HTTPException(503, "Assistant provider is not approved.") from exc
+        except RuntimeError:
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant provider is not approved.", 503)
         try:
             reservation = await reserve_tokens(
                 clinic_id=clinic_id,
@@ -922,18 +963,24 @@ async def assistant_request(
             raise HTTPException(409, "This request key has already been used.") from exc
         except RuntimeError as exc:
             if str(exc) == "budget_exhausted":
-                raise HTTPException(
-                    429, "The clinic assistant usage limit has been reached."
-                ) from exc
+                aether_error(
+                    "ASSISTANT_UNAVAILABLE", "The clinic assistant usage limit has been reached.", 429
+                )
             if str(exc) == "question_budget_exhausted":
-                raise HTTPException(
-                    429, "The clinic assistant daily question limit has been reached."
-                ) from exc
+                aether_error(
+                    "ASSISTANT_DAILY_LIMIT",
+                    "The clinic assistant daily question limit has been reached.",
+                    429,
+                )
             if str(exc) == "accounting_uncertain":
-                raise HTTPException(
-                    503, "Assistant usage accounting requires reconciliation."
-                ) from exc
-            raise HTTPException(503, "Assistant is temporarily unavailable.") from exc
+                aether_error(
+                    "ASSISTANT_UNAVAILABLE",
+                    "Assistant usage accounting requires reconciliation.",
+                    503,
+                )
+            aether_error(
+                "ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503
+            )
 
         lease_id = await acquire_provider_lease(
             body.idempotency_key,
@@ -942,19 +989,21 @@ async def assistant_request(
         if lease_id is None:
             await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
-            raise HTTPException(503, "Assistant is busy. Please try again shortly.")
+            aether_error("ASSISTANT_BUSY", "Assistant is busy. Please try again shortly.", 503)
         if not await assistant_enabled():
             await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
-            raise HTTPException(503, "Assistant is temporarily unavailable.")
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
         request_sent = True
         try:
             provider_result = await _complete_with_kill_switch(prepared_request)
         except (httpx.ConnectError, httpx.ConnectTimeout):
             await release_pre_send(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
-            raise HTTPException(
-                503, "Assistant could not connect. Please retry with a new request key."
+            aether_error(
+                "ASSISTANT_UNAVAILABLE",
+                "Assistant could not connect. Please retry with a new request key.",
+                503,
             )
         except asyncio.CancelledError:
             await asyncio.shield(
@@ -965,9 +1014,10 @@ async def assistant_request(
         except Exception:
             await mark_uncertain(reservation_id, clinic_id=clinic_id, user_id=user_id)
             reservation_id = None
-            raise HTTPException(
-                503,
+            aether_error(
+                "ASSISTANT_UNAVAILABLE",
                 "Assistant could not complete this request. Please use a new request key.",
+                503,
             )
         if (
             provider_result.input_tokens is None
@@ -988,7 +1038,7 @@ async def assistant_request(
             )
         reservation_id = None
         if not await assistant_enabled():
-            raise HTTPException(503, "Assistant is temporarily unavailable.")
+            aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
         safe_provider_answer = _truncate_unicode(
             safe_output_text(provider_result.text),
             HISTORY_ASSISTANT_MAX_CHARS,
@@ -1048,7 +1098,7 @@ async def assistant_request(
                     )
                 except Exception:
                     logger.warning("Aether reservation release recovery failed.")
-        raise HTTPException(503, "Assistant is temporarily unavailable.") from exc
+        aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
     finally:
         if lease_id:
             try:

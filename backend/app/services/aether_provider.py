@@ -81,10 +81,10 @@ def validate_provider_configuration() -> None:
 def _serialize_request(payload: dict[str, Any], model: str, output_limit: int) -> bytes:
     return json.dumps(
         {**payload, "model": model, "max_tokens": output_limit, "stream": False},
-        ensure_ascii=True,
+        ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
-    ).encode("ascii")
+    ).encode("utf-8")
 
 
 def prepare_provider_request(payload: dict[str, Any]) -> PreparedProviderRequest:
