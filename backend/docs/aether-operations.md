@@ -50,13 +50,13 @@ finish before provider execution.
 1. A platform owner disables the assistant.
 2. Wait for active provider leases to drain (or expire), and verify none remain.
 3. Archive the token reservation ledger and reconcile any uncertain rows.
-4. Run `alembic downgrade elnew20261223` from `backend/`.
+4. Run `alembic downgrade elfix20261224` from `backend/`.
 5. Confirm the Aether migration was removed and the earlier marketplace and
    exercise-library revisions remain applied.
 
 Do not downgrade before the accounting archive and lease drain. The migration is
 additive and its downgrade removes only the three Aether tables and their
-indexes. The target `elnew20261223` is the direct parent of `aether20261218`, so
+indexes. The target `elfix20261224` is the direct parent of `aether20261218`, so
 this command removes only the Aether migration changes. Do not target an older ancestor such as
 `mfaprep20261216`: that would also downgrade the subsequent marketplace and
 exercise-library migrations, removing marketplace tables and potentially seeded

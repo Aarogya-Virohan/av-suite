@@ -172,7 +172,7 @@ def test_revision_sits_on_the_payments_revision_and_there_is_one_head():
     assert script.get_revision(REVISION).down_revision == PARENT
     # Later revisions chain on top (owneracc20261220); there is still one head.
     assert script.get_revision("owneracc20261220").down_revision == REVISION
-    assert script.get_revision("aether20261218").down_revision == "elnew20261223"
+    assert script.get_revision("aether20261218").down_revision == "elfix20261224"
     assert len(script.get_heads()) == 1
     assert script.get_heads() == ["aether20261218"]
 
@@ -181,7 +181,7 @@ def test_revision_sits_on_the_payments_revision_and_there_is_one_head():
 async def test_aether_migration_rls_and_downgrade_preserve_parent_objects():
     admin_dsn, name, url, dsn = await _make_db(_source())
     try:
-        _alembic(url, "upgrade", "elnew20261223")
+        _alembic(url, "upgrade", "elfix20261224")
         marketplace_order_id = uuid.uuid4()
         marketplace_item_id = uuid.uuid4()
         marketplace_order_number = f"TEST-{uuid.uuid4().hex[:12]}"
@@ -278,7 +278,7 @@ async def test_aether_migration_rls_and_downgrade_preserve_parent_objects():
 
         # The documented target is the migration's direct parent. Only Aether
         # objects disappear; marketplace and exercise objects remain intact.
-        _alembic(url, "downgrade", "elnew20261223")
+        _alembic(url, "downgrade", "elfix20261224")
         conn = await asyncpg.connect(dsn)
         try:
             remaining = await conn.fetchval(
