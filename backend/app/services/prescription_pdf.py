@@ -42,6 +42,7 @@ from app.services.brand import (
 from app import i18n
 from app.schemas.age_dob import current_age
 from app.services.exercise_structure import RX_BLOCKED
+from app.services.instruction_points import instruction_points
 from app.services.pdf_text import bdi, block_dir, isolate, label, label_html
 from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 from app.services.report_letterhead import (
@@ -141,6 +142,11 @@ class RxItem:
     side: str | None = None
     # Tried in turn when image_url cannot be fetched (EL-7 fallback order).
     alt_image_urls: list[str] = field(default_factory=list)
+    # EL-D-023: set only when a translation fits; title and instructions stay English.
+    translated_title: str | None = None
+    translated_instructions: str = ""
+    # The body part of a clinic's own exercise prints as the clinic wrote it.
+    part_as_written: bool = False
 
     @property
     def by_time(self) -> bool:
@@ -251,6 +257,68 @@ def frequency_text(stored: str, lang: str | None) -> str:
     if key and i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
         return label(key, lang)
     return stored
+
+
+# The body parts of the library, lower case -> text key (EL-D-023).
+BODY_PART_KEYS = {
+    "general": "rx.part.general",
+    "whole body": "rx.part.wholeBody",
+    "shoulder": "rx.part.shoulder",
+    "hip": "rx.part.hip",
+    "hand": "rx.part.hand",
+    "lower back": "rx.part.lowerBack",
+    "knee": "rx.part.knee",
+    "balance & gait": "rx.part.balanceGait",
+    "ankle & foot": "rx.part.ankleFoot",
+    "neck": "rx.part.neck",
+    "thoracic": "rx.part.thoracic",
+    "pelvis": "rx.part.pelvis",
+    "elbow": "rx.part.elbow",
+    "cardiopulmonary": "rx.part.cardiopulmonary",
+    "neuro": "rx.part.neuro",
+    "sports": "rx.part.sports",
+    "jaw": "rx.part.jaw",
+    "vestibular": "rx.part.vestibular",
+    "respiratory": "rx.part.respiratory",
+    "general strength": "rx.part.generalStrength",
+    "paediatric": "rx.part.paediatric",
+    "mobility & flexibility": "rx.part.mobilityFlexibility",
+    "older adult": "rx.part.olderAdult",
+    "post-op rehab": "rx.part.postOpRehab",
+    "upper back": "rx.part.upperBack",
+    "arms": "rx.part.arms",
+    "face": "rx.part.face",
+    "legs": "rx.part.legs",
+}
+
+
+def body_part_text(item: RxItem, lang: str | None) -> str:
+    """A library body part in the patient's language; English and any other text as stored."""
+    key = None if item.part_as_written else BODY_PART_KEYS.get(item.body_part.strip().lower())
+    if key and i18n.pick_language(lang) != i18n.DEFAULT_LANGUAGE:
+        return label(key, lang)
+    return item.body_part
+
+
+def shown_title(item: RxItem) -> str:
+    """The translated name as it was written, else the English one. display_title is for
+    English only: it would turn "SLR" inside a translated name into small letters."""
+    return " ".join(item.translated_title.split()) if item.translated_title else display_title(item.title)
+
+
+def _title_html(item: RxItem, lang: str) -> str:
+    """The name, isolated. A translated one runs in the direction of its language, also
+    when it begins with a Latin word ("SLR ...")."""
+    own = i18n.direction(i18n.pick_language(lang)) if item.translated_title else None
+    return bdi(shown_title(item), lang, force=own)
+
+
+def _english_name_html(item: RxItem, lang: str) -> str:
+    """The English name under a translated one, small, so the therapist finds it too."""
+    english = display_title(item.title)
+    if not item.translated_title or shown_title(item).casefold() == english.casefold():
+        return ""
+    return f'<p class="ex-en">{bdi(english, lang)}</p>'
 
 
 def age_on(dob: date, on: date) -> int:
@@ -433,7 +501,7 @@ def _clinic_photos_html(item: RxItem, lang: str = "en") -> str:
     )
     return (
         '<div class="clinic-photos">'
-        f'<p class="cp-title">{label_html("rx.clinicPhotos", lang, exercise=bdi(display_title(item.title), lang))}</p>'
+        f'<p class="cp-title">{label_html("rx.clinicPhotos", lang, exercise=_title_html(item, lang))}</p>'
         f'<table class="pair"><tr>{cells}</tr></table></div>'
     )
 
@@ -453,23 +521,27 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
         else ""
     )
     # Only the brief description prints (plan C3).
-    instructions = (
-        f'<p class="ex-instr"{block_dir(item.instructions, lang)}>{_esc(item.instructions)}</p>'
-        if item.instructions
-        else ""
-    )
+    if item.translated_title:
+        text, own_dir = item.translated_instructions, ""  # in the language of the page
+    else:
+        text, own_dir = item.instructions, block_dir(item.instructions, lang)
+    points = instruction_points(text)
+    if len(points) > 1:  # EL-D-024: easier to read than a paragraph
+        instructions = f'<ul class="ex-instr"{own_dir}>{"".join(f"<li>{_esc(p)}</li>" for p in points)}</ul>'
+    else:
+        instructions = f'<p class="ex-instr"{own_dir}>{_esc(text)}</p>' if text else ""
     flags = ""
     if item.side in ("left", "right"):
         flags += f'<span class="ex-flag">{_esc(label(f"rx.side.{item.side}", lang))}</span>'
     if item.rx_mode == "CAREGIVER":
         flags += f'<span class="ex-flag">{_esc(label("rx.caregiver", lang))}</span>'
-    part = f'<p class="ex-part">{bdi(item.body_part, lang)}</p>' if item.body_part else ""
+    part = f'<p class="ex-part">{bdi(body_part_text(item, lang), lang)}</p>' if item.body_part else ""
     return f"""
 <table class="ex-card"><tr>
   <td class="ex-img"><div class="in">{_photos_html(item, lang)}</div></td>
   <td class="ex-body"><div class="in">
-    <p class="ex-title"><span class="ex-num">{bdi(f"{index}.", lang, force="ltr")}</span> {bdi(display_title(item.title), lang)}</p>
-    {part}
+    <p class="ex-title"><span class="ex-num">{bdi(f"{index}.", lang, force="ltr")}</span> {_title_html(item, lang)}</p>
+    {_english_name_html(item, lang)}{part}
     {f'<p class="ex-flags">{flags}</p>' if flags else ""}
     {instructions}
     <table class="dose grid"><tr><th>{_esc(label("rx.sets", lang))}</th><th>{_esc(label("rx.reps", lang))}</th><th>{_esc(label("rx.hold", lang))}</th><th>{_esc(label("rx.frequency", lang))}</th></tr>
@@ -489,7 +561,7 @@ def _clinic_row(item: RxItem, lang: str) -> str:
     )
     text = (item.note or "").strip()
     note = f'<p class="ic-note">{bdi(text, lang)}</p>' if text else ""
-    return f'<div class="ic-row"><p class="ic-name">{bdi(display_title(item.title), lang)}{side}</p>{note}</div>'
+    return f'<div class="ic-row"><p class="ic-name">{_title_html(item, lang)}{side}</p>{_english_name_html(item, lang)}{note}</div>'
 
 
 def _clinic_part(items: list[RxItem], lang: str) -> str:
@@ -514,6 +586,21 @@ _CLINIC_CSS = f""".in-clinic {{ margin-top: 5mm; }}
 .ic-name {{ font-size: 10pt; font-weight: 700; color: {INK}; }}
 .ic-name .ex-flag {{ margin-inline-start: 1.4mm; }}
 .ic-note {{ font-size: 9.5pt; line-height: 1.45; margin-top: 0.8mm !important; white-space: pre-line; overflow-wrap: anywhere; }}
+"""
+
+
+# Only on a prescription that prints a translated exercise, for the same reason.
+_TRANSLATED_CSS = f""".ex-en {{ font-size: 8pt; line-height: 1.3; color: {MUTED}; margin-top: 0.6mm !important; }}
+.ex-title, .ic-name, .ex-instr, .ex-en, .cp-title {{ overflow-wrap: anywhere; }}
+.auto-tr {{ font-size: 8pt; line-height: 1.4; color: {MUTED}; margin-top: 3mm !important; }}
+"""
+
+
+# Only on a prescription that prints a list. The tighter spacing pays for the lines a list
+# adds: six exercises still fit on 2 pages (EL-D-024). The text stays 9.5pt.
+_LIST_CSS = """ul.ex-instr { line-height: 1.35; margin: 0; margin-top: 1.4mm !important; padding: 0; padding-inline-start: 3.2mm; }
+ul.ex-instr + table.dose { margin-top: 2mm; }
+ul.ex-instr ~ .ex-note { margin-top: 1.2mm !important; }
 """
 
 
@@ -552,6 +639,11 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
         if doc.physio_notes
         else ""
     )
+
+    translated = any(it.translated_title for it in doc.items)
+    auto_line = f'\n  <p class="auto-tr">{_esc(label("rx.autoTranslated", doc.lang))}</p>' if translated else ""
+
+    list_css = _LIST_CSS if '<ul class="ex-instr"' in cards else ""
 
     css = with_script_fonts(f"""
 {font_faces()}
@@ -592,7 +684,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .guidance {{ margin-bottom: 4mm; }}
 .safety {{ font-size: 9.5pt; border-inline-start: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0; padding-inline-start: 7mm; }}
 .safety li {{ margin: 0 0 1.2mm 0; }}
-{_CLINIC_CSS if clinic else ""}{PDF_LANGUAGE_CSS}
+{list_css}{_CLINIC_CSS if clinic else ""}{_TRANSLATED_CSS if translated else ""}{PDF_LANGUAGE_CSS}
 """)
 
     return f"""<!DOCTYPE html>
@@ -610,7 +702,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 {_clinic_part(clinic, doc.lang)}<div class="closing">
   {notes}
   <p class="strip">{_esc(label("rx.safety", doc.lang))}</p>
-  <ul class="safety">{"".join(f"<li>{p}</li>" for p in safety_points_html(doc.patient_name, doc.lang))}</ul>
+  <ul class="safety">{"".join(f"<li>{p}</li>" for p in safety_points_html(doc.patient_name, doc.lang))}</ul>{auto_line}
 </div>
 </body></html>
 """

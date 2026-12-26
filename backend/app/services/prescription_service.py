@@ -13,7 +13,8 @@ from app.services.patient_number import format_patient_id
 from app.services.pdf_fonts import pdf_language
 from app.services.pdf_text import label
 from app.utils.whatsapp import build_whatsapp_link
-from app.services import exercise_images, exercise_media, exercise_photos
+from app import i18n
+from app.services import exercise_images, exercise_media, exercise_photos, exercise_translations
 from app.services.clinic_brand import display_doctor_name
 from app.services.document_numbers import RX, next_clinical_number
 from app.services.download_names import document_disposition, document_filename
@@ -216,6 +217,7 @@ def _rx_doc(rx: Prescription) -> RxDoc:
                 exercise_id=(str(ex.id) if ex else None),
                 rx_mode=(ex.rx_mode if ex and ex.rx_mode else "PATIENT"),
                 side=item.side,
+                part_as_written=bool(ex and ex.clinic_id and ex.body_part),
             )
         )
     return RxDoc(
@@ -247,6 +249,19 @@ def _rx_doc(rx: Prescription) -> RxDoc:
         physio_notes=rx.physio_notes,
         items=items,
     )
+
+
+async def _attach_translations(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
+    """Names and instructions in the patient's language, where a translation fits (EL-D-023).
+    English needs none, so nothing is looked up."""
+    if doc.lang == i18n.DEFAULT_LANGUAGE:
+        return
+    exercises = [item.exercise for item in rx.items]
+    found = await exercise_translations.translations_for(db, [ex for ex in exercises if ex], doc.lang)
+    for ex, it in zip(exercises, doc.items):  # _rx_doc keeps the order
+        translation = found.get(ex.id) if ex else None
+        if translation:
+            it.translated_title, it.translated_instructions = translation
 
 
 async def _attach_library_images(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
@@ -331,6 +346,7 @@ async def generate_prescription_pdf(
         await db.flush()
     doc = _rx_doc(rx)
     doc.display_doctor_name = await display_doctor_name(db, rx.clinic)
+    await _attach_translations(db, rx, doc)
     await _attach_library_images(db, rx, doc)
     await _attach_clinic_photos(db, rx.clinic_id, doc)
     pdf_bytes = await render_prescription_pdf(doc)
