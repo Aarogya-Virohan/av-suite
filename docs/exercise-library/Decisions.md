@@ -368,6 +368,24 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-024] Exercise instructions as bullet points
+
+- **Date**: 2026-12-26
+- **Context**: Instructions are 2 or 3 short sentences in one paragraph. Bullets are easier to read. No 1 2 3, because some sentences are not steps ("Stop if you feel pain").
+- **Decision**:
+  - The text is cut when it is shown. Stored texts, translations and `source_hash` do not change.
+  - One rule, written twice with the same cases in both tests: `backend/app/services/instruction_points.py` and `frontend/exercise-library/src/lib/instruction-points.ts`. Change both together.
+  - A sentence ends at . ! ? । ۔ ؟ followed by white space, or at a line break. No cut after e.g. i.e. approx. vs. etc. no. or a number with a dot, and none before a small letter; this also holds at a line break. A sentence of one word joins the one before it.
+  - One point, or a text with its own list marks: shown as before.
+  - A translation may have another number of points than its English.
+  - PDF: a list in the home cards, for library and clinic exercises. Text stays 9.5pt. A list needs more lines, so cards with a list have tighter spacing: indent 3.2mm, list margin 1.4mm, line height 1.35, dose table margin 2mm, note margin 1.2mm. A card without a list, the safety list, notes, guidance and the in-clinic part stay as they were.
+  - Exercise Library: folded as before, open as bullets. The text sits in a button, where a list is not valid HTML, so the points are spans.
+- **Open**: with some mixes of long texts and notes a prescription can still take one page more, with others one page less. A PDF that is already stored keeps its paragraphs until it is generated again (as EL-L-19).
+- **Rollback**: `git revert -m 1 <merge>`. No data changes.
+- **Affected Files**: `app/services/instruction_points.py`, `prescription_pdf.py`, `src/lib/instruction-points.ts`, `src/components/library/ExpandableText.tsx`, tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -392,4 +410,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-25 (EL-D-023) | Branch: feat/exercise-translations*
+*Last updated: 2026-12-26 (EL-D-024) | Branch: feat/el-bullets*
