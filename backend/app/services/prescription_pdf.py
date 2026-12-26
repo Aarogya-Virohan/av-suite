@@ -42,6 +42,7 @@ from app.services.brand import (
 from app import i18n
 from app.schemas.age_dob import current_age
 from app.services.exercise_structure import RX_BLOCKED
+from app.services.instruction_points import instruction_points
 from app.services.pdf_text import bdi, block_dir, isolate, label, label_html
 from app.services.pdf_fonts import PDF_LANGUAGE_CSS, html_open_tag, with_script_fonts
 from app.services.report_letterhead import (
@@ -524,7 +525,11 @@ def _exercise_card(index: int, item: RxItem, lang: str = "en") -> str:
         text, own_dir = item.translated_instructions, ""  # in the language of the page
     else:
         text, own_dir = item.instructions, block_dir(item.instructions, lang)
-    instructions = f'<p class="ex-instr"{own_dir}>{_esc(text)}</p>' if text else ""
+    points = instruction_points(text)
+    if len(points) > 1:  # EL-D-024: easier to read than a paragraph
+        instructions = f'<ul class="ex-instr"{own_dir}>{"".join(f"<li>{_esc(p)}</li>" for p in points)}</ul>'
+    else:
+        instructions = f'<p class="ex-instr"{own_dir}>{_esc(text)}</p>' if text else ""
     flags = ""
     if item.side in ("left", "right"):
         flags += f'<span class="ex-flag">{_esc(label(f"rx.side.{item.side}", lang))}</span>'
@@ -591,6 +596,14 @@ _TRANSLATED_CSS = f""".ex-en {{ font-size: 8pt; line-height: 1.3; color: {MUTED}
 """
 
 
+# Only on a prescription that prints a list. The tighter spacing pays for the lines a list
+# adds: six exercises still fit on 2 pages (EL-D-024). The text stays 9.5pt.
+_LIST_CSS = """ul.ex-instr { line-height: 1.35; margin: 0; margin-top: 1.4mm !important; padding: 0; padding-inline-start: 3.2mm; }
+ul.ex-instr + table.dose { margin-top: 2mm; }
+ul.ex-instr ~ .ex-note { margin-top: 1.2mm !important; }
+"""
+
+
 # BR-j: exercises per page. 3 chosen (Onkar 26 Nov 23:42); 3 is
 # only allowed while the picture stays at least 55 mm tall and the body text
 # at least 9.5 pt. Card heights below are sized so the first page (which
@@ -629,6 +642,8 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
 
     translated = any(it.translated_title for it in doc.items)
     auto_line = f'\n  <p class="auto-tr">{_esc(label("rx.autoTranslated", doc.lang))}</p>' if translated else ""
+
+    list_css = _LIST_CSS if '<ul class="ex-instr"' in cards else ""
 
     css = with_script_fonts(f"""
 {font_faces()}
@@ -669,7 +684,7 @@ table.dose td {{ font-size: 10pt; font-weight: 700; }}
 .guidance {{ margin-bottom: 4mm; }}
 .safety {{ font-size: 9.5pt; border-inline-start: 0.8mm solid {SAFETY_RED}; margin: 0; padding: 0; padding-inline-start: 7mm; }}
 .safety li {{ margin: 0 0 1.2mm 0; }}
-{_CLINIC_CSS if clinic else ""}{_TRANSLATED_CSS if translated else ""}{PDF_LANGUAGE_CSS}
+{list_css}{_CLINIC_CSS if clinic else ""}{_TRANSLATED_CSS if translated else ""}{PDF_LANGUAGE_CSS}
 """)
 
     return f"""<!DOCTYPE html>

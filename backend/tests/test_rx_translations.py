@@ -26,6 +26,7 @@ from app.models.exercise_translation import ExerciseTranslation
 from app.models.prescription import Prescription
 from app.services import exercise_translations, prescription_service
 from app.services.exercise_text_hash import source_hash
+from app.services.instruction_points import instruction_points
 from app.services.pdf_text import label
 from app.services.prescription_pdf import (
     BODY_PART_KEYS,
@@ -187,6 +188,17 @@ async def case(client: AsyncClient, db_session: AsyncSession, printed) -> Case:
     return Case(client, db_session, headers, patient, own, exercises, printed)
 
 
+def _prints(page: str, description: str) -> bool:
+    """Every point of the text stands on the page, in order; False when none does (EL-D-024)."""
+    points = instruction_points(description)
+    if not any(point in page for point in points):
+        return False
+    at = 0
+    for point in points:
+        at = page.index(point, at) + len(point)
+    return True
+
+
 def _shows(page: str, lang: str, n: int, translated: bool) -> None:
     title, description = TEXTS[lang][n]
     english_title, english_description, _part_, mode = ENGLISH[n]
@@ -195,8 +207,8 @@ def _shows(page: str, lang: str, n: int, translated: bool) -> None:
     if mode == "BLOCKED":
         assert description not in page and english_description not in page
     else:
-        assert (description in page) is translated
-        assert (english_description in page) is not translated
+        assert _prints(page, description) is translated
+        assert _prints(page, english_description) is not translated
 
 
 async def _is_english_but_for_the_parts(case: Case, page: str, lang: str) -> None:
@@ -271,7 +283,7 @@ async def test_without_english_instructions_only_the_name_prints(case: Case) -> 
     case.exercises[0].description = None
     await case.translate("hi", 0)  # the row still brings a text the English does not have
     page = await case.page("hi")
-    assert TEXTS["hi"][0][0] in page and TEXTS["hi"][0][1] not in page
+    assert TEXTS["hi"][0][0] in page and not _prints(page, TEXTS["hi"][0][1])
 
 
 @pytest.mark.asyncio
