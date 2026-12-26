@@ -11,6 +11,7 @@ import {
   type ExerciseTemplate,
 } from "@/lib/api";
 import { toast } from "@/components/ui/toaster";
+import { doseOf } from "@/lib/rx-parts";
 
 const NAME_MAX = 200;
 const DESCRIPTION_MAX = 2000;
@@ -102,10 +103,7 @@ export function TemplatesPanel({ current, onUse }: TemplatesPanelProps) {
         description: description.trim() || undefined,
         items: current.map((i) => ({
           exercise_id: i.exercise.id,
-          sets: i.sets,
-          reps: i.reps,
-          hold: i.hold,
-          frequency: i.frequency,
+          ...doseOf(i),
           note: i.note?.trim() || undefined,
         })),
       });

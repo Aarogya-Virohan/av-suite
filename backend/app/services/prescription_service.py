@@ -250,11 +250,13 @@ def _rx_doc(rx: Prescription) -> RxDoc:
 
 
 async def _attach_library_images(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
-    """The library picture that matches the patient's gender (EL-7)."""
-    ids = {uuid.UUID(it.exercise_id) for it in doc.items if it.exercise_id}
+    """The library picture that matches the patient's gender (EL-7).
+    In-clinic rows print no picture, so none is looked up (EL-D-020)."""
+    home = doc.home_items
+    ids = {uuid.UUID(it.exercise_id) for it in home if it.exercise_id}
     by_exercise = await exercise_images.images_for(db, list(ids))
     gender = rx.patient.gender if rx.patient else None
-    for it in doc.items:
+    for it in home:
         images = by_exercise.get(uuid.UUID(it.exercise_id)) if it.exercise_id else None
         urls = exercise_images.candidates(images, gender, it.image_url)
         it.image_url = urls[0] if urls else None
@@ -263,13 +265,15 @@ async def _attach_library_images(db: AsyncSession, rx: Prescription, doc: RxDoc)
 
 async def _attach_clinic_photos(db: AsyncSession, clinic_id: uuid.UUID, doc: RxDoc) -> None:
     """The clinic's own exercise photos (front, side) for the PDF, EL-D-004.
-    A photo that cannot be loaded is left out; the library picture is used."""
-    ids = {uuid.UUID(it.exercise_id) for it in doc.items if it.exercise_id}
+    A photo that cannot be loaded is left out; the library picture is used.
+    In-clinic rows print no photo, so none is loaded (EL-D-020)."""
+    home = doc.home_items
+    ids = {uuid.UUID(it.exercise_id) for it in home if it.exercise_id}
     if not ids:
         return
     by_exercise = await exercise_photos.photos_for(db, clinic_id, list(ids))
     cache: dict[uuid.UUID, str] = {}
-    for it in doc.items:
+    for it in home:
         rows = by_exercise.get(uuid.UUID(it.exercise_id)) if it.exercise_id else None
         srcs = []
         angles = []

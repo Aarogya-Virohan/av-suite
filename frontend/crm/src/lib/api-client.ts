@@ -12,6 +12,9 @@ export const TWO_STEP_SETUP_REQUIRED_CODE = 'TWO_STEP_SETUP_REQUIRED';
 // A 401 on these is a wrong password or an old sign-in step, not an ended session.
 const NO_SIGNOUT_PATHS = ['/auth/change-password', '/auth/login/code'];
 
+/** Pages for a signed-out person: an old session found there is cleared, but nobody is sent away from the page. */
+const SIGNED_OUT_PAGES = ['/login', '/forgot-password', '/reset-password'];
+
 const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 export const FORBIDDEN_MESSAGE = "You don't have access to this. Ask your admin.";
@@ -127,7 +130,7 @@ apiClient.interceptors.response.use(
       clearStoredTokens();
       // Clear Zustand in-memory auth state — .getState() is valid outside React per Zustand docs
       useAuthStore.getState().logout();
-      if (typeof window !== 'undefined' && window.location.pathname !== asset('/login')) {
+      if (typeof window !== 'undefined' && !SIGNED_OUT_PAGES.some((p) => window.location.pathname === asset(p))) {
         if (!redirectToHubLogin({ expired: true })) window.location.href = asset('/login');
       }
     }

@@ -50,6 +50,26 @@ class ChangePasswordRequest(BaseModel):
         # A 73+ byte value could never be a stored password; refuse it before bcrypt does.
         return check_password_byte_length(value)
 
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    # Plain strings: a wrong token answers RESET_LINK_INVALID and a weak or too
+    # long password PASSWORD_POLICY, both from the service.
+    token: str
+    new_password: str
+
+
+class PasswordResetAvailable(BaseModel):
+    available: bool
+
+
+class PasswordResetMessage(BaseModel):
+    message: str
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

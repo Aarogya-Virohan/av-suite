@@ -17,10 +17,13 @@ Security Considerations:
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import datetime, timezone
+
 from sqlalchemy import func
 from sqlalchemy.future import select
 from fastapi import HTTPException, status
 from app.models.clinic import Clinic
+from app.models.marketplace_store import LoginInvite
 from app.models.membership import Membership
 from app.models.user import User
 from app.services import two_step
@@ -345,6 +348,23 @@ async def login_user(db: AsyncSession, request: LoginRequest) -> TokenResponse:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Incorrect email or password",
             )
+
+        # MAIL-b: a mailed temporary password works for 72 hours. Only a person
+        # who still has to choose their own password can have such a limit; no
+        # row = no limit (a password given by an admin or by AV support).
+        if user.must_change_password:
+            expires_at = await db.scalar(
+                select(LoginInvite.expires_at).where(LoginInvite.user_id == user.id)
+            )
+            if expires_at is not None and expires_at < datetime.now(timezone.utc):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={
+                        "code": "TEMP_PASSWORD_EXPIRED",
+                        "message": 'This temporary password has expired. Use "Forgot password?" on the'
+                        " CRM sign-in page, or contact AV support.",
+                    },
+                )
 
         # AUTH-b: two-step on -> no access token yet and no workspace list, only a
         # short challenge for the code step (POST /auth/login/code). 400 with a

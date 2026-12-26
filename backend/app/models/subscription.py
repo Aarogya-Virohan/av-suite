@@ -46,7 +46,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -62,6 +62,10 @@ class SubscriptionPlan(UUIDMixin, TimestampMixin, Base):
     A price change is a new version of the plan; old subscribers keep theirs.
     Only one version of a slug is active at a time. total_paise is what Razorpay
     debits (price plus GST); product_ids are the products the plan entitles.
+
+    origin tells a plan loaded by hand (listed and sold by its id) from one made
+    for a cart of tools (services/subscriptions/cart.py), which is never listed
+    and never sold by its id.
     """
 
     __tablename__ = "subscription_plans"
@@ -89,6 +93,7 @@ class SubscriptionPlan(UUIDMixin, TimestampMixin, Base):
         CheckConstraint(
             "cardinality(product_ids) >= 1", name="ck_subscription_plans_product_ids_not_empty"
         ),
+        CheckConstraint("origin IN ('hand_loaded', 'cart')", name="ck_subscription_plans_origin"),
     )
 
     slug: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -106,6 +111,55 @@ class SubscriptionPlan(UUIDMixin, TimestampMixin, Base):
     total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = _currency()
     razorpay_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    origin: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="hand_loaded", server_default="hand_loaded"
+    )
+
+
+class SubscriptionToolPrice(UUIDMixin, TimestampMixin, Base):
+    """The price of one tool for one month or one year, before GST.
+
+    Whole rupees, kept in paise. A price change is a new version; at most one
+    version per tool and period is active. A tool without an active price is not
+    sold on its own or in a cart.
+    """
+
+    __tablename__ = "subscription_tool_prices"
+    __table_args__ = (
+        PrimaryKeyConstraint("id", name="pk_subscription_tool_prices"),
+        UniqueConstraint(
+            "tool_key", "billing_period", "version", name="uq_subscription_tool_prices_version"
+        ),
+        Index(
+            "uq_subscription_tool_prices_one_active",
+            "tool_key",
+            "billing_period",
+            unique=True,
+            postgresql_where=text("is_active"),
+        ),
+        CheckConstraint(
+            "billing_period IN ('monthly', 'yearly')",
+            name="ck_subscription_tool_prices_billing_period",
+        ),
+        CheckConstraint(
+            "price_paise > 0 AND price_paise % 100 = 0",
+            name="ck_subscription_tool_prices_whole_rupees",
+        ),
+        CheckConstraint(
+            "gst_rate BETWEEN 0 AND 100", name="ck_subscription_tool_prices_gst_rate_range"
+        ),
+        CheckConstraint("version >= 1", name="ck_subscription_tool_prices_version_min"),
+    )
+
+    tool_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    billing_period: Mapped[str] = mapped_column(String(10), nullable=False)
+    price_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    currency: Mapped[str] = _currency()
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
@@ -188,6 +242,12 @@ class CheckoutSession(UUIDMixin, TimestampMixin, Base):
     gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
     amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = _currency()
+    # What a cart of tools cost when it was bought (cart.Quote.view). Empty for
+    # a checkout of a hand-loaded plan.
+    price_breakdown: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"),
+        nullable=True,
+    )
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(

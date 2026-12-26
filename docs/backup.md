@@ -12,6 +12,7 @@ Every night at 02:15 IST (20:45 UTC) the job `Nightly backup`
 - the production database, schema `public` (all clinic data and `alembic_version`), as a `pg_dump` custom-format file;
 - the Storage bucket `documents`;
 - the Storage bucket `exercise-library`;
+- the Storage bucket `marketplace` (pictures of the store);
 - a small `manifest.txt` (date, database version, file counts). No patient data.
 
 Everything is packed into one tar file and encrypted with
@@ -78,7 +79,7 @@ throwaway `postgres:16` service container and checks:
 - the restore finishes without errors;
 - row counts of `clinics`, `patients`, `appointments`, `invoices` (the counts are printed, no rows);
 - `alembic_version` has exactly one row (the revision id is printed);
-- the number of Storage files in the copy equals the number in the manifest.
+- the number of Storage files in the copy equals the number in the manifest, for each bucket. A copy made before `marketplace` was added has no count for it: the drill says so and skips that bucket.
 
 Run it by hand: Actions > `Monthly restore drill` > Run workflow. If production
 runs a newer Postgres than 16, the drill stops and says which version to use;
@@ -125,6 +126,6 @@ You need: the age private key, an R2 API token (read), `age`, `aws` CLI, Postgre
 
    The revision must match the code you deploy against it.
 
-4. Restore the files. They are in `restored/storage/documents/` and `restored/storage/exercise-library/`, with the same paths they had in the bucket. Upload each folder back to its bucket with the Supabase dashboard, or one file at a time through the Storage API with the service key. Keep the bucket names exactly `documents` and `exercise-library`.
+4. Restore the files. They are in `restored/storage/documents/`, `restored/storage/exercise-library/` and `restored/storage/marketplace/`, with the same paths they had in the bucket. Upload each folder back to its bucket with the Supabase dashboard, or one file at a time through the Storage API with the service key. Keep the bucket names exactly `documents`, `exercise-library` and `marketplace`.
 
 5. Point the backend at the restored database (`DATABASE_URL` in Railway), redeploy, and run the health check in `docs/runbook-incident.md`.

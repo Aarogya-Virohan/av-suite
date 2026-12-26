@@ -205,7 +205,7 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 - **Context**: Plan change C1. Therapist-applied techniques and supervised in-clinic items must never go on a home prescription; caregiver items need a label.
 - **Decision**:
   - `exercises.rx_mode`: BLOCKED for bank rows "Therapist-applied" (188) and "Patient (supervised)" (15), and yoga rows with safety rule SR24 until contraindication rules are live; CAREGIVER for "Caregiver" (45); everything else PATIENT. Existing prod rows are all PATIENT (a prod row never takes a therapist or supervised bank row as its match).
-  - POST and PATCH /prescriptions refuse a BLOCKED exercise with 422 and a plain message; nothing is saved. The library card shows "Therapist only" and "Not for home" instead of Add; the builder blocks Save for such rows (they can still arrive from a template).
+  - Replaced by EL-D-020 (23 Dec 2026): POST and PATCH /prescriptions refuse a BLOCKED exercise with 422 and a plain message; nothing is saved. The library card shows "Therapist only" and "Not for home" instead of Add; the builder blocks Save for such rows (they can still arrive from a template).
   - CAREGIVER rows print "Caregiver-assisted" on the PDF card and show the same label in the app.
 - **Affected Files**: `backend/app/services/rx_rules.py`, `backend/app/api/v1/prescriptions.py`, `prescription_pdf.py`, `prescription_service.py`, `ExerciseCard.tsx`, `ExerciseRow.tsx`, `PrescriptionBuilder.tsx`
 
@@ -295,6 +295,57 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-020] Exercises done by the therapist go on a prescription, in an "In clinic" part
+
+- **Date**: 2026-12-23
+- **Context**: Onkar, 23 Dec: a doctor could not plan BLOCKED exercises at all. Replaces the refusal in EL-D-013.
+- **Decision**:
+  - POST and PATCH /prescriptions accept `rx_mode` BLOCKED. HIDDEN is still refused; the side rule stays. No migration and no new column: the part always follows from the exercise's `rx_mode` today, so an older prescription whose exercise became BLOCKED later prints it in the clinic part.
+  - Library card: the normal Add button, and "Therapist only" in the info style with "Done by the therapist in the clinic."
+  - Builder: two parts, "At home" and "In clinic", each numbered from 1 and shown only when it has rows. An in-clinic row has a note and, if required, the side; no dose and no quick picks. The API needs dose values, so its own defaults (1, 10, 0, Daily) are sent and never shown. The stored order of the items does not change.
+  - Only in-clinic rows: "Send on WhatsApp" is off, with a line that says why, and the untouched starting guidance is not shown or sent. Text the doctor typed always is.
+  - PDF: home exercises as before, numbered on their own. After them a list "In clinic, with your physiotherapist" with name, side and note, and the line "Your physiotherapist does these with you. Do not try them at home." Never the instructions, a picture, clinic photos or a dose; pictures for these rows are not downloaded. With no home exercise the title is "Treatment Plan". A prescription without in-clinic rows keeps its HTML byte for byte. Three new texts in all 18 languages.
+  - Quick picks leave out notes of BLOCKED exercises.
+- **Rollback**: before a revert, list the prescriptions that hold BLOCKED exercises (the older code prints those rows as home exercises, with a dose):
+  `SELECT p.id, p.number, p.clinic_id, p.created_at, count(*) AS clinic_rows FROM prescriptions p JOIN prescription_items i ON i.prescription_id = p.id JOIN exercises e ON e.id = i.exercise_id WHERE e.rx_mode = 'BLOCKED' GROUP BY p.id ORDER BY p.created_at;`
+- **Affected Files**: `rx_rules.py`, `prescription_pdf.py`, `prescription_service.py`, `prescription_suggestions.py`, `app/i18n/locales/*/pdf.json`, `TRANSLATORS.md`, EL frontend (`src/lib/rx-parts.ts`, card, row, builder, templates panel)
+
+---
+
+## [EL-D-021] Ready lists: conditions with phases of exercises
+
+- **Date**: 2026-12-24
+- **Context**: Roadmap row 3.41. A physiotherapist opens "Ready lists" next to the prescription, searches a condition, picks a phase and fills a new prescription with its exercises and dose. The lists are written in another lane; this change brings none.
+- **Decision**:
+  - Revision `condlist20261224` (after `toolprice20261223`): table `av_conditions` (row level security on, no policy) and nullable columns on `exercise_templates`: `condition_id`, `phase_order`, `phase_name`, `timing`, `goals`, `start_when`, `move_on_when`, `precautions`. A phase is a template row with `condition_id`; a check keeps its `clinic_id` NULL and its order and name set. Existing rows are not changed.
+  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec.
+  - API, both with `exercises.view` and read only: `GET /condition-lists` (active conditions, phases and the number of exercises, nothing more) and `GET /condition-lists/{key}` (phases with exercises in the shape of the templates API, photos of the caller's clinic only). HIDDEN exercises are left out and counted (`left_out`). An exercise row that is really deleted also leaves the phase and is not counted; global exercises are hidden, never deleted (EL-D-018).
+  - Loader `app/scripts/load_condition_lists.py`: target check of `scripts/safety.py`, dry run by default, `--apply` only with `--only`. Files are checked first and all problems are printed together; one problem and nothing is written. Same version = no change (it says so when the file is different), higher version = the phases are replaced in one transaction, lower version = refused. `--retire` hides a list; a higher version brings it back. Format: `app/scripts/condition_lists/README.md`.
+  - Stricter than the templates API: a home exercise needs sets, reps and frequency in the file, `frequency` is one of the six translated ones, `red_flags` is needed, a note has at most 500 characters (the field in the app), and an unknown field stops the load.
+  - `red_flags`, `summary`, `goals`, `start_when`, `move_on_when` and `precautions` are stored as text with one point per line.
+  - Screen: a "Ready lists" row above the exercises opens a dialog. It is shown only when there is at least one list, so with no lists, or a failed request, nothing changes. Red flags stand first, above the phases. "Use this list" always starts a new prescription (a saved one is never overwritten) and asks first when there are unsaved exercises. The guidance text goes back to the starting text, as with "Start new".
+- **Open**: notes print on the patient's PDF as written, in English. The stored order is the order of the list, but a saved prescription has no position column, so its order is not promised.
+- **Rollback**: hide one list with `--retire <key> --apply`. Whole change: first `alembic downgrade toolprice20261223` while this code is still deployed (deletes the lists and the new columns; the clinics' templates and all prescriptions stay), then `git revert -m 1 <merge>`.
+- **Affected Files**: `backend/alembic/versions/20261224_condition_lists.py`, `app/models/av_condition.py`, `exercise_template.py`, `app/schemas/condition_list.py`, `app/services/condition_list_service.py`, `exercise_template_service.py`, `app/api/v1/condition_lists.py`, `router.py`, `app/scripts/load_condition_lists.py`, `app/scripts/condition_lists/`, EL frontend (`ReadyListsPanel.tsx`, `PrescriptionBuilder.tsx`, `src/lib/api.ts`), tests
+
+---
+
+## [EL-D-022] 32 more exercises, 19 corrected texts, one bank id moved, time rows on the PDF
+
+- **Date**: 2026-12-24
+- **Context**: The founders' decision list "New exercises for approval 20Dec2026.xlsx" (sha256 `ac37e168...`) and a check of the texts. Continues EL-D-019.
+- **Decision**:
+  - Revision `elfix20261224` (after `condlist20261224`) adds 32 exercises: the 15 rows marked ADD in "Your decision", the reflex activities 01744 to 01753, the protective reactions 01710 to 01713, 01769, 01942 and 01949. 20 therapist only, 4 with a carer, 8 patient. Name, instruction and "Who does it" as in sheet "Final list". The 35 LEAVE OUT rows and the 21 pelvic rows that wait for pictures stay out. No pictures yet.
+  - Same id rule, conflict check, frozen data file and downgrade as EL-D-019. Data `backend/alembic/data/el_fix_20261224.py`, built by `backend/scripts/el_fix/build_el_fix.py`.
+  - The sheet has no category or filter tags. They are in `TAGS` of the generator, existing values only, the way EL-D-019 tagged the same section. The reflex activities had no tagged section: Neuromuscular Control, Developmental motor skills, and no objective, because an aim would be a treatment claim. Movement from the title rules only; 2 matches are left out (`MOVEMENT_DROP`).
+  - 19 texts are corrected (`backend/alembic/data/el_fix_texts_20261224.py`, old and new text), global rows only, and only when the text is still the one of a fresh database. Otherwise the row is left alone and its bank id is in the migration log (`texts_left_alone`). Limit 30 words; NMC-SHO-00806 has 31 (Onkar, 25 Dec).
+  - Bank id `STR-LUM-00564-v1` means the side plank on the knees. It moves from "Side plank" to "Modified side plank"; "Side plank" has no bank id now. Title, text, pictures and tags of both rows stay. Another bank id on the target stops the migration. Prescriptions and ready lists hold the exercise's own id, so they do not change; a ready list loaded before this with that bank id still shows "Side plank" until a higher version is loaded.
+  - PDF: a home row with 1 set, 1 rep, no hold and a filled note ("10 to 15 minutes") prints a dash for sets and reps, as an empty hold does. Every other row prints as before; saved data does not change.
+- **Rollback**: first `alembic downgrade condlist20261224` while this code is deployed, then `git revert -m 1 <merge>`. The downgrade removes the 32 exercises (one used in a prescription, a template or a clinic photo stays as HIDDEN), puts back the old text where the new one still stands, and moves the bank id back.
+- **Affected Files**: `backend/alembic/versions/20261224_el_fix.py`, `backend/alembic/data/el_fix_20261224.py`, `el_fix_texts_20261224.py`, `backend/scripts/el_fix/build_el_fix.py`, `app/services/prescription_pdf.py`, tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -319,4 +370,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-23 (EL-D-019) | Branch: feat/el-new*
+*Last updated: 2026-12-25 (EL-D-022) | Branch: feat/el-fix-dec24*

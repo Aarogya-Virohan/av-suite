@@ -191,6 +191,11 @@ function PatientsList() {
     pushed.current = state.q;
     setSearch(state.q);
   }, [state.q]);
+  // A patient is being opened: drop a search still waiting for its pause, because its URL
+  // update would cancel the navigation. Not called for Ctrl / Cmd click (new tab).
+  const dropPendingSearch = () => {
+    pushed.current = search.trim();
+  };
 
   const query = useQuery({
     queryKey: ['patients', q, state.sort, state.order, state.page],
@@ -271,7 +276,7 @@ function PatientsList() {
         <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-card shadow-card">
           {rows.map((p) => (
             <li key={p.id}>
-              <Link href={`/patients/${p.id}`} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-canvas/70 sm:px-5">
+              <Link href={`/patients/${p.id}`} onNavigate={dropPendingSearch} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-canvas/70 sm:px-5">
                 <Avatar name={fullName(p)} size={38} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-ink">{fullName(p)}</span>

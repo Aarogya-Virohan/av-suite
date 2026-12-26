@@ -1,9 +1,9 @@
 """
-Rules an exercise must pass to go on a home prescription (EL-D-013, EL-D-014).
+Rules an exercise must pass to go on a prescription (EL-D-013, EL-D-014, EL-D-020).
 
-- rx_mode BLOCKED (therapist-applied or supervised-in-clinic exercises, and
-  yoga rows with safety rule SR24 until contraindication rules are live):
-  refused with 422 and a plain message. Nothing is saved.
+- rx_mode BLOCKED (done by the therapist in the clinic): accepted. The row
+  belongs to the "In clinic" part and is never shown as something to do at
+  home (prescription_pdf.py, PrescriptionBuilder.tsx).
 - requires_side (Self-Epley): the item must say "left" or "right"; refused
   with 422 otherwise. A side sent for any other exercise is dropped, so it
   never prints by mistake.
@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exercise import Exercise
 from app.schemas.prescription import PrescriptionItemCreate
-from app.services.exercise_structure import RX_BLOCKED, RX_HIDDEN
+from app.services.exercise_structure import RX_HIDDEN
 
 
 async def check_items(db: AsyncSession, items: Sequence[PrescriptionItemCreate]) -> None:
@@ -41,7 +41,6 @@ async def check_items(db: AsyncSession, items: Sequence[PrescriptionItemCreate])
     info: dict[uuid.UUID, tuple[str, str, bool]] = {
         r.id: (r.title, r.rx_mode, r.requires_side) for r in rows.all()
     }
-    blocked: list[str] = []
     hidden: list[str] = []
     missing_side: list[str] = []
     for item in items:
@@ -49,8 +48,6 @@ async def check_items(db: AsyncSession, items: Sequence[PrescriptionItemCreate])
         if row is None:
             continue
         title, mode, needs_side = row
-        if mode == RX_BLOCKED:
-            blocked.append(title)
         if mode == RX_HIDDEN:
             hidden.append(title)
         if needs_side:
@@ -58,14 +55,6 @@ async def check_items(db: AsyncSession, items: Sequence[PrescriptionItemCreate])
                 missing_side.append(title)
         else:
             item.side = None
-    if blocked:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                "These exercises are done by the therapist in the clinic and cannot go on a "
-                "home prescription: " + ", ".join(sorted(set(blocked)))
-            ),
-        )
     if hidden:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

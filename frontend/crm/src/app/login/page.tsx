@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -28,6 +29,7 @@ import {
   rememberFromAnswer,
   saveRememberToken,
 } from '../../features/account/two-step';
+import { passwordResetAvailable } from '../../features/account/password-reset';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
@@ -58,6 +60,9 @@ export default function LoginPage() {
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null);
   const [pendingClinicId, setPendingClinicId] = useState<string | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
+  // MAIL-a: "Forgot password?" only when the server says it can send mail.
+  const [resetAvailable, setResetAvailable] = useState(false);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   // AUTH-b: two-step sign-in. `challenge` asks for a code; `verified` is the
   // answer after the code that only still needs a clinic chosen.
   const [challenge, setChallenge] = useState<string | null>(null);
@@ -119,8 +124,20 @@ export default function LoginPage() {
       return;
     }
     setSessionEnded(new URLSearchParams(window.location.search).get('expired') === '1');
+    setPasswordChanged(new URLSearchParams(window.location.search).get('reset') === '1');
     setIsCheckingAuth(false);
   }, [goNext]);
+
+  useEffect(() => {
+    if (isCheckingAuth) return;
+    let current = true;
+    void passwordResetAvailable().then((ok) => {
+      if (current) setResetAvailable(ok);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isCheckingAuth]);
 
   const {
     register,
@@ -351,6 +368,11 @@ export default function LoginPage() {
                 Your session has ended. Please sign in again.
               </p>
             )}
+            {passwordChanged && (
+              <p role="status" className="mt-4 rounded-[10px] border border-line bg-card px-3 py-2 text-xs font-medium text-ok">
+                Your password has been changed. Please sign in with the new password.
+              </p>
+            )}
           </div>
 
           {challenge ? (
@@ -500,7 +522,7 @@ export default function LoginPage() {
                 {errors.email && <p className="mt-1.5 text-xs font-medium text-danger">{errors.email.message}</p>}
               </div>
 
-              <div>
+              <div className="relative">
                 <label htmlFor="login-password" className="mb-1.5 block text-xs font-semibold text-ink-2">
                   Password
                 </label>
@@ -525,6 +547,15 @@ export default function LoginPage() {
                   </button>
                 </div>
                 {errors.password && <p className="mt-1.5 text-xs font-medium text-danger">{errors.password.message}</p>}
+                {/* Placed over the label row, so the form does not move when it appears. */}
+                {resetAvailable && (
+                  <Link
+                    href="/forgot-password"
+                    className="absolute -top-[18px] right-0 flex h-10 items-end pb-1.5 text-xs font-semibold text-grove hover:text-grove-hover"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
               </div>
 
               <Button type="submit" disabled={isLoading} className="h-11 w-full">

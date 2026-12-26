@@ -119,9 +119,9 @@ class Exercise(Base, TimestampMixin):
     # Usage: Patient education aur demonstration ke liye
     video_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
 
-    # How the exercise may go on a home prescription (EL-D-013, plan C1):
+    # How the exercise goes on a prescription (EL-D-013, EL-D-020):
     # PATIENT (normal), CAREGIVER (prints "Caregiver-assisted"), BLOCKED
-    # (therapist-applied or supervised in clinic; never on a home Rx),
+    # (done by the therapist; goes in the "In clinic" part, never as home work),
     # HIDDEN (EL-D-017: kept for old Rx, never listed, searched or prescribed).
     rx_mode: Mapped[str] = mapped_column(
         String(16), nullable=False, default="PATIENT", server_default=text("'PATIENT'")

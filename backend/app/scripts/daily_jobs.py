@@ -18,7 +18,9 @@ from dataclasses import dataclass
 
 from app.core.database import AsyncSessionLocal, engine
 from app.services.aether_runtime import cleanup_expired
+from app.services.login_invites import send_unsent
 from app.services.request_document_cleanup import run_cleanup
+from app.services.subscriptions.reconcile import reconcile
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +48,22 @@ async def _aether_cleanup(apply: bool) -> JobOutcome:
     return JobOutcome(counts)
 
 
+async def _subscription_reconciliation(apply: bool) -> JobOutcome:
+    counts = await reconcile(apply=apply)  # all zero while payments are off
+    failed = counts.pop("errors")
+    return JobOutcome(counts, failed=failed)
+
+
+async def _login_details_mail(apply: bool) -> JobOutcome:
+    counts = await send_unsent(apply=apply)  # sends nothing while mail is off
+    return JobOutcome(counts, failed=counts["not_sent"])
+
+
 JOBS: list[Job] = [
     Job("request_document_cleanup", _request_document_cleanup),
     Job("aether_cleanup", _aether_cleanup),
+    Job("subscription_reconciliation", _subscription_reconciliation),
+    Job("login_details_mail", _login_details_mail),
 ]
 
 
@@ -61,7 +76,13 @@ async def run_jobs(jobs: list[Job], *, apply: bool) -> int:
             logger.error("Job %s failed (%s)", job.name, type(exc).__name__)
             failed += 1
             continue
-        logger.info("Job %s done: failed=%d", job.name, outcome.failed)
+        logger.info(
+            "Job %s done (%s): failed=%d %s",
+            job.name,
+            "apply" if apply else "dry run",
+            outcome.failed,
+            " ".join(f"{k}={v}" for k, v in outcome.counts.items()),
+        )
         failed += outcome.failed
     return 1 if failed else 0
 

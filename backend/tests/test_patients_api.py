@@ -2,6 +2,133 @@ import pytest
 from httpx import AsyncClient
 from app.core.config import settings
 import uuid
+from datetime import datetime, timezone
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.enums.permission import CapabilityScope
+from app.enums.user import UserRole
+from app.models.appointment import Appointment
+from app.models.clinic import Clinic
+from app.models.patient import Patient
+from app.models.treatment import TreatmentSession
+from app.models.user import User
+from app.schemas.common import PaginationParams
+from app.services.patient_service import apply_patient_scope, get_patients
+
+
+def test_patient_own_scope_correlates_related_records_to_patient_clinic():
+    statement = apply_patient_scope(
+        select(Patient), CapabilityScope.OWN, str(uuid.uuid4())
+    )
+    sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "appointments.clinic_id = patients.clinic_id" in sql
+    assert "treatment_sessions.clinic_id = patients.clinic_id" in sql
+    assert "appointments.deleted_at IS NULL" in sql
+
+
+@pytest.mark.asyncio
+async def test_patient_own_scope_enforces_related_clinic_and_deleted_appointments(
+    db_session: AsyncSession,
+):
+    therapist = await db_session.scalar(
+        select(User).where(User.email == "therapist@avtest.com")
+    )
+    clinic = await db_session.get(Clinic, therapist.clinic_id)
+    other_clinic = Clinic(
+        name=f"Other scope clinic {uuid.uuid4()}",
+        plan_tier="clinical_pro",
+        is_partner_clinic=True,
+    )
+    db_session.add(other_clinic)
+    await db_session.flush()
+    other_therapist = User(
+        clinic_id=other_clinic.id,
+        email=f"other-scope-{uuid.uuid4()}@example.test",
+        password_hash="test-hash",
+        role=UserRole.THERAPIST,
+        first_name="Other",
+        last_name="Therapist",
+        is_active=True,
+    )
+    db_session.add(other_therapist)
+    await db_session.flush()
+
+    created_patients: list[Patient] = []
+
+    async def make_patient(name: str) -> Patient:
+        patient = Patient(
+            clinic_id=clinic.id,
+            display_number=uuid.uuid4().int % 9_000_000_000 + 1,
+            first_name=name,
+            last_name="ScopeRegression",
+            phone=f"{uuid.uuid4().int % 10**10:010d}",
+            status="active",
+        )
+        db_session.add(patient)
+        await db_session.flush()
+        created_patients.append(patient)
+        return patient
+
+    cross_clinic_appointment_patient = await make_patient("CrossAppointment")
+    cross_clinic_treatment_patient = await make_patient("CrossTreatment")
+    deleted_appointment_patient = await make_patient("DeletedAppointment")
+    authorized_appointment_patient = await make_patient("AuthorizedAppointment")
+    authorized_treatment_patient = await make_patient("AuthorizedTreatment")
+
+    def appointment(patient: Patient, related_clinic_id, therapist_id, *, deleted=False):
+        return Appointment(
+            clinic_id=related_clinic_id,
+            patient_id=patient.id,
+            therapist_id=therapist_id,
+            scheduled_at=datetime.now(timezone.utc),
+            duration_minutes=30,
+            deleted_at=datetime.now(timezone.utc) if deleted else None,
+        )
+
+    created_relationships = [
+        appointment(cross_clinic_appointment_patient, other_clinic.id, therapist.id),
+        appointment(deleted_appointment_patient, clinic.id, therapist.id, deleted=True),
+        appointment(authorized_appointment_patient, clinic.id, therapist.id),
+        TreatmentSession(
+            clinic_id=other_clinic.id,
+            patient_id=cross_clinic_treatment_patient.id,
+            therapist_id=therapist.id,
+            treatment_date=datetime.now(timezone.utc),
+            treatment="Synthetic cross-clinic relationship",
+        ),
+        TreatmentSession(
+            clinic_id=clinic.id,
+            patient_id=authorized_treatment_patient.id,
+            therapist_id=therapist.id,
+            treatment_date=datetime.now(timezone.utc),
+            treatment="Synthetic authorized relationship",
+        ),
+    ]
+    db_session.add_all(created_relationships)
+    await db_session.commit()
+
+    try:
+        patients, _ = await get_patients(
+            db_session,
+            str(clinic.id),
+            PaginationParams(page=1, page_size=100),
+            scope=CapabilityScope.OWN,
+            user_id=str(therapist.id),
+        )
+        visible_ids = {patient.id for patient in patients}
+        assert cross_clinic_appointment_patient.id not in visible_ids
+        assert cross_clinic_treatment_patient.id not in visible_ids
+        assert deleted_appointment_patient.id not in visible_ids
+        assert authorized_appointment_patient.id in visible_ids
+        assert authorized_treatment_patient.id in visible_ids
+    finally:
+        for relationship in created_relationships:
+            await db_session.delete(relationship)
+        for patient in created_patients:
+            await db_session.delete(patient)
+        await db_session.delete(other_therapist)
+        await db_session.delete(other_clinic)
+        await db_session.commit()
 
 @pytest.mark.asyncio
 async def test_patients_crud_admin(client: AsyncClient, auth_headers: dict):

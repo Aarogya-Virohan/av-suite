@@ -16,6 +16,7 @@ from app.models.exercise_photo import ExercisePhoto
 from app.models.exercise_image import ExerciseImage
 from app.models.exercise_category import ExerciseCategory, exercise_category_links
 from app.models.prescription import Prescription, PrescriptionItem
+from app.models.av_condition import AvCondition
 from app.models.exercise_template import ExerciseTemplate, ExerciseTemplateItem
 from app.models.posture_session import PostureSession, PostureMeasurement
 
@@ -51,6 +52,7 @@ from app.models.subscription import (
     SubscriptionPayment,
     SubscriptionPlan,
     SubscriptionRefund,
+    SubscriptionToolPrice,
     WebhookEvent,
 )
 from app.models.marketplace_store import (
@@ -95,6 +97,7 @@ __all__ = [
     "exercise_category_links",
     "Prescription",
     "PrescriptionItem",
+    "AvCondition",
     "ExerciseTemplate",
     "ExerciseTemplateItem",
     "PostureSession",
@@ -131,6 +134,7 @@ __all__ = [
     "WebhookEvent",
     "SubscriptionInvoice",
     "SubscriptionRefund",
+    "SubscriptionToolPrice",
     "SubscriptionDocumentCounter",
     "StoreToolPage",
     "StoreCategory",

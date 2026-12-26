@@ -444,7 +444,7 @@ async def delete_patient(
         clinic_id = request.state.clinic_id
         user_id = request.state.user_id
         
-        await patient_service.delete_patient(db, clinic_id, id, user_id)
+        await patient_service.delete_patient(db, clinic_id, id, user_id, scope=scope)
         
         await audit_service.log_event(
             clinic_id=clinic_id,

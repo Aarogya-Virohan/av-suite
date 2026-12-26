@@ -5,7 +5,8 @@ what users write").
 
 Suggestions come only from what this clinic's staff already wrote:
 - exercise notes (`prescription_items.note`), split into phrases at commas,
-  semicolons and line breaks;
+  semicolons and line breaks; notes of in-clinic (BLOCKED) rows are left out,
+  they are not advice for home (EL-D-020);
 - patient guidance (`prescriptions.physio_notes`), split into sentences.
 
 Nothing is invented here (D-008). A phrase written more often ranks
@@ -24,7 +25,9 @@ from typing import Iterable, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.exercise import Exercise
 from app.models.prescription import Prescription, PrescriptionItem
+from app.services.exercise_structure import RX_BLOCKED
 
 # How far back to look, and how many to return.
 SCAN_LIMIT = 1000
@@ -95,7 +98,8 @@ async def get_note_suggestions(
         await db.execute(
             select(PrescriptionItem.note, PrescriptionItem.created_at)
             .join(Prescription, Prescription.id == PrescriptionItem.prescription_id)
-            .where(*scope, PrescriptionItem.note.is_not(None))
+            .join(Exercise, Exercise.id == PrescriptionItem.exercise_id)
+            .where(*scope, PrescriptionItem.note.is_not(None), Exercise.rx_mode != RX_BLOCKED)
             .order_by(PrescriptionItem.created_at.desc())
             .limit(SCAN_LIMIT)
         )

@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import List, Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exercise import Exercise
@@ -27,7 +27,11 @@ class GlobalTemplateReadOnly(Exception):
 
 
 def _visible(clinic_id: uuid.UUID):
-    return or_(ExerciseTemplate.clinic_id == clinic_id, ExerciseTemplate.clinic_id.is_(None))
+    # A phase of a ready list is not a template (EL-D-021).
+    return and_(
+        ExerciseTemplate.condition_id.is_(None),
+        or_(ExerciseTemplate.clinic_id == clinic_id, ExerciseTemplate.clinic_id.is_(None)),
+    )
 
 
 async def list_templates(db: AsyncSession, clinic_id: uuid.UUID) -> List[ExerciseTemplate]:
