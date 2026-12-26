@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { instructionPoints } from "@/lib/instruction-points";
 import { cn } from "@/lib/utils";
 
 interface ExpandableTextProps {
@@ -8,10 +9,12 @@ interface ExpandableTextProps {
   className?: string;
 }
 
-/** A short text cut to two lines. Tap it to read all of it, tap again to fold it. */
+/** A short text cut to two lines. Tap it to read all of it, sentence by sentence as
+ *  bullets (EL-D-024), tap again to fold it. */
 export function ExpandableText({ text, defaultExpanded = false, className }: ExpandableTextProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   if (!text) return null;
+  const points = expanded ? instructionPoints(text) : [];
   return (
     <button
       type="button"
@@ -23,7 +26,20 @@ export function ExpandableText({ text, defaultExpanded = false, className }: Exp
         className
       )}
     >
-      {text}
+      {/* Spans, because a list is not allowed inside a button. */}
+      {points.length > 1
+        ? points.map((point, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && " "}
+              <span className="relative block pl-3">
+                <span aria-hidden="true" className="absolute left-0">
+                  •
+                </span>
+                {point}
+              </span>
+            </React.Fragment>
+          ))
+        : text}
     </button>
   );
 }

@@ -33,7 +33,7 @@ describe('exercise card description on a phone', () => {
     const html = renderToStaticMarkup(<ExpandableText text={exercise.instructions} defaultExpanded />);
     expect(html).toContain('aria-expanded="true"');
     expect(html).not.toContain('line-clamp-2');
-    expect(html).toContain(exercise.instructions);
+    expect(html.replace(/<span aria-hidden="true"[^>]*>•<\/span>|<[^>]+>/g, '')).toBe(exercise.instructions);
   });
 
   it('shows no description button when there is no description', () => {
