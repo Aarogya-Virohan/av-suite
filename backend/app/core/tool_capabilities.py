@@ -27,6 +27,7 @@ TOOL_KEYS: tuple[str, ...] = (
     "psycho-social-screening",
     "exercise-library",
     "posture-tool",
+    "ai-assistant",
 )
 
 # The key whose row is the switch.
@@ -35,6 +36,7 @@ TOOL_GATE: Mapping[str, str] = MappingProxyType(
         "exercise-library": "exercises.view",
         "posture-tool": "posture.view",
         "psycho-social-screening": "screening.assign",
+        "ai-assistant": "assistant.use",
     }
 )
 
@@ -53,6 +55,7 @@ _EXERCISE_LIBRARY: Mapping[str, str] = MappingProxyType(
 )
 _POSTURE: Mapping[str, str] = MappingProxyType({"posture.view": "all", "posture.create": "all"})
 _SCREENING: Mapping[str, str] = MappingProxyType({"screening.assign": "all"})
+_AI_ASSISTANT: Mapping[str, str] = MappingProxyType({"assistant.use": "all"})
 
 # Keys the switch decides alone.
 BUNDLES: Mapping[str, Mapping[str, str]] = MappingProxyType(
@@ -60,6 +63,7 @@ BUNDLES: Mapping[str, Mapping[str, str]] = MappingProxyType(
         "exercise-library": _EXERCISE_LIBRARY,
         "posture-tool": _POSTURE,
         "psycho-social-screening": _SCREENING,
+        "ai-assistant": _AI_ASSISTANT,
     }
 )
 

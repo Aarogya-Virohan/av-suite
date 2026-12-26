@@ -23,7 +23,7 @@ from app.models.user_permission import UserPermission
 from app.services.product_entitlements import ensure_canonical_products
 
 API = settings.API_V1_PREFIX
-TOOLS = ["psycho-social-screening", "exercise-library", "posture-tool"]
+TOOLS = ["psycho-social-screening", "exercise-library", "posture-tool", "ai-assistant"]
 
 
 async def register(client: AsyncClient, name: str = "L2 Clinic") -> tuple[uuid.UUID, dict, str]:
@@ -163,7 +163,7 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     res = await staff(client, headers, tools=["exercise-library", "posture-tool"])
     assert res.status_code == 201, res.text
     data = res.json()["data"]
-    assert data["tools"] == {"psycho-social-screening": False, "exercise-library": True, "posture-tool": True}
+    assert data["tools"] == {"psycho-social-screening": False, "exercise-library": True, "posture-tool": True, "ai-assistant": False}
 
     uid = uuid.UUID(data["id"])
     rows = {p.capability_key: p.scope.value for p in (await db_session.scalars(
@@ -183,11 +183,12 @@ async def test_create_with_tools_grants_bundle_and_reads_back(client: AsyncClien
     assert owner["tools"]["exercise-library"] is True
 
     got = (await client.get(f"{API}/users/{uid}/tools", headers=headers)).json()["data"]
-    assert got["available"] == {t: True for t in TOOLS}
+    assert got["available"] == {t: t != "ai-assistant" for t in TOOLS}
     assert got["labels"] == {
         "psycho-social-screening": "Psychosocial Screening",
         "exercise-library": "Exercise Library",
         "posture-tool": "Posture Analysis",
+        "ai-assistant": "Assistant",
     }
 
 
@@ -199,7 +200,7 @@ async def test_put_tools_replaces_and_unchecks(client: AsyncClient, db_session: 
 
     res = await client.put(f"{API}/users/{uid}/tools", json={"tools": ["psycho-social-screening"]}, headers=headers)
     assert res.status_code == 200, res.text
-    assert res.json()["data"]["tools"] == {"psycho-social-screening": True, "exercise-library": False, "posture-tool": False}
+    assert res.json()["data"]["tools"] == {"psycho-social-screening": True, "exercise-library": False, "posture-tool": False, "ai-assistant": False}
 
     res = await client.put(f"{API}/users/{uid}/tools", json={"tools": []}, headers=headers)
     assert res.json()["data"]["tools"] == {t: False for t in TOOLS}

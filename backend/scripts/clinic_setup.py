@@ -81,7 +81,7 @@ PRESETS: dict[str, dict[str, str]] = {
     "none": {},
 }
 
-# The three tool checkboxes on a user (launch-plan BE-1 / CRM-6).
+# The tool checkboxes on a user (launch-plan BE-1 / CRM-6).
 TOOL_CAPABILITIES: dict[str, dict[str, str]] = {
     "exercise-library": {
         "exercises.view": "all",
@@ -99,12 +99,14 @@ TOOL_CAPABILITIES: dict[str, dict[str, str]] = {
         "screening.view": "all",
         "screening.refer": "all",
     },
+    "ai-assistant": {"assistant.use": "all"},
 }
 # A user tool needs these clinic products enabled.
 TOOL_PRODUCTS: dict[str, tuple[str, ...]] = {
     "exercise-library": ("exercise-library", "exercise-prescription"),
     "posture-tool": ("posture-tool",),
     "psycho-social-screening": ("psycho-social-screening",),
+    "ai-assistant": ("crm",),
 }
 
 

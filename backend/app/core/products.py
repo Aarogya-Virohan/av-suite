@@ -68,6 +68,7 @@ CRM_CAPABILITY_PREFIXES: tuple[str, ...] = (
     "booking.",
     "recyclebin.",
     "analytics.",
+    "assistant.",
 )
 
 PRODUCT_CAPABILITY_PREFIXES: Mapping[str, tuple[str, ...]] = MappingProxyType(

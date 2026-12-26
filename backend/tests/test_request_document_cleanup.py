@@ -344,9 +344,24 @@ def _job(name, calls, *, failed=0, boom=False):
 def test_the_real_job_is_registered():
     assert [j.name for j in daily_jobs.JOBS] == [
         "request_document_cleanup",
+        "aether_cleanup",
         "subscription_reconciliation",
         "login_details_mail",
     ]
+
+
+@pytest.mark.asyncio
+async def test_aether_cleanup_job_invokes_runtime_cleanup(monkeypatch):
+    calls = []
+
+    async def cleanup(*, apply):
+        calls.append(apply)
+        return {"leases": 2, "reservations": 3}
+
+    monkeypatch.setattr(daily_jobs, "cleanup_expired", cleanup)
+    outcome = await next(job for job in daily_jobs.JOBS if job.name == "aether_cleanup").run(True)
+    assert calls == [True]
+    assert outcome.counts == {"leases": 2, "reservations": 3}
 
 
 def test_default_is_a_dry_run_and_apply_is_explicit(monkeypatch):

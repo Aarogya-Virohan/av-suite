@@ -29,6 +29,7 @@ from app.enums.permission import CapabilityScope
 from app.enums.product import EntitlementStatus
 from app.enums.user import UserRole
 from app.models.product import WorkspaceProduct
+from app.models.aether import AetherRuntimeControl
 from app.models.user_permission import UserPermission
 from app.repositories.user_permission import UserPermissionRepository
 from app.schemas.user_permission import UserPermissionCreate
@@ -39,6 +40,7 @@ TOOL_LABELS: Mapping[str, str] = MappingProxyType(
         "psycho-social-screening": "Psychosocial Screening",
         "exercise-library": "Exercise Library",
         "posture-tool": "Posture Analysis",
+        "ai-assistant": "Assistant",
     }
 )
 
@@ -57,6 +59,7 @@ TOOL_PRODUCTS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "exercise-library": ("exercise-library", "exercise-prescription"),
         "posture-tool": ("posture-tool",),
         "psycho-social-screening": ("psycho-social-screening",),
+        "ai-assistant": ("crm",),
     }
 )
 
@@ -96,7 +99,12 @@ async def entitled_tools(db: AsyncSession, clinic_id: UUID) -> dict[str, bool]:
             )
         ).all()
     )
-    return {tool: all(p in enabled for p in TOOL_PRODUCTS[tool]) for tool in TOOL_KEYS}
+    available = {tool: all(p in enabled for p in TOOL_PRODUCTS[tool]) for tool in TOOL_KEYS}
+    assistant_enabled = await db.scalar(
+        select(AetherRuntimeControl.enabled).where(AetherRuntimeControl.id == 1)
+    )
+    available["ai-assistant"] = available["ai-assistant"] and bool(assistant_enabled)
+    return available
 
 
 async def overrides_by_user(

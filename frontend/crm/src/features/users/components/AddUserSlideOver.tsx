@@ -11,7 +11,7 @@ import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
-import { TOOL_KEYS, type ToolKey, useUserTools } from '../tools';
+import { defaultToolsForNewRole, type ToolKey, useUserTools } from '../tools';
 import { type AccessChanges, changesToSend, summarise, useAccessOptions } from '../access';
 import { AccessFields, AccessSummary } from './AccessFields';
 import { ToolCheckboxes } from './ToolCheckboxes';
@@ -54,7 +54,7 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
   // A new role starts from its standard: an admin gets every tool in the plan.
   React.useEffect(() => {
     setAccess({});
-    setTools(role === 'admin' ? TOOL_KEYS.filter((k) => myTools?.available?.[k] === true) : []);
+    setTools(defaultToolsForNewRole(role, myTools?.available));
   }, [role, myTools]);
 
   const context = { role, tools, toolsBefore: [] as ToolKey[], toolsAvailable: myTools?.available };

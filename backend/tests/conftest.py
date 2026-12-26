@@ -7,6 +7,12 @@ import asyncio
 from typing import AsyncGenerator
 import os
 import uuid
+from uuid import uuid4
+from datetime import datetime, timezone
+from sqlalchemy import select
+from app.models.appointment import Appointment
+from app.models.patient import Patient
+from app.models.aether import AetherRuntimeControl
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from app.models.product import (
@@ -38,6 +44,7 @@ from app.core.security import get_password_hash
 from app.models.clinic import Clinic
 from app.models.membership import Membership
 from app.models.user import User
+from app.models.user_permission import UserPermission
 from app.enums.user import UserRole
 from app.core.security import create_access_token
 from app.services.product_entitlements import ensure_crm_entitlement
@@ -162,7 +169,7 @@ async def setup_db(engine, sessionmaker):
             ),
         ]
 
-        session.add_all([admin_user, frontdesk_user, therapist_user, *memberships])
+        session.add_all([admin_user, frontdesk_user, therapist_user, *memberships, AetherRuntimeControl(id=1, enabled=False)])
         await ensure_crm_entitlement(session, clinic_id)
         await session.commit()
 
@@ -171,6 +178,108 @@ async def setup_db(engine, sessionmaker):
     assert_safe_test_database_url(TEST_DATABASE_URL)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+
+
+@pytest.fixture
+async def seeded_patient(db_session: AsyncSession) -> Patient:
+    """Return (or create) a test patient in the seeded clinic."""
+    stmt = select(Clinic).where(Clinic.name == "Aarogya Seeded Test Clinic")
+    clinic = (await db_session.execute(stmt)).scalars().first()
+
+    stmt = select(Patient).where(Patient.first_name == "ApptTest", Patient.last_name == "Patient")
+    pat = (await db_session.execute(stmt)).scalars().first()
+    if not pat:
+        pat = Patient(
+            id=uuid4(),
+            clinic_id=clinic.id,
+            display_number=uuid4().int % 9_000_000_000 + 1,
+            first_name="ApptTest",
+            last_name="Patient",
+            phone="9000000001",
+            gender="male",
+            date_of_birth=datetime(1990, 6, 15).date(),
+        )
+        db_session.add(pat)
+        await db_session.commit()
+    return pat
+
+
+@pytest.fixture
+async def other_therapist(db_session: AsyncSession) -> User:
+    """Return (or create) a second therapist in the seeded clinic."""
+    stmt = select(Clinic).where(Clinic.name == "Aarogya Seeded Test Clinic")
+    clinic = (await db_session.execute(stmt)).scalars().first()
+
+    stmt = select(User).where(User.email == "appt_other_therapist@avtest.com")
+    t = (await db_session.execute(stmt)).scalars().first()
+    if not t:
+        t = User(
+            id=uuid4(),
+            clinic_id=clinic.id,
+            email="appt_other_therapist@avtest.com",
+            password_hash="hash",
+            role="therapist",
+            first_name="Other",
+            last_name="ApptTherapist",
+            phone="9000000002",
+            is_active=True,
+        )
+        db_session.add(t)
+        await db_session.commit()
+    return t
+
+
+@pytest.fixture
+async def appointments(
+    db_session: AsyncSession,
+    seeded_patient: Patient,
+    other_therapist: User,
+) -> tuple[Appointment, Appointment]:
+    """
+    Create two appointments in the seeded clinic:
+      - appt_own  → owned by therapist@avtest.com (the default test therapist)
+      - appt_other → owned by other_therapist
+    Cleans up stale records first, and resets the therapist's explicit overrides.
+    """
+    stmt = select(Clinic).where(Clinic.name == "Aarogya Seeded Test Clinic")
+    clinic = (await db_session.execute(stmt)).scalars().first()
+
+    stmt = select(User).where(User.email == "therapist@avtest.com")
+    therapist = (await db_session.execute(stmt)).scalar_one()
+
+    # Purge leftover appointments for this patient
+    stmt = select(Appointment).where(Appointment.patient_id == seeded_patient.id)
+    for a in (await db_session.execute(stmt)).scalars().all():
+        await db_session.delete(a)
+    await db_session.commit()
+
+    appt_own = Appointment(
+        id=uuid4(),
+        clinic_id=clinic.id,
+        patient_id=seeded_patient.id,
+        therapist_id=therapist.id,
+        scheduled_at=datetime.now(timezone.utc),
+        duration_minutes=30,
+    )
+    appt_other = Appointment(
+        id=uuid4(),
+        clinic_id=clinic.id,
+        patient_id=seeded_patient.id,
+        therapist_id=other_therapist.id,
+        scheduled_at=datetime.now(timezone.utc),
+        duration_minutes=30,
+    )
+    db_session.add_all([appt_own, appt_other])
+    await db_session.commit()
+
+    # Reset explicit overrides so role-template defaults apply
+    perms = (await db_session.scalars(select(UserPermission).where(UserPermission.user_id == therapist.id))).all()
+    for permission in perms:
+        await db_session.delete(permission)
+    await db_session.commit()
+
+    return appt_own, appt_other
+
 
 
 @pytest.fixture
