@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app import i18n
 from app.services.pdf_text import label
 from app.services.prescription_pdf import RxDoc, RxItem, _esc, build_prescription_html
 
@@ -68,3 +69,9 @@ def test_the_english_note_is_the_one_the_builder_fills_in() -> None:
     source = RX_PARTS.read_text(encoding="utf-8")
     found = re.search(r'DEFAULT_PHYSIO_NOTES\s*=\s*"([^"]*)"', source)
     assert found and found.group(1) == ENGLISH
+
+
+def test_the_odia_word_is_split_by_one_non_joiner() -> None:
+    text = i18n.texts("or", "pdf")["rx.safety.3"]
+    assert text.count("\u200c") == 1
+    assert "ଝିମ୍\u200cଝିମ୍" in text
