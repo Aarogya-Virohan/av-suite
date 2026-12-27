@@ -184,17 +184,18 @@ const AETHER_OUTCOMES: Record<string, string> = {
   failure: 'Could not complete',
 };
 
-function aetherToolChanges(details: Details): AuditChange[] {
+function aetherToolLabel(details: Details): string | null {
   const toolKey = typeof details.tool_key === 'string' ? details.tool_key : '';
+  return toolKey && Object.hasOwn(AETHER_TOOLS, toolKey) ? AETHER_TOOLS[toolKey] : null;
+}
+
+function aetherToolChanges(details: Details): AuditChange[] {
   const outcome = typeof details.outcome === 'string' ? details.outcome : '';
-  const toolLabel = toolKey
-    ? (Object.hasOwn(AETHER_TOOLS, toolKey) ? AETHER_TOOLS[toolKey] : 'Approved tool')
-    : null;
   const outcomeLabel = outcome
     ? (Object.hasOwn(AETHER_OUTCOMES, outcome) ? AETHER_OUTCOMES[outcome] : 'Recorded')
     : null;
   return [
-    ...fact('Tool', toolLabel),
+    ...fact('Task', aetherToolLabel(details)),
     ...fact('Result', outcomeLabel),
   ];
 }
@@ -525,9 +526,10 @@ export function describeAudit(log: AuditLog): AuditLine {
       log.action === 'aether_tool_execution' ||
       log.action === 'aether.tool_execution'
     ) {
-      heading = 'Assistant used an approved tool';
+      const task = aetherToolLabel(d);
+      heading = 'Assistant activity';
       changes = aetherToolChanges(d);
-      return 'used the assistant with an approved tool';
+      return task ? `used the assistant: ${task}` : 'used the assistant';
     }
     if (log.action === 'export' && (log.entity_type === 'lead' || log.entity_type === 'leads')) {
       const used = (d.filters ?? {}) as Record<string, string | undefined>;

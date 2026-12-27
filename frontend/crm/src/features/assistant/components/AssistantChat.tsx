@@ -22,8 +22,10 @@ import {
   ASSISTANT_DISCLAIMER,
   ASSISTANT_INTENT_OPTIONS,
   ASSISTANT_MESSAGES,
+  assistantMessageLength,
   createAssistantId,
   defaultDateRange,
+  fetchAetherStatus,
   HELP_SECTION_OPTIONS,
   isRequestAborted,
   mapAssistantError,
@@ -47,7 +49,6 @@ export interface AssistantMessage {
   status?: 'sent' | 'failed';
 }
 
-const MAX_MESSAGE_LENGTH = 4000;
 const CHAR_COUNTER_THRESHOLD = 3600;
 
 const INTENT_ICONS: Record<AssistantIntent, React.ElementType> = {
@@ -104,6 +105,7 @@ export function AssistantChat() {
   const [historyToken, setHistoryToken] = useState<string | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [disclaimer, setDisclaimer] = useState<string>(ASSISTANT_DISCLAIMER);
+  const [maxQuestionCharacters, setMaxQuestionCharacters] = useState<number>(1000);
 
   const [intent, setIntent] = useState<AssistantIntent>('help');
   const [section, setSection] = useState<AssistantHelpSection>('appointments');
@@ -131,6 +133,22 @@ export function AssistantChat() {
       abortRef.current?.abort();
       abortRef.current = null;
       inFlightRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAetherStatus()
+      .then((status) => {
+        if (!cancelled && mountedRef.current) {
+          setMaxQuestionCharacters(status.max_question_characters);
+        }
+      })
+      .catch(() => {
+        // Keep the default 1000-character limit if the status endpoint is unreachable.
+      });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -174,8 +192,8 @@ export function AssistantChat() {
       textareaRef.current?.focus();
       return;
     }
-    if (trimmed.length > MAX_MESSAGE_LENGTH) {
-      setValidationMessage('Please shorten your question and try again.');
+    if (assistantMessageLength(trimmed) > maxQuestionCharacters) {
+      setValidationMessage(ASSISTANT_MESSAGES.tooLong);
       textareaRef.current?.focus();
       return;
     }
@@ -234,7 +252,7 @@ export function AssistantChat() {
       const assistantMessage: AssistantMessage = {
         id: createAssistantId(),
         role: 'assistant',
-        text: parsed.text || response.answer,
+        text: parsed.text,
         createdAt: new Date().toISOString(),
         sources: parsed.sources,
       };
@@ -289,7 +307,8 @@ export function AssistantChat() {
 
   const showNewConversation = messages.length > 0 || errorState !== null;
   const describedBy = validationMessage ? `${validationId} ${hintId}` : hintId;
-  const showCharCount = draft.length >= CHAR_COUNTER_THRESHOLD;
+  const draftLength = assistantMessageLength(draft);
+  const showCharCount = draftLength >= CHAR_COUNTER_THRESHOLD;
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
@@ -602,7 +621,7 @@ export function AssistantChat() {
             <FieldLabel htmlFor="assistant-message-input">Your question</FieldLabel>
             {showCharCount && (
               <span className="mb-1.5 text-[11px] tabular-nums text-muted">
-                {draft.length} / {MAX_MESSAGE_LENGTH}
+                {draftLength} / {maxQuestionCharacters}
               </span>
             )}
           </div>
@@ -612,7 +631,6 @@ export function AssistantChat() {
               id="assistant-message-input"
               rows={2}
               value={draft}
-              maxLength={MAX_MESSAGE_LENGTH}
               disabled={isSending || sessionExpired}
               aria-invalid={Boolean(validationMessage)}
               aria-describedby={describedBy}
@@ -653,7 +671,7 @@ export function AssistantChat() {
           )}
 
           <p id={hintId} className="text-xs text-muted">
-            Avoid entering patient names, phone numbers, or other personal identifiers. Press Enter to send, Shift+Enter for a new line.
+            Questions are limited to {maxQuestionCharacters.toLocaleString()} characters; token limits may also apply. Avoid entering patient names, phone numbers, or other personal identifiers. Press Enter to send, Shift+Enter for a new line.
           </p>
         </form>
       </Card>
@@ -674,6 +692,24 @@ export function AssistantNoAccessState() {
         </span>
         <h1 className="font-display text-lg font-bold text-ink">Not part of your access</h1>
         <p className="text-sm text-muted">{ASSISTANT_MESSAGES.noAccess}</p>
+      </Card>
+    </div>
+  );
+}
+
+export function AssistantUnavailableState() {
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <Link href="/dashboard" className={BACK_LINK_CLASS}>
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Back to CRM</span>
+      </Link>
+      <Card className="space-y-3 p-8 text-center">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-info-wash text-info">
+          <Info className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <h1 className="font-display text-lg font-bold text-ink">Assistant unavailable</h1>
+        <p className="text-sm text-muted">{ASSISTANT_MESSAGES.disabled}</p>
       </Card>
     </div>
   );

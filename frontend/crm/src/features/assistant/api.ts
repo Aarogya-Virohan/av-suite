@@ -34,6 +34,8 @@ export interface AssistantSource {
 
 export type AssistantErrorKind =
   | 'disabled'
+  | 'busy'
+  | 'too_long'
   | 'usage_limit'
   | 'rate_limit'
   | 'no_access'
@@ -46,15 +48,29 @@ export interface AssistantErrorInfo {
   resetConversationRequired?: boolean;
 }
 
-/**
- * True only when `/auth/me` explicitly returned `assistant.use: 'none'`.
- * When the key is absent (older backends or before capabilities load), the
- * backend remains the source of truth on every request.
- */
-export function isAssistantExplicitlyDenied(
+export type AssistantAccessState = 'available' | 'no_access' | 'unavailable';
+
+export function assistantAccessState(
   capabilities: Record<string, string> | null | undefined,
-): boolean {
-  return !!capabilities && 'assistant.use' in capabilities && capabilities['assistant.use'] === 'none';
+  available?: boolean | null,
+): AssistantAccessState {
+  const permission = capabilities?.['assistant.use'];
+  if (permission !== 'all' && permission !== 'own') return 'no_access';
+  return available === true ? 'available' : 'unavailable';
+}
+
+/** Counts Unicode code points, matching Python's string length validation. */
+export function assistantMessageLength(message: string): number {
+  return Array.from(message).length;
+}
+
+export interface AetherStatusResponse {
+  max_question_characters: number;
+}
+
+export async function fetchAetherStatus(): Promise<AetherStatusResponse> {
+  const response = await apiClient.get<AetherStatusResponse>('/aether/status');
+  return response.data;
 }
 
 export const ASSISTANT_DISCLAIMER =
@@ -62,6 +78,8 @@ export const ASSISTANT_DISCLAIMER =
 
 export const ASSISTANT_MESSAGES = {
   disabled: 'The assistant is currently unavailable. Please try again later.',
+  busy: 'The assistant is temporarily unavailable. Please try again shortly.',
+  tooLong: 'Your question exceeds the supported length. Please shorten it and try again.',
   usageLimit: 'Your clinic has reached its assistant usage limit. Please contact your clinic administrator.',
   rateLimit: 'Please wait a moment before sending another request.',
   noAccess: "You don't have access to the assistant. Please ask your clinic administrator.",
@@ -210,7 +228,37 @@ export function parseAssistantAnswer(
     body = [before, leftover.join('\n')].filter(Boolean).join('\n\n');
   }
 
-  return { text: body, sources };
+  return { text: normalizeAssistantMarkdown(body), sources };
+}
+
+function normalizeAssistantMarkdown(text: string): string {
+  return text
+    .replace(/```[^\n]*\n?/g, '')
+    .replace(/```/g, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+    .replace(/__([\s\S]*?)__/g, '$1')
+    .replace(/~~([\s\S]*?)~~/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '$1')
+    .replace(/(?<!_)_([^_\n]+)_(?!_)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}>\s?/gm, '')
+    .replace(/^\s*[-+*]\s+/gm, '• ')
+    .replace(/^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/gm, '')
+    .replace(/^\s*\|(.+)\|\s*$/gm, (_, row: string) =>
+      row
+        .split('|')
+        .map((cell) => cell.trim())
+        .join(' · '),
+    )
+    .replace(/\*{1,3}|~{2,}|`{1,3}/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
@@ -232,6 +280,14 @@ export function mapAssistantError(error: unknown): AssistantErrorInfo {
         ? err.message
         : '';
   const lower = rawDetail.toLowerCase();
+
+  if (status === 413) {
+    return { kind: 'too_long', message: ASSISTANT_MESSAGES.tooLong };
+  }
+
+  if (lower.includes('busy') || lower.includes('temporarily unavailable')) {
+    return { kind: 'busy', message: ASSISTANT_MESSAGES.busy };
+  }
 
   if (status === 429) {
     if (lower.includes('usage limit') || lower.includes('question limit') || lower.includes('budget')) {

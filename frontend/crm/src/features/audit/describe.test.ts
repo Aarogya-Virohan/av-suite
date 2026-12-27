@@ -169,10 +169,10 @@ describe('audit rows in plain language', () => {
       outcome: 'success',
       request_id: ID,
     }));
-    expect(byUnderscore.heading).toBe('Assistant used an approved tool');
-    expect(byUnderscore.action).toBe('used the assistant with an approved tool');
+    expect(byUnderscore.heading).toBe('Assistant activity');
+    expect(byUnderscore.action).toBe('used the assistant: Research lookup');
     expect(byUnderscore.changes).toEqual([
-      { label: 'Tool', after: 'Research lookup' },
+      { label: 'Task', after: 'Research lookup' },
       { label: 'Result', after: 'Completed' },
     ]);
     expect(JSON.stringify(byUnderscore)).not.toMatch(UUID);
@@ -182,9 +182,10 @@ describe('audit rows in plain language', () => {
       outcome: 'refused',
       request_id: ID,
     }));
-    expect(byBackendAction.heading).toBe('Assistant used an approved tool');
+    expect(byBackendAction.heading).toBe('Assistant activity');
+    expect(byBackendAction.action).toBe('used the assistant: Appointments overview');
     expect(byBackendAction.changes).toEqual([
-      { label: 'Tool', after: 'Appointments overview' },
+      { label: 'Task', after: 'Appointments overview' },
       { label: 'Result', after: 'Declined' },
     ]);
     expect(JSON.stringify(byBackendAction)).not.toMatch(UUID);
@@ -194,9 +195,9 @@ describe('audit rows in plain language', () => {
       outcome: `provider_timeout ${ID}`,
       request_id: ID,
     }));
-    expect(unknown.heading).toBe('Assistant used an approved tool');
+    expect(unknown.heading).toBe('Assistant activity');
+    expect(unknown.action).toBe('used the assistant');
     expect(unknown.changes).toEqual([
-      { label: 'Tool', after: 'Approved tool' },
       { label: 'Result', after: 'Recorded' },
     ]);
     expect(JSON.stringify(unknown)).not.toMatch(UUID);
@@ -208,7 +209,6 @@ describe('audit rows in plain language', () => {
       request_id: ID,
     }));
     expect(prototypeKey.changes).toEqual([
-      { label: 'Tool', after: 'Approved tool' },
       { label: 'Result', after: 'Recorded' },
     ]);
 
@@ -217,8 +217,13 @@ describe('audit rows in plain language', () => {
       outcome: 503,
       request_id: ID,
     }));
-    expect(malformed.heading).toBe('Assistant used an approved tool');
+    expect(malformed.heading).toBe('Assistant activity');
+    expect(malformed.action).toBe('used the assistant');
     expect(malformed.changes).toEqual([]);
     expect(JSON.stringify(malformed)).not.toMatch(UUID);
+
+    const missing = describeAudit(log('aether_tool_execution', 'assistant_tool'));
+    expect(missing.action).toBe('used the assistant');
+    expect(missing.changes).toEqual([]);
   });
 });

@@ -2,19 +2,19 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Loader2, Lock, MessageSquareText } from 'lucide-react';
+import { Loader2, MessageSquareText } from 'lucide-react';
 import { AuthGuard } from '../../components/auth/AuthGuard';
 import { HomeShell } from '../../components/home/HomeShell';
 import { HomeTiles } from '../../components/home/HomeTiles';
 import { UpdatesBox } from '../../components/home/UpdatesBox';
 import { AddTools } from '../../components/home/AddTools';
-import { Card, PageHeader } from '../../components/ui/brand';
+import { PageHeader } from '../../components/ui/brand';
 import { useAuthStore } from '../../store';
-import { TOOL_STATE_TEXT, useEnabledProducts } from '../../features/hub/tools';
+import { useEnabledProducts } from '../../features/hub/tools';
 import { crmKnownMissing, homeTiles } from '../../features/hub/home';
-import { isAssistantExplicitlyDenied } from '../../features/assistant/api';
+import { assistantAccessState } from '../../features/assistant/api';
 
-function AssistantHubTile({ disabled }: { disabled: boolean }) {
+function AssistantHubTile() {
   const body = (
     <>
       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-grove-wash text-grove">
@@ -25,27 +25,9 @@ function AssistantHubTile({ disabled }: { disabled: boolean }) {
         <span className="mt-0.5 block text-[13px] text-muted">
           Clinic guidance, research summaries and schedule overview
         </span>
-        {disabled && (
-          <span className="mt-1.5 flex items-center gap-1 text-xs font-medium text-ink-2">
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            {TOOL_STATE_TEXT['no-access']}
-          </span>
-        )}
       </span>
     </>
   );
-
-  if (disabled) {
-    return (
-      <Card
-        data-tool="assistant"
-        aria-disabled="true"
-        className="flex min-h-[72px] cursor-not-allowed items-center gap-4 p-4 opacity-60"
-      >
-        {body}
-      </Card>
-    );
-  }
 
   return (
     <Link
@@ -65,8 +47,10 @@ function HomeContent() {
   // Wait until the plan is known (or the request failed) so tiles do not flicker.
   const known = !isPending || isError;
   const tiles = homeTiles(enabledProducts, capabilities);
-  const showAssistant = known && !crmKnownMissing(enabledProducts);
-  const assistantDenied = isAssistantExplicitlyDenied(capabilities);
+  const showAssistant =
+    known &&
+    !crmKnownMissing(enabledProducts) &&
+    assistantAccessState(capabilities) === 'available';
 
   return (
     <HomeShell>
@@ -84,7 +68,7 @@ function HomeContent() {
             Assistant
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <AssistantHubTile disabled={assistantDenied} />
+            <AssistantHubTile />
           </div>
         </section>
       )}
