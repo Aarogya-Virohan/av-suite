@@ -402,6 +402,23 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-026] The app's starting note in the patient's language, four renamed exercises, one Odia word
+
+- **Date**: 2026-12-27
+- **Decision**:
+  1. The note the app fills in for a new prescription prints in the patient's language (`rx.defaultGuidance`, 18 languages) while it is left as it is; extra spaces and line breaks do not count. Any other note prints as written.
+  2. The stored note and the builder screen stay English. An older prescription with the untouched note prints it translated when its PDF is made again.
+  3. The 17 translation files are replaced: 4 lines each, for Glute bridge, Upper trapezius stretch, Cat-camel and Wall push-up. They change nothing until the loader is run for a language.
+  4. The Odia safety point "rx.safety.3" has a zero width non-joiner inside one word.
+- **Why**:
+  1. The starting note printed in English on every PDF.
+  2. The four exercises have new English names in production, so their translations were not loaded.
+  3. Without the non-joiner the letters of that word print stacked.
+- **Rollback**: revert the merge. No database step.
+- **Affected Files**: `prescription_pdf.py`, `app/i18n/locales/*/pdf.json`, `app/i18n/TRANSLATORS.md`, `app/scripts/exercise_translations/*.jsonl`, tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -426,4 +443,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-27 (EL-D-025) | Branch: feat/el-lang*
+*Last updated: 2026-12-27 (EL-D-026) | Branch: feat/el-small*

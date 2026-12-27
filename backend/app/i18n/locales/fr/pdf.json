@@ -1,6 +1,7 @@
 {
   "rx.title": "Programme d'exercices à domicile",
   "rx.guidance": "Conseils du thérapeute",
+  "rx.defaultGuidance": "Suivez attentivement les consignes de séries et de répétitions. Contactez-nous si vous ressentez une gêne aiguë.",
   "rx.safety": "Sécurité",
   "rx.sets": "Séries",
   "rx.reps": "Répétitions",

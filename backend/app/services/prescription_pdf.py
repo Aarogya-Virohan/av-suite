@@ -618,6 +618,14 @@ def card_image_height_mm(per_page: int) -> float:
     return _CARD_H_MM[per_page] - 2 * _CARD_PAD_MM
 
 
+def _guidance(doc: RxDoc) -> str | None:
+    """The app's own starting note prints in the patient's language; every other note prints as written."""
+    note = doc.physio_notes
+    if doc.lang != "en" and " ".join((note or "").split()) == label("rx.defaultGuidance", "en"):
+        return label("rx.defaultGuidance", doc.lang)
+    return note
+
+
 def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
     per_page = per_page or EXERCISES_PER_PAGE
     if per_page not in _CARD_H_MM:
@@ -633,10 +641,11 @@ def build_prescription_html(doc: RxDoc, per_page: int | None = None) -> str:
     )
     card_h = _CARD_H_MM[per_page]
     img_h = card_image_height_mm(per_page)
+    guidance = _guidance(doc)
     notes = (
         f'<div class="guidance"><p class="strip">{_esc(label("rx.guidance", doc.lang))}</p>'
-        f'<p{block_dir(doc.physio_notes, doc.lang)}>{_esc(doc.physio_notes)}</p></div>'
-        if doc.physio_notes
+        f'<p{block_dir(guidance, doc.lang)}>{_esc(guidance)}</p></div>'
+        if guidance
         else ""
     )
 
