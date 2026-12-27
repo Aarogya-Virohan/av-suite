@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Exercise, PatientGender } from "@/types/exercise";
 import { Camera, Check, Tags, ImageOff, Lock, Maximize2, Play, Plus, Stethoscope, Users } from "lucide-react";
 import { ImageViewer } from "@/components/library/ImageViewer";
-import { ExpandableText } from "@/components/library/ExpandableText";
+import { InstructionText } from "@/components/library/InstructionText";
 import { cn } from "@/lib/utils";
 import { displayTitle } from "@/lib/displayTitle";
 import { pictureCandidates } from "@/lib/exerciseImage";
@@ -61,7 +61,7 @@ export function ExerciseCard({
   );
 
   return (
-    <article className="group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3.5 gap-y-1 rounded-2xl border border-line bg-card p-3 shadow-card transition-colors hover:border-grove/30">
+    <article className="group grid grid-cols-[auto_minmax(0,1fr)] sm:grid-rows-[auto_1fr] items-start gap-x-3.5 gap-y-1 rounded-2xl border border-line bg-card p-3 shadow-card transition-colors hover:border-grove/30">
       <div className="grid h-[92px] sm:row-span-2 w-[132px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line-soft bg-white sm:h-[104px] sm:w-[148px]">
         {showImage && libraryUrl ? (
           zoomButton(libraryUrl, () => setFailed((seen) => [...seen, libraryUrl]))
@@ -164,7 +164,7 @@ export function ExerciseCard({
         </div>
       </div>
       {/* Full width under the picture on phones; beside it from sm up. */}
-      <ExpandableText text={exercise.instructions} className="col-span-2 sm:col-span-1 sm:col-start-2" />
+      <InstructionText text={exercise.instructions} className="col-span-2 sm:col-span-1 sm:col-start-2" />
       {viewing && viewerSrc && (
         <ImageViewer src={viewerSrc} title={exercise.name} onClose={() => setViewing(false)} />
       )}
