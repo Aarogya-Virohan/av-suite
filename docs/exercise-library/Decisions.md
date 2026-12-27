@@ -379,10 +379,26 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
   - One point, or a text with its own list marks: shown as before.
   - A translation may have another number of points than its English.
   - PDF: a list in the home cards, for library and clinic exercises. Text stays 9.5pt. A list needs more lines, so cards with a list have tighter spacing: indent 3.2mm, list margin 1.4mm, line height 1.35, dose table margin 2mm, note margin 1.2mm. A card without a list, the safety list, notes, guidance and the in-clinic part stay as they were.
-  - Exercise Library: folded as before, open as bullets. The text sits in a button, where a list is not valid HTML, so the points are spans.
+  - Exercise Library: folded as before, open as bullets. The text sits in a button, where a list is not valid HTML, so the points are spans. (This point is replaced by EL-D-025.)
 - **Open**: with some mixes of long texts and notes a prescription can still take one page more, with others one page less. A PDF that is already stored keeps its paragraphs until it is generated again (as EL-L-19).
 - **Rollback**: `git revert -m 1 <merge>`. No data changes.
 - **Affected Files**: `app/services/instruction_points.py`, `prescription_pdf.py`, `src/lib/instruction-points.ts`, `src/components/library/ExpandableText.tsx`, tests
+
+---
+
+## [EL-D-025] Instructions always open in the list, translation files in the repo, Odia font
+
+- **Date**: 2026-12-27
+- **Decision**:
+  1. Exercise Library list: the instructions always show in full, as a real list when there are two or more points (`InstructionText.tsx`), without a tap. One point, or a text with its own list marks, shows as written with its line breaks. Replaces the folded text of EL-D-024.
+  2. The translation files for 17 languages are in `backend/app/scripts/exercise_translations/`. They change nothing until the loader is run for a language.
+  3. The backend image takes Noto Sans Oriya 2.007 from `backend/fonts/noto/` (with its licence, OFL.txt) in place of Debian's 2.000 files of the same names.
+- **Why**:
+  1. The text was cut to two lines and bullets showed only after a tap. Nobody knew the tap, and long texts lost their end, even a line that tells the patient when to stop.
+  2. So that each language can be loaded later from a reviewed commit.
+  3. Version 2.000 prints the vowel sign after a joined letter in the wrong place, in almost every sentence.
+- **Rollback**: revert the merge. A language that is already loaded is taken out with `python -m app.scripts.load_exercise_translations ... --lang <code> --remove --apply`. The loader was there before this change and it needs no file to remove, so this works before or after the revert.
+- **Affected Files**: `InstructionText.tsx`, `ExerciseCard.tsx`, tests (`ExpandableText.tsx` removed), `app/scripts/exercise_translations/*.jsonl`, `backend/fonts/noto/`, `backend/Dockerfile`
 
 ---
 
@@ -410,4 +426,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-26 (EL-D-024) | Branch: feat/el-bullets*
+*Last updated: 2026-12-27 (EL-D-025) | Branch: feat/el-lang*

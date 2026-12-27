@@ -2,7 +2,6 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ExerciseCard } from './ExerciseCard';
-import { ExpandableText } from './ExpandableText';
 import type { Exercise } from '@/types/exercise';
 
 const exercise: Exercise = {
@@ -21,27 +20,21 @@ const exercise: Exercise = {
 const card = (e: Exercise) =>
   renderToStaticMarkup(<ExerciseCard exercise={e} isAdded={false} onAdd={() => {}} />);
 
-describe('exercise card description on a phone', () => {
-  it('shows the description cut to two lines, as a button that can open it', () => {
+describe('exercise card instructions', () => {
+  it('shows every sentence as its own list item', () => {
     const html = card(exercise);
-    expect(html).toContain(exercise.instructions);
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>/);
-    expect(html).toContain('line-clamp-2');
+    expect(html).toContain('<li>Lie on your back with knees bent.</li>');
+    expect(html).toContain('<li>Lift your hips slowly, hold, then lower back down with control.</li>');
   });
 
-  it('shows the whole description, with no line cut, once opened', () => {
-    const html = renderToStaticMarkup(<ExpandableText text={exercise.instructions} defaultExpanded />);
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).not.toContain('line-clamp-2');
-    expect(html.replace(/<span aria-hidden="true"[^>]*>•<\/span>|<[^>]+>/g, '')).toBe(exercise.instructions);
+  it('cuts no line and needs no tap', () => {
+    const html = card(exercise);
+    expect(html).not.toContain('line-clamp');
+    expect(html).not.toContain('aria-expanded');
   });
 
-  it('shows no description button when there is no description', () => {
-    expect(card({ ...exercise, instructions: '' })).not.toContain('aria-expanded');
-  });
-
-  it('keeps the tap area at least 40 px high', () => {
-    expect(card(exercise)).toMatch(/aria-expanded="false"[^>]*class="[^"]*min-h-10/);
+  it('shows nothing when there are no instructions', () => {
+    expect(card({ ...exercise, instructions: '' })).not.toMatch(/<(ul|li|p)\b/);
   });
 });
 
