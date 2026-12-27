@@ -1,6 +1,7 @@
 {
   "rx.title": "Programa de ejercicios en casa",
   "rx.guidance": "Indicaciones del terapeuta",
+  "rx.defaultGuidance": "Siga con atención las indicaciones de series y repeticiones. Póngase en contacto si siente una molestia aguda.",
   "rx.safety": "Seguridad",
   "rx.sets": "Series",
   "rx.reps": "Repeticiones",

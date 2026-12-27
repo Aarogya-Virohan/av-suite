@@ -878,7 +878,7 @@ async def test_list_filters_and_pages(desk, shop, fake):
     await desk.ok(back)
     listed = await desk.list(page_size=2)
     assert listed["meta"]["page_size"] == 2 and listed["meta"]["total"] >= 2
-    dates = [p["date"] for p in (await desk.list(page_size=100))["data"]]
+    dates = [datetime.fromisoformat(p["date"]) for p in (await desk.list(page_size=100))["data"]]
     assert dates == sorted(dates, reverse=True)
     [found] = (await desk.list(clinic=clinic.name.upper()))["data"]
     assert found["id"] == str(payment.id) and found["clinic_name"] == clinic.name

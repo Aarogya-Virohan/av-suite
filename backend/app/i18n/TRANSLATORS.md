@@ -229,10 +229,11 @@ limit for buttons.
 
 ### PDF documents (`pdf.json`)
 
-The exercise prescription and the posture report are written in the patient's language. All numbers, dates and phone numbers stay in digits 0-9 in every language. Only the fixed labels are here. Names and instructions of the library exercises come from the table `exercise_translations` (EL-D-023); without a translation there they print in English. A clinic's own exercises and its notes stay as the clinic wrote them.
+The exercise prescription and the posture report are written in the patient's language. All numbers, dates and phone numbers stay in digits 0-9 in every language. Only the fixed labels are here. Names and instructions of the library exercises come from the table `exercise_translations` (EL-D-023); without a translation there they print in English. A clinic's own exercises and its notes stay as the clinic wrote them. The one exception is the starting note the app fills in for a new prescription (`rx.defaultGuidance`): left untouched, it prints in the patient's language.
 
 * `rx.title`: Exercise prescription PDF. English: "Home Exercise Programme"
 * `rx.guidance`: Exercise prescription PDF. English: "Therapist guidance"
+* `rx.defaultGuidance`: The starting therapist note of the exercise prescription, printed when it is left unchanged. English: "Please follow sets and reps instructions carefully. Reach out if you feel acute discomfort."
 * `rx.safety`: Exercise prescription PDF. English: "Safety"
 * `rx.sets`: Exercise prescription PDF. English: "Sets"
 * `rx.reps`: Exercise prescription PDF. English: "Reps"
