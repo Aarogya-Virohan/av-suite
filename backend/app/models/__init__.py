@@ -14,6 +14,7 @@ from app.models.patient import Patient, PatientStatus
 from app.models.exercise import Exercise
 from app.models.exercise_photo import ExercisePhoto
 from app.models.exercise_image import ExerciseImage
+from app.models.exercise_translation import ExerciseTranslation
 from app.models.exercise_category import ExerciseCategory, exercise_category_links
 from app.models.prescription import Prescription, PrescriptionItem
 from app.models.av_condition import AvCondition
@@ -93,6 +94,7 @@ __all__ = [
     "Exercise",
     "ExercisePhoto",
     "ExerciseImage",
+    "ExerciseTranslation",
     "ExerciseCategory",
     "exercise_category_links",
     "Prescription",

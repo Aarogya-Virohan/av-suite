@@ -346,6 +346,46 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-023] Exercise texts in the patient's language on the prescription PDF
+
+- **Date**: 2026-12-25
+- **Context**: A patient with another preferred language gets the prescription PDF in that language, but exercise names, instructions and body parts were still English. A wrong instruction can hurt a patient, so in every doubt the English prints.
+- **Decision**:
+  - Revision `exttr20261225` (after `elfix20261224`): table `exercise_translations` (row level security on, no policy), one row per exercise and language. It starts empty. The app only reads it and never calls an AI service.
+  - `source_hash` is the sha256 of the English title and description, by one function (`app/services/exercise_text_hash.py`, standard library only) that the PDF, the loader and the translation tool share. An empty description and a missing one are the same.
+  - PDF, any language but English: one query for the global exercises of the prescription. A translation prints only when its `source_hash` fits today's English text and it has instructions whenever the English has them; when the English has none, only the name is used. Everything else prints in English. So a corrected English text switches its old translations off by itself.
+  - The translated name stands first, the English name small below it (also in the in-clinic row), left out when both are the same. The photo line has the translated name only.
+  - Body parts are fixed labels (`rx.part.*`, 27 values of the library and "General") in all 18 languages. An unknown value prints as stored.
+  - A clinic's own exercise prints as written: name, instructions and the body part the clinic gave it.
+  - With at least one translated exercise, one small line closes the PDF: "Exercise texts were translated automatically. If something is unclear, ask your physiotherapist." It never says that a person checked the texts.
+  - An error while the translations are read is logged with its kind only. The read runs in a savepoint, so English prints and the PDF is saved.
+  - An English PDF keeps its HTML byte for byte and makes no query. With an empty table the only change in other languages is the body part.
+  - Three cards still fit on a page for usual text lengths; a card grows with a longer text, and then fewer fit. The text is never made smaller.
+  - Loader `app/scripts/load_exercise_translations.py`: target check of `scripts/safety.py`, `--lang` needed, dry run by default, `--apply` writes in one transaction. Format: `app/scripts/exercise_translations/README.md`. A file with any broken line, an empty name or an id twice is refused as a whole. A line for an unknown exercise, a clinic's own one, another English text or without needed instructions is left out and listed.
+- **Open**: a PDF that is already stored keeps its texts until it is generated again (as EL-L-19). Therapist notes and guidance print as typed.
+- **Rollback**: one language: `--lang <code> --remove --apply`, no release needed. Whole change: first `alembic downgrade elfix20261224` while this code is deployed (the PDF then prints English), then `git revert -m 1 <merge>`.
+- **Affected Files**: `backend/alembic/versions/20261225_exercise_translations.py`, `app/models/exercise_translation.py`, `app/services/exercise_text_hash.py`, `exercise_translations.py`, `prescription_service.py`, `prescription_pdf.py`, `app/i18n/locales/*/pdf.json`, `TRANSLATORS.md`, `app/scripts/load_exercise_translations.py`, `app/scripts/exercise_translations/`, tests
+
+---
+
+## [EL-D-024] Exercise instructions as bullet points
+
+- **Date**: 2026-12-26
+- **Context**: Instructions are 2 or 3 short sentences in one paragraph. Bullets are easier to read. No 1 2 3, because some sentences are not steps ("Stop if you feel pain").
+- **Decision**:
+  - The text is cut when it is shown. Stored texts, translations and `source_hash` do not change.
+  - One rule, written twice with the same cases in both tests: `backend/app/services/instruction_points.py` and `frontend/exercise-library/src/lib/instruction-points.ts`. Change both together.
+  - A sentence ends at . ! ? । ۔ ؟ followed by white space, or at a line break. No cut after e.g. i.e. approx. vs. etc. no. or a number with a dot, and none before a small letter; this also holds at a line break. A sentence of one word joins the one before it.
+  - One point, or a text with its own list marks: shown as before.
+  - A translation may have another number of points than its English.
+  - PDF: a list in the home cards, for library and clinic exercises. Text stays 9.5pt. A list needs more lines, so cards with a list have tighter spacing: indent 3.2mm, list margin 1.4mm, line height 1.35, dose table margin 2mm, note margin 1.2mm. A card without a list, the safety list, notes, guidance and the in-clinic part stay as they were.
+  - Exercise Library: folded as before, open as bullets. The text sits in a button, where a list is not valid HTML, so the points are spans.
+- **Open**: with some mixes of long texts and notes a prescription can still take one page more, with others one page less. A PDF that is already stored keeps its paragraphs until it is generated again (as EL-L-19).
+- **Rollback**: `git revert -m 1 <merge>`. No data changes.
+- **Affected Files**: `app/services/instruction_points.py`, `prescription_pdf.py`, `src/lib/instruction-points.ts`, `src/components/library/ExpandableText.tsx`, tests
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -370,4 +410,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-25 (EL-D-022) | Branch: feat/el-fix-dec24*
+*Last updated: 2026-12-26 (EL-D-024) | Branch: feat/el-bullets*
