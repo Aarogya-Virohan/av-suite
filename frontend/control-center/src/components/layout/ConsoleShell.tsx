@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3, AppWindow, FileText, Link2, Package } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Menu, ScrollText, ShieldCheck, BarChart3, AppWindow, FileText, Link2, Package, IndianRupee } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { cn } from '@/lib/cn';
@@ -36,6 +36,10 @@ const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
       { label: 'Articles', href: '/marketplace/articles', icon: FileText, permission: 'platform.store.read' },
       { label: 'Links and banners', href: '/marketplace/links', icon: Link2, permission: 'platform.store.read' },
     ],
+  },
+  {
+    label: 'Billing',
+    items: [{ label: 'Payments', href: '/payments', icon: IndianRupee, permission: 'platform.payments.read' }],
   },
   {
     label: 'Governance',

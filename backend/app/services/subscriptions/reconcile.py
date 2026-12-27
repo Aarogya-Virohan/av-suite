@@ -1,5 +1,5 @@
 """Catch up with Razorpay: missed payments, unfinished events, clinics not yet
-created, and old checkouts. Dry run unless apply=True. Returns counts only.
+created, open refunds, and old checkouts. Dry run unless apply=True. Returns counts only.
 One failure never stops the rest. Does nothing while payments are off.
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 
 from app.core.database import AsyncSessionLocal
 from app.models.subscription import CheckoutSession, SubscriptionPayment
-from app.services.subscriptions import checkout, razorpay, replacements, webhooks
+from app.services.subscriptions import checkout, razorpay, refunds, replacements, webhooks
 from app.services.subscriptions.settings import payment_config
 from app.services.subscriptions.settle import EMAIL_TAKEN, _lock, settle
 
@@ -43,6 +43,7 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
         "not_provisioned": 0,
         "old_checkouts": 0,
         "old_to_cancel": 0,
+        "open_refunds": 0,
         "errors": 0,
     }
     if payment_config() is None:
@@ -66,6 +67,12 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
             counts["unprocessed_events"] += 1
             if apply and not await webhooks.process(event_pk):
                 counts["errors"] += 1
+
+    async def open_refunds() -> None:
+        for refund_id in await refunds.unfinished():
+            counts["open_refunds"] += 1
+            if apply:
+                await step(lambda r=refund_id: refunds.finish(r))
 
     async def unfinished() -> None:
         async with AsyncSessionLocal() as db:
@@ -130,7 +137,7 @@ async def reconcile(apply: bool = False) -> dict[str, int]:
             for event_pk in unbought:
                 await step(lambda e=event_pk: replacements.close_unbought(e))
 
-    for part in (recent, events, unfinished, old, replaced):
+    for part in (recent, events, open_refunds, unfinished, old, replaced):
         await step(part)
     logger.info(
         "Subscription reconciliation (%s): %s",
