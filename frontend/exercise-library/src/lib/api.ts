@@ -476,7 +476,7 @@ export function saveBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-// --------------------------------------------------------------- templates (EL-D-009)
+// ------------------------------------- saved lists, "templates" in the API (EL-D-009, EL-D-027)
 
 export interface TemplateItem {
   id: string;
@@ -514,6 +514,14 @@ export async function fetchTemplates(): Promise<ExerciseTemplate[]> {
 export function createTemplate(template: TemplatePayload): Promise<ExerciseTemplate> {
   return json<ExerciseTemplate>("/exercise-templates", {
     method: "POST",
+    body: JSON.stringify(template),
+  });
+}
+
+/** Replace a list's name, description and exercises. */
+export function updateTemplate(id: string, template: TemplatePayload): Promise<ExerciseTemplate> {
+  return json<ExerciseTemplate>(`/exercise-templates/${id}`, {
+    method: "PUT",
     body: JSON.stringify(template),
   });
 }
