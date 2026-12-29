@@ -1044,19 +1044,6 @@ class BillingService:
     ) -> Decimal:
         """Calculate total outstanding unpaid balance for a patient or clinic."""
 
-        invoices = await self.invoice_repository.list_invoices(
-            clinic_id=clinic_id,
-            patient_id=patient_id,
+        return await self.invoice_repository.sum_outstanding(
+            clinic_id=clinic_id, patient_id=patient_id
         )
-        total_outstanding = Decimal("0.00")
-        for inv in invoices:
-            if inv.status in (
-                InvoiceStatus.ISSUED,
-                InvoiceStatus.UNPAID,
-                InvoiceStatus.PARTIAL,
-                InvoiceStatus.OVERDUE,
-            ):
-                outstanding = inv.total_amount - inv.paid_amount
-                if outstanding > Decimal("0.00"):
-                    total_outstanding += outstanding
-        return total_outstanding

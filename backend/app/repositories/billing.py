@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import String, cast, func, or_, select
@@ -173,6 +174,22 @@ class InvoiceRepository(BaseRepository[Invoice]):
         )
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
+
+    async def sum_outstanding(self, *, clinic_id: UUID, patient_id: UUID | None = None) -> Decimal:
+        """What is still to be paid on every open invoice (added up by the database, not on one page)."""
+
+        balance = Invoice.total_amount - Invoice.paid_amount
+        statement = select(func.coalesce(func.sum(balance), 0)).where(
+            Invoice.status.in_((
+                InvoiceStatus.ISSUED, InvoiceStatus.UNPAID, InvoiceStatus.PARTIAL, InvoiceStatus.OVERDUE,
+            )),
+            balance > 0,
+            Invoice.deleted_at.is_(None),
+        )
+        if patient_id is not None:
+            statement = statement.where(Invoice.patient_id == patient_id)
+        statement = self._apply_clinic_scope(statement, clinic_id)
+        return Decimal(await self.session.scalar(statement) or 0).quantize(Decimal("0.01"))
 
     async def get_by_id_with_items(
         self,
