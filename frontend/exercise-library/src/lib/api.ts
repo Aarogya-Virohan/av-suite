@@ -1,5 +1,6 @@
 import { Exercise, ExercisePhoto, GenderImages, Patient, PatientGender, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
 import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
+import { IDEMPOTENCY_HEADER, answerLeavesOpen, joinSame, startSave } from "./api-errors-once";
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
 import { filenameFromDisposition } from "@/lib/download-name";
@@ -144,9 +145,26 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
+
+  // BT-B5, BT-B6: a double click is sent once, a repeated save carries the key of the first one.
+  const method = init.method ?? "GET";
+  const text = init.body === undefined || init.body === null ? "" : typeof init.body === "string" ? init.body : null;
   let response: Response;
   try {
-    response = await fetch(`${API}${path}`, { ...init, headers });
+    response = (
+      await joinSame(method, path, text, token, async () => {
+        const save = startSave(method, path, text, token);
+        if (save) headers.set(IDEMPOTENCY_HEADER, save.key);
+        try {
+          const answer = await fetch(`${API}${path}`, { ...init, headers });
+          if (save && (await answerLeavesOpen(answer))) save.lost();
+          return answer;
+        } catch (err) {
+          save?.lost();
+          throw err;
+        }
+      })
+    ).clone();
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw networkError();

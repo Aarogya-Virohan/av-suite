@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { UserRole } from '../types/api';
 import { getStoredToken, parseJwt, clearStoredTokens } from '../lib/auth';
 import { apiClient } from '../lib/api-client';
+import { forgetSaves } from '../lib/api-client-once';
 import { formatPersonName } from '../lib/person-name';
 
 export interface ClinicBranding {
@@ -140,6 +141,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   logout: () => {
     clearStoredTokens();
+    forgetSaves();
     set({
       token: null,
       userId: null,

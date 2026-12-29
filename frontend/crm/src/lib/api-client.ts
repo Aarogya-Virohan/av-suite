@@ -1,5 +1,6 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
 import { getStoredToken, clearStoredTokens } from './auth';
+import { IDEMPOTENCY_HEADER, answerIsUnclear, joinSame, startSave } from './api-client-once';
 import { useAuthStore } from '../store';
 import { asset, redirectToHubLogin } from './hub';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
@@ -39,11 +40,49 @@ export function apiErrorCode(error: unknown): string | undefined {
   return (error as ApiError | null)?.apiErrorCode;
 }
 
+type Config = InternalAxiosRequestConfig & { savesOnce?: boolean };
+
+/** Lowest point of every request: joins a double click, sends the key of a new record (BT-B5, BT-B6). */
+function onceAdapter(send: AxiosAdapter): AxiosAdapter {
+  return (config) => {
+    const method = config.method ?? 'get';
+    const path = axios.getUri({ url: config.url, params: config.params });
+    // Forms with files are not text; they are never joined.
+    const body = config.data === undefined || config.data === null ? '' : typeof config.data === 'string' ? config.data : null;
+    const token = String(config.headers.Authorization ?? '');
+    return joinSame(method, path, body, token, async () => {
+      const save = startSave(method, path, body, token);
+      if (save) config.headers.set(IDEMPOTENCY_HEADER, save.key);
+      try {
+        return await send(config);
+      } catch (err) {
+        const answer = (err as AxiosError<{ detail?: { code?: string } }>).response;
+        if (answerIsUnclear(answer?.status, answer?.data && readCode(answer.data))) save?.lost();
+        throw err;
+      }
+    });
+  };
+}
+
+/** The adapter sees the answer before axios has parsed it. */
+function readCode(data: unknown): string | null {
+  try {
+    const body = (typeof data === 'string' ? JSON.parse(data) : data) as { detail?: { code?: unknown } };
+    return typeof body?.detail?.code === 'string' ? body.detail.code : null;
+  } catch {
+    return null;
+  }
+}
+
 // Interceptor to attach access token
-apiClient.interceptors.request.use((config) => {
+apiClient.interceptors.request.use((config: Config) => {
   const token = getStoredToken();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (!config.savesOnce) {
+    config.savesOnce = true;
+    config.adapter = onceAdapter(axios.getAdapter(config.adapter ?? apiClient.defaults.adapter));
   }
   return config;
 });

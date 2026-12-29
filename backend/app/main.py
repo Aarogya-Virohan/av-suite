@@ -22,7 +22,7 @@ Configuration Sources:
 - API version: settings.API_V1_PREFIX
 """
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +31,7 @@ from app.core.observability import init_sentry
 from app.core.rbac import validate_role_templates
 from app.middleware.clinic_gate import ClinicGateMiddleware
 from app.middleware.commit_before_response import CommitBeforeResponseMiddleware
+from app.middleware.save_once import SavedBefore, SaveOnceMiddleware, claim_save, saved_before_handler
 from app.middleware.server_error import ServerErrorMiddleware
 from app.api.v1.router import api_router
 import logging
@@ -84,6 +85,8 @@ async def _pool_busy_handler(request: Request, exc: SATimeoutError) -> JSONRespo
 
 # SQLAlchemy raises this TimeoutError when the pool has no free connection.
 app.add_exception_handler(SATimeoutError, _pool_busy_handler)
+# BT-B5: a repeated save gets the answer of the first one.
+app.add_exception_handler(SavedBefore, saved_before_handler)
 
 import os
 
@@ -98,6 +101,8 @@ import os
 # add_middleware method se priority order define karte hain
 # Middleware order bottom-up hai (last added = first executed)
 # ClinicGateMiddleware protected routes par token check karta hai
+# SaveOnce stores its answer in the session that CommitBeforeResponse commits, so it is added first.
+app.add_middleware(SaveOnceMiddleware)
 app.add_middleware(CommitBeforeResponseMiddleware)
 app.add_middleware(ClinicGateMiddleware)
 logger.info("ClinicGateMiddleware registered")
@@ -161,7 +166,8 @@ logger.info(f"CORSMiddleware configured with origins: {settings.cors_origins_lis
 # - Modular architecture: Routes separately manage
 app.include_router(
     api_router,
-    prefix=settings.API_V1_PREFIX  # "/api/v1" from settings
+    prefix=settings.API_V1_PREFIX,  # "/api/v1" from settings
+    dependencies=[Depends(claim_save)],
 )
 logger.info(f"API router registered with prefix: {settings.API_V1_PREFIX}")
 
