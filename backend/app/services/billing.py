@@ -12,6 +12,7 @@ from app.services.invoice_pdf import (
     InvoiceLine,
     ReceiptPayment,
     document_number,
+    money,
     render_invoice_pdf,
 )
 from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
@@ -482,11 +483,14 @@ class BillingService:
         await self.invoice_repository.session.commit()
         return loaded_invoice
 
-    async def get_invoice(self, clinic_id: UUID, invoice_id: UUID) -> Invoice:
-        """Retrieve a clinic-scoped invoice."""
+    async def get_invoice(
+        self, clinic_id: UUID, invoice_id: UUID, *, for_update: bool = False
+    ) -> Invoice:
+        """Retrieve a clinic-scoped invoice; for_update locks its row until the commit."""
 
+        lock = {"for_update": True} if for_update else {}
         invoice = await self.invoice_repository.get_by_id_with_items(
-            invoice_id, clinic_id=clinic_id
+            invoice_id, clinic_id=clinic_id, **lock
         )
         if invoice is None:
             raise BillingNotFoundError(
@@ -531,9 +535,10 @@ class BillingService:
         *,
         allow_large_discount: bool = True,
     ) -> Invoice:
-        """Update an invoice for the clinic."""
+        """Update an invoice for the clinic. The payments on it decide what may change (BT-B4)."""
 
-        invoice = await self.get_invoice(clinic_id, invoice_id)
+        # Locked: a payment, a cancel or another change at the same moment waits.
+        invoice = await self.get_invoice(clinic_id, invoice_id, for_update=True)
         update_data = payload.model_dump(exclude_unset=True)
         # Keys the caller actually sent. update_data gains derived keys below
         # (discount_amount from a stored percent), so decisions about what the
@@ -546,6 +551,17 @@ class BillingService:
             # Only drafts can be deleted; moving an issued invoice back to
             # draft would reopen that path for paid or cancelled invoices.
             raise BillingConflictError("An issued invoice cannot be moved back to draft.")
+        wanted_status = update_data.get("status")
+        if wanted_status is not None and invoice.status == InvoiceStatus.CANCELLED:
+            raise BillingConflictError(
+                "This invoice is already cancelled."
+                if wanted_status == InvoiceStatus.CANCELLED
+                else "A cancelled invoice cannot be opened again. Create a new invoice."
+            )
+        if wanted_status == InvoiceStatus.CANCELLED and invoice.paid_amount > Decimal("0.00"):
+            raise BillingConflictError(
+                "Money has been received on this invoice. Void the payments first, then cancel it."
+            )
         if "cancel_reason" in update_data and update_data["cancel_reason"] is not None:
             update_data["cancel_reason"] = update_data["cancel_reason"].strip() or None
 
@@ -553,13 +569,16 @@ class BillingService:
         tax_percent = update_data.get("tax_percent", invoice.tax_percent)
         discount_amount = update_data.get("discount_amount", invoice.discount_amount)
         tax_amount = update_data.get("tax_amount", invoice.tax_amount)
-        if discount_percent is not None:
+        # Amounts are worked out again only when this request sends one of them.
+        # Notes or a cancel must not touch the stored amounts of an old invoice.
+        amounts_sent = bool(sent & {"discount_amount", "discount_percent", "tax_amount", "tax_percent"})
+        if amounts_sent and discount_percent is not None:
             expected = (invoice.subtotal * discount_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if "discount_amount" in update_data and abs(discount_amount - expected) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("discount_amount does not match discount_percent.")
             discount_amount = expected
             update_data["discount_amount"] = expected
-        if tax_percent is not None:
+        if amounts_sent and tax_percent is not None:
             expected = ((invoice.subtotal - discount_amount) * tax_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if "tax_amount" in update_data and abs(tax_amount - expected) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("tax_amount does not match tax_percent.")
@@ -580,8 +599,29 @@ class BillingService:
                 discount_percent,
                 update_data.get("discount_reason", invoice.discount_reason),
             )
-        if any(k in update_data for k in ("discount_amount", "tax_amount", "discount_percent", "tax_percent")):
-            update_data["total_amount"] = invoice.subtotal - discount_amount + tax_amount
+        total_amount = invoice.total_amount
+        if amounts_sent:
+            total_amount = invoice.subtotal - discount_amount + tax_amount
+            update_data["total_amount"] = total_amount
+            if total_amount < Decimal("0.00"):
+                raise BillingValidationError("Total invoice amount cannot be negative.")
+            if total_amount < invoice.paid_amount and total_amount < invoice.total_amount:
+                raise BillingConflictError(
+                    f"{money(invoice.paid_amount)} is already paid on this invoice, so the total "
+                    "cannot be lower than that. Void a payment first."
+                )
+        status_changes = wanted_status is not None and wanted_status != invoice.status
+        if (status_changes or total_amount != invoice.total_amount) and (
+            wanted_status or invoice.status
+        ) not in (InvoiceStatus.CANCELLED, InvoiceStatus.DRAFT):
+            settled = _status_from_payments(
+                total_amount, invoice.paid_amount, wanted_status or invoice.status
+            )
+            if status_changes and settled != wanted_status:
+                raise BillingConflictError(
+                    "The status follows the payments. Record or void a payment to change it."
+                )
+            update_data["status"] = settled
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(

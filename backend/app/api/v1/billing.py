@@ -450,7 +450,8 @@ async def update_invoice(
     """Update an existing invoice for the clinic."""
 
     try:
-        previous = await service.get_invoice(clinic.id, id)
+        # Locked before "before" is read, so the audit row shows what this change replaced.
+        previous = await service.get_invoice(clinic.id, id, for_update=True)
         invoice_fields = (
             "appointment_id", "due_date", "discount_amount", "tax_amount",
             "discount_percent", "tax_percent", "status", "notes",
