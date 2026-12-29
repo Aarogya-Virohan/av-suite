@@ -42,6 +42,8 @@ class PatientDocumentResponse(PatientDocumentBase):
     label: str
     file_type: str
     category: DocumentCategory | None
+    # Stored text is never checked again when it is read.
+    notes: str | None = None
     id: UUID
     clinic_id: UUID
     patient_id: UUID

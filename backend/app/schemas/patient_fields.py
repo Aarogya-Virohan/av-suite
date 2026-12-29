@@ -6,8 +6,8 @@ Two things are built on this base: the staff "Add Patient" schema
 tests/test_patient_form.py fails when Add Patient gets a field the public form
 does not ask for.
 
-No length or range limits live here: PatientRead is built on the same base and
-an old row must stay readable. Limits belong to the input schemas.
+Everything here is for input. What the API sends back (PatientRead) is not built
+on this base, so a stored row stays readable whatever it contains.
 """
 
 from __future__ import annotations

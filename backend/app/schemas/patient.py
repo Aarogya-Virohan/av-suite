@@ -124,9 +124,19 @@ class PatientUpdate(BaseModel):
         return self
 
 
-class PatientRead(PatientBase):
-    # Output is never re-validated (an old row stays readable as typed).
+class PatientRead(BaseModel):
+    # Written out, not built on PatientBase: that base checks input (names, date
+    # of birth, phone), and one stored row that breaks a rule made the whole
+    # list answer 500. Output is never re-validated.
+    first_name: str
+    last_name: str
+    date_of_birth: Optional[date] = None
     phone: Optional[str] = None
+    gender: Optional[Gender] = None
+    chief_complaint: Optional[str] = None
+    referral_source: Optional[str] = None
+    age: Optional[int] = None
+    status: Optional[str] = "active"
     id: uuid.UUID
     clinic_id: uuid.UUID
     display_number: int
