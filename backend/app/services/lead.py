@@ -179,8 +179,13 @@ class LeadService:
     async def update_lead(self, clinic_id: UUID, lead_id: UUID, payload: LeadUpdate) -> Lead:
         """Update lead details or stage."""
 
-        lead = await self.get_lead(clinic_id, lead_id)
+        lead = await self.get_lead(clinic_id, lead_id, lock=True)
         update_data = payload.model_dump(exclude_unset=True)
+        expected = update_data.pop("expected_updated_at", None)
+        if expected is not None and not _same_moment(expected, lead.updated_at):
+            raise LeadChangedElsewhereError(LeadChangedElsewhereError.message)
+        if lead.converted_patient_id is not None and update_data:
+            raise LeadValidationError(CONVERTED_IS_READ_ONLY)
 
         target_stage = update_data.get("stage", lead.stage)
         target_reason = update_data.get("lost_reason", lead.lost_reason)
@@ -219,13 +224,13 @@ class LeadService:
         lead_id: UUID,
         age: int | None = None,
         date_of_birth: date | None = None,
+        first_name: str | None = None,
+        last_name: str | None = None,
     ) -> tuple[Lead, Patient]:
         """Convert a lead into an active patient record in the service layer.
 
         The new patient needs an age or a date of birth (#87 rule, CRM batch 2);
         a lead has neither, so the caller sends one of them."""
-        first_name: str | None = None,
-        last_name: str | None = None,
 
         if age is None and date_of_birth is None:
             raise LeadValidationError(AGE_OR_DOB_REQUIRED)
@@ -247,12 +252,12 @@ class LeadService:
             "status": PatientStatus.ACTIVE,
             "age": age,
             "date_of_birth": date_of_birth,
+            "referral_source": REFERRAL_SOURCE.get(lead.source) if lead.source else None,
         }
         patient = await self.patient_repository.create(patient_data)
 
         updated_lead = await self.lead_repository.update(
             lead,
-            "referral_source": REFERRAL_SOURCE.get(lead.source) if lead.source else None,
             {
                 "stage": LeadStage.CONVERTED,
                 "converted_patient_id": patient.id,

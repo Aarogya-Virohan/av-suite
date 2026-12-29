@@ -9,13 +9,31 @@ from app.enums.lead import LeadStage, LeadSource, LeadLostReason
 from pydantic import model_validator
 
 from app.schemas.age_dob import RequiredAgeOrDob
-from app.utils.phone import OptionalPhoneNumber, PhoneNumber
+from app.utils.phone import INVALID_PHONE_MESSAGE, OptionalPhoneNumber, PhoneNumber
+
+
+LEAD_NAME_MAX = 255
+NAME_MISSING = "Enter a name"
+NAME_TOO_LONG = f"The name can have at most {LEAD_NAME_MAX} letters"
+
+
+def check_lead_name(value: object) -> object:
+    """Typed lead name: outer spaces removed, not empty, not longer than the column."""
+
+    if not isinstance(value, str):
+        return value
+    value = value.strip()
+    if not value:
+        raise ValueError(NAME_MISSING)
+    if len(value) > LEAD_NAME_MAX:
+        raise ValueError(NAME_TOO_LONG)
+    return value
 
 
 class LeadBase(BaseModel):
     """Base schema for lead payload data."""
 
-    name: str = Field(..., min_length=1, max_length=255, description="Full name of prospective patient lead.")
+    name: str = Field(..., min_length=1, max_length=LEAD_NAME_MAX, description="Full name of prospective patient lead.")
     phone: PhoneNumber = Field(..., description="Contact phone number. Stored with the country code.")
     email: EmailStr | str | None = Field(default=None, max_length=255, description="Contact email address.")
     source: LeadSource | None = Field(default=None, description="Lead acquisition source.")
@@ -29,6 +47,8 @@ class LeadCreate(LeadBase):
     """Schema for creating a new lead."""
 
     assigned_to: UUID | None = Field(default=None, description="Assigned staff member user UUID.")
+
+    _check_name = field_validator("name", mode="before")(check_lead_name)
 
     # The rules live on the input schema only. LeadResponse also extends
     # LeadBase, and leads marked lost before reasons existed have none; a
@@ -58,6 +78,22 @@ class LeadUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     lost_reason: LeadLostReason | None = None
     lost_remark: str | None = Field(default=None, max_length=500)
+    expected_updated_at: datetime | None = Field(
+        default=None,
+        description="updated_at of the version the change was made on. When it is no longer current, nothing is saved (409).",
+    )
+
+    _check_name = field_validator("name", mode="before")(check_lead_name)
+
+    @field_validator("name", "phone", "stage", mode="before")
+    @classmethod
+    def required_fields_stay_filled(cls, v, info):
+        # These columns cannot be empty. Leaving a field out keeps it as it is.
+        if v is None:
+            raise ValueError(
+                {"name": NAME_MISSING, "phone": INVALID_PHONE_MESSAGE, "stage": "Choose a stage"}[info.field_name]
+            )
+        return v
 
     @model_validator(mode="after")
     def validate_lost_fields_require_transition(self):
@@ -74,7 +110,11 @@ class LeadResponse(LeadBase):
     """Schema representing full details of a lead."""
 
     # Output is never re-validated (an old row stays readable as typed).
+    name: str
     phone: str
+    email: str | None = None
+    notes: str | None = None
+    lost_remark: str | None = None
     id: UUID
     clinic_id: UUID
     assigned_to: UUID | None
