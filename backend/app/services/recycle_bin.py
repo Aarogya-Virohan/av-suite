@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -172,7 +173,7 @@ class RecycleBinService:
                         RecycleBinItemResponse(
                             id=appt.id,
                             resource_type="appointment",
-                            title=f"Appointment {appt.id}",
+                            title=self._appointment_title(appt.scheduled_at),
                             deleted_at=appt.deleted_at,
                             deleted_by=appt.deleted_by,
                         )

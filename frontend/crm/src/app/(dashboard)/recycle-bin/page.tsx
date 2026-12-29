@@ -30,16 +30,17 @@ const TYPE_TONE: Record<string, BadgeTone> = {
 };
 
 const deletedAtFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
   day: 'numeric',
   month: 'short',
   year: 'numeric',
-  hour: 'numeric',
+  hour: '2-digit',
   minute: '2-digit',
 });
 
 function formatDeletedAt(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : deletedAtFormat.format(date);
+  return Number.isNaN(date.getTime()) ? value : deletedAtFormat.format(date).replace(/[ap]m$/, (m) => m.toUpperCase());
 }
 
 export default function RecycleBinPage() {
@@ -149,7 +150,7 @@ export default function RecycleBinPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <PageHeader title="Recycle Bin" subtitle="View and restore soft-deleted clinic records" />
+        <PageHeader title="Recycle Bin" subtitle="See what was removed and bring it back" />
 
         {loadError && !isLoading ? (
           <LoadError what="the Recycle Bin" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />
