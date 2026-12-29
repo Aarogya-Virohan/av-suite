@@ -8,6 +8,8 @@ describe('audit rows as the backend writes them', () => {
     expect(auditActionLabel('organization.active')).toBe('Organization activated');
     expect(auditActionLabel('entitlement.updated')).toBe('Tool access changed');
     expect(auditActionLabel('operator.deactivated')).toBe('Operator deactivated');
+    expect(auditActionLabel('payment.refund_send_again')).toBe('Refund sent again');
+    expect(auditActionLabel('payment.refund_dropped')).toBe('Refund not sent any more');
     expect(auditActionLabel('something.else')).toBe('something.else');
   });
   it('finds the product inside details.before / details.after', () => {
