@@ -72,7 +72,7 @@ class TreatmentSessionRepository(BaseRepository[TreatmentSession]):
             clinic_id=clinic_id, patient_id=patient_id, appointment_id=appointment_id,
             therapist_id=therapist_id, start_date=start_date, end_date=end_date,
         ).order_by(
-            TreatmentSession.treatment_date.desc(), TreatmentSession.created_at.desc()
+            TreatmentSession.treatment_date.desc(), TreatmentSession.created_at.desc(), TreatmentSession.id
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
@@ -174,7 +174,7 @@ class SoapAssessmentRepository(BaseRepository[SoapAssessment]):
             statement = statement.where(SoapAssessment.is_reassessment == is_reassessment)
 
         statement = self._apply_clinic_scope(statement, clinic_id).order_by(
-            SoapAssessment.created_at.desc()
+            SoapAssessment.created_at.desc(), SoapAssessment.id
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
