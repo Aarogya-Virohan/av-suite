@@ -22,6 +22,8 @@ import { PriorityContactStrip } from '../../../../features/screening/PriorityCon
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 import { displayPhone } from '../../../../lib/phone';
 import { staffLanguageName, useStaffLanguageNames } from '../../../../lib/i18n';
+import { LoadError } from '../../../../features/treatments/LoadError';
+import { Timeline } from './Timeline';
 
 const TOOL_ICONS = {
   posture: Camera,
@@ -51,9 +53,10 @@ export default function PatientWorkspacePage() {
   // Nothing is fetched for roles that cannot open the workspace (L-29).
   const canOpenWorkspace = canAccessModule('patients');
   const permissions = getPermissionsForRole(role).patientTabs;
-  const { data: patient, isLoading } = usePatient(patientId, canOpenWorkspace);
+  const { data: patient, isLoading, isFetching, error, refetch } = usePatient(patientId, canOpenWorkspace);
   const caseId = usePatientCaseId();
   const [activeTab, setActiveTab] = useState<TabKey>('timeline');
+  const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const deletePatient = useDeletePatient();
   useStaffLanguageNames();
@@ -72,6 +75,15 @@ export default function PatientWorkspacePage() {
   }
 
   if (!patient) {
+    // Only an answer about this patient means "not found"; anything else is a failed load.
+    const status = (error as { response?: { status?: number } } | null)?.response?.status;
+    if (error && ![403, 404, 422].includes(status ?? 0)) {
+      return (
+        <AppShell>
+          <LoadError what="this patient" onRetry={() => void refetch()} busy={isFetching} />
+        </AppShell>
+      );
+    }
     return (
       <AppShell>
         <Card className="space-y-4 p-10 text-center">
@@ -108,6 +120,12 @@ export default function PatientWorkspacePage() {
     return permissions[t.key as keyof typeof permissions];
   });
 
+  const openTab = (tab: TabKey, noteId: string | null = null) => {
+    setOpenNoteId(noteId);
+    setActiveTab(tab);
+  };
+  const exercises = toolButtons.find((t) => t.tool.key === 'exercises');
+
   const ACTION_CLASS =
     'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-slate-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -119,7 +137,7 @@ export default function PatientWorkspacePage() {
         return (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => openTab(tab.key)}
             className={cn(
               'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors',
               isActive ? 'bg-grove-wash text-grove' : 'text-muted hover:bg-slate-100 hover:text-ink',
@@ -257,23 +275,20 @@ export default function PatientWorkspacePage() {
         {/* Tab Content Body */}
         <div>
           {activeTab === 'timeline' && (
-            <Card className="space-y-4 p-6">
-              <h3 className="font-display text-base font-bold text-ink">Patient Activity Timeline</h3>
-              <div className="flex items-start gap-3">
-                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-logo-teal ring-4 ring-logo-teal-wash" aria-hidden="true" />
-                <p className="text-[13px] text-ink-2">
-                  Patient record created on{' '}
-                  <strong className="font-semibold text-ink">{new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(patient.created_at))}</strong>.
-                </p>
-              </div>
-            </Card>
+            <Timeline
+              patientId={patient.id}
+              createdAt={patient.created_at}
+              products={enabledProducts}
+              exercisesHref={exercises?.state.kind === 'open' ? toolLink('exercises', patient.id) : null}
+              onOpen={openTab}
+            />
           )}
 
           {activeTab === 'documents' && <DocumentsTab patientId={patient.id} />}
 
           {activeTab === 'treatments' && <TreatmentsTab patientId={patient.id} />}
 
-          {activeTab === 'soapNotes' && <SoapNotesTab patientId={patient.id} />}
+          {activeTab === 'soapNotes' && <SoapNotesTab patientId={patient.id} openNoteId={openNoteId} />}
 
           {activeTab === 'progression' && <ProgressionTab patientId={patient.id} patientName={`${patient.first_name} ${patient.last_name}`} />}
 
