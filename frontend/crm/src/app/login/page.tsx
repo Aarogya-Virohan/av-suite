@@ -72,6 +72,8 @@ export default function LoginPage() {
   const [codeError, setCodeError] = useState<string | null>(null);
   // AUTH-b round 2: "Remember this computer for 30 days" (not ticked by default).
   const [rememberComputer, setRememberComputer] = useState(false);
+  // Stays under the form until the next try (a toast is gone after a few seconds).
+  const [loginError, setLoginError] = useState<string | null>(null);
   // LIVE-D26: ?next= is a page of the last person in this tab, not of the one who signed in.
   const someoneElsesPage = React.useRef(false);
 
@@ -195,6 +197,7 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginFormValues) => {
     setIsLoading(true);
+    setLoginError(null);
     try {
       await signIn(data);
     } catch (err: unknown) {
@@ -219,7 +222,7 @@ export default function LoginPage() {
       console.error('Login error:', err);
       const errorMessage =
         err instanceof Error ? err.message : 'Login failed. Please check your credentials.';
-      toast.error(errorMessage);
+      setLoginError(errorMessage);
     } finally {
       setIsLoading(false);
     }
@@ -227,6 +230,7 @@ export default function LoginPage() {
 
   const chooseWorkspace = async (clinicId: string) => {
     setPendingClinicId(clinicId);
+    setLoginError(null);
     try {
       if (verified) {
         const res = await apiClient.post('/auth/login/code', { challenge_token: verified, clinic_id: clinicId });
@@ -238,17 +242,18 @@ export default function LoginPage() {
       if (apiErrorCode(err) === SUSPENDED_CODE) return;
       if (apiErrorCode(err) === 'SIGN_IN_AGAIN') {
         startOver();
-        toast.error('Please sign in again.');
+        setLoginError('Please sign in again.');
         return;
       }
       console.error('Login error:', err);
-      toast.error(err instanceof Error ? err.message : 'Could not open this clinic.');
+      setLoginError(err instanceof Error ? err.message : 'Could not open this clinic.');
     } finally {
       setPendingClinicId(null);
     }
   };
 
   const startOver = () => {
+    setLoginError(null);
     setChallenge(null);
     setVerified(null);
     setWorkspaces(null);
@@ -290,7 +295,7 @@ export default function LoginPage() {
       if (apiErrorCode(err) === SUSPENDED_CODE) return;
       if (apiErrorCode(err) === 'SIGN_IN_AGAIN') {
         startOver();
-        toast.error('Please sign in again.');
+        setLoginError('Please sign in again.');
         return;
       }
       setCode('');
@@ -312,6 +317,12 @@ export default function LoginPage() {
       </div>
     );
   }
+
+  const loginProblem = loginError ? (
+    <p role="alert" className="text-sm font-medium text-danger" data-testid="login-error">
+      {loginError}
+    </p>
+  ) : null;
 
   const fieldClass =
     'h-11 w-full rounded-[10px] border border-line bg-card pl-10 text-sm text-ink placeholder:text-slate-400 transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
@@ -495,6 +506,7 @@ export default function LoginPage() {
                   </li>
                 ))}
               </ul>
+              {loginProblem}
               <button
                 type="button"
                 onClick={startOver}
@@ -572,6 +584,7 @@ export default function LoginPage() {
                   <span>Sign in</span>
                 )}
               </Button>
+              {loginProblem}
             </form>
           )}
         </div>

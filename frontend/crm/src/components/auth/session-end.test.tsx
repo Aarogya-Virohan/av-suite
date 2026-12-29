@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, AxiosHeaders, type AxiosResponse } from 'axios';
 import { apiClient } from '../../lib/api-client';
 import { canReauthenticate } from '../../lib/api-client-reauth';
 import { useAuthStore } from '../../store';
+import LoginPage from '../../app/login/page';
 import { AuthGuard } from './AuthGuard';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
@@ -93,5 +94,20 @@ describe('BT-B8: the session ends while a note is typed', () => {
     );
     await screen.findByTestId('force-two-step-setup');
     expect(canReauthenticate()).toBe(false);
+  });
+});
+
+describe('S-login-msg: the wrong-password message', () => {
+  it('stays under the form until the next try', async () => {
+    localStorage.clear();
+    render(<LoginPage />);
+    fireEvent.change(await screen.findByLabelText('Email Address'), { target: { value: 'asha@clinic.in' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByTestId('login-error')).textContent).toBe('Incorrect email or password.');
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'right' } });
+    expect(screen.getByTestId('login-error')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(screen.queryByTestId('login-error')).toBeNull());
   });
 });
