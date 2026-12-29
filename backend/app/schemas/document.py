@@ -3,9 +3,24 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.enums.document import DocumentCategory
+
+
+def clean_label(value: str | None) -> str | None:
+    """Trimmed; only spaces is refused."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise ValueError("Document label is required")
+    return value
+
+
+def clean_notes(value: str | None) -> str | None:
+    """Trimmed, blank as null."""
+    return (value or "").strip() or None
 
 
 class PatientDocumentBase(BaseModel):
@@ -26,6 +41,9 @@ class PatientDocumentCreate(PatientDocumentBase):
     file_url: str = Field(..., min_length=1, max_length=1024, description="Storage location URL or path.")
     file_size: int | None = Field(default=None, ge=0, description="File size in bytes.")
 
+    _label = field_validator("label")(clean_label)
+    _notes = field_validator("notes")(clean_notes)
+
 
 class PatientDocumentUpdate(BaseModel):
     """Schema for updating an existing document metadata record."""
@@ -33,6 +51,9 @@ class PatientDocumentUpdate(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=255)
     category: DocumentCategory | None = Field(default=None)
     notes: str | None = Field(default=None, max_length=2000)
+
+    _label = field_validator("label")(clean_label)
+    _notes = field_validator("notes")(clean_notes)
 
 
 class PatientDocumentResponse(PatientDocumentBase):

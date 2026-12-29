@@ -36,7 +36,7 @@ export const NAME_NOT_ENGLISH = 'Use English letters for the name';
 const nameField = (missing: string) =>
   z
     .string()
-    .min(1, missing)
+    .refine((v) => v.trim() !== '', { message: missing })
     .refine((v) => !v.trim() || NAME_PATTERN.test(v.trim()), { message: NAME_NOT_ENGLISH });
 
 export const patientFormSchema = z
@@ -51,7 +51,7 @@ export const patientFormSchema = z
     // as null via toPatientPayload(). The forms used to default to 'male' and
     // 'Direct Walk-in', which stored invented values (and overwrote blanks on edit).
     gender: z.union([genderSchema, z.literal('')]).nullable(),
-    chief_complaint: z.string().min(1, 'Chief complaint is required'),
+    chief_complaint: z.string().refine((v) => v.trim() !== '', { message: 'Chief complaint is required' }),
     referral_source: z.string().nullable(),
     // A code the backend offers (see PreferredLanguageField); empty means English.
     preferred_language: z.string().nullable().optional(),
@@ -88,6 +88,7 @@ export function toPatientPayload(values: PatientFormValues) {
     ...values,
     first_name: values.first_name.trim(),
     last_name: values.last_name.trim(),
+    chief_complaint: values.chief_complaint.trim(),
     // E.164, the one stored format (the form has already checked it is valid).
     phone: normalizePhone(values.phone) ?? values.phone.trim(),
     gender: values.gender ? values.gender : null,
@@ -191,7 +192,7 @@ export const patientDocumentFormSchema = z.object({
   patient_id: z.string().min(1, 'Patient ID is required'),
   uploaded_by: z.string().nullable().optional(),
   treatment_id: z.string().nullable().optional(),
-  label: z.string().min(1, 'Document label is required'),
+  label: z.string().trim().min(1, 'Document label is required').max(255, 'Use at most 255 characters for the label'),
   category: documentCategorySchema,
   notes: z.string(),
 });

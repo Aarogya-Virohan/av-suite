@@ -93,7 +93,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
     const formData = new FormData();
     formData.append('label', values.label.trim());
     formData.append('category', values.category);
-    if (values.notes) formData.append('notes', values.notes);
+    if (values.notes?.trim()) formData.append('notes', values.notes.trim());
     if (values.treatment_id) formData.append('treatment_id', values.treatment_id);
     formData.append('file', selectedFile);
 
@@ -274,7 +274,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
 
           <div>
             <FieldLabel htmlFor="doc-notes">Notes</FieldLabel>
-            <textarea id="doc-notes" {...register('notes')} rows={2} placeholder="Additional comments..." className={cn(inputClass, 'h-auto py-2')} />
+            <textarea id="doc-notes" {...register('notes')} rows={2} placeholder="Additional comments..." maxLength={2000} className={cn(inputClass, 'h-auto py-2')} />
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">

@@ -6,7 +6,13 @@ from datetime import date, datetime
 from app.core.timezone import clinic_today
 from app.enums.shared import Gender
 from app.schemas.age_dob import check_age_matches_dob, current_age
-from app.schemas.patient_fields import NAME_PATTERN, PatientFields, check_age_range
+from app.schemas.patient_fields import (
+    NAME_PATTERN,
+    PatientFields,
+    check_age_range,
+    clean_chief_complaint,
+    clean_referral_source,
+)
 from app.utils.phone import OptionalPhoneNumber
 
 
@@ -43,6 +49,16 @@ class PatientCreate(PatientBase):
     def validate_preferred_language(cls, v):
         return check_preferred_language(v)
 
+    @field_validator("referral_source")
+    @classmethod
+    def validate_referral_source(cls, v: Optional[str]) -> Optional[str]:
+        return clean_referral_source(v)
+
+    @field_validator("chief_complaint")
+    @classmethod
+    def validate_chief_complaint(cls, v: Optional[str]) -> Optional[str]:
+        return clean_chief_complaint(v)
+
     @field_validator("age")
     @classmethod
     def validate_age(cls, v: Optional[int]) -> Optional[int]:
@@ -72,6 +88,16 @@ class PatientUpdate(BaseModel):
     age: Optional[int] = None
     # null or "" clears it (the route keeps explicitly sent nulls).
     preferred_language: Optional[str] = None
+
+    @field_validator("referral_source")
+    @classmethod
+    def validate_referral_source(cls, v: Optional[str]) -> Optional[str]:
+        return clean_referral_source(v)
+
+    @field_validator("chief_complaint")
+    @classmethod
+    def validate_chief_complaint(cls, v: Optional[str]) -> Optional[str]:
+        return clean_chief_complaint(v)
 
     @field_validator("preferred_language", mode="before")
     @classmethod
