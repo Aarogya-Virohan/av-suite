@@ -26,6 +26,7 @@ class PatientDocumentRepository(BaseRepository[PatientDocument]):
         if treatment_id is not None: statement = statement.where(PatientDocument.treatment_id == treatment_id)
         if category is not None: statement = statement.where(PatientDocument.category == category)
         statement = self._apply_clinic_scope(statement, clinic_id)
+        statement = self._apply_soft_delete_filter(statement)
         return int(await self.session.scalar(statement) or 0)
 
     async def list_documents(
@@ -55,6 +56,8 @@ class PatientDocumentRepository(BaseRepository[PatientDocument]):
         # A fixed order (oldest first, as people saw it), so pages never repeat
         # or skip a document.
         statement = statement.order_by(PatientDocument.created_at, PatientDocument.id)
+        # A removed document is in the Recycle Bin, not here.
+        statement = self._apply_soft_delete_filter(statement)
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())

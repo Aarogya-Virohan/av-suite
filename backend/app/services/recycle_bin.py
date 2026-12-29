@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
+from app.core.timezone import CLINIC_TZ
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import InvoiceRepository
 from app.repositories.document import PatientDocumentRepository
@@ -69,6 +70,17 @@ class RecycleBinService:
         if normalized not in mapping:
             raise RecycleBinError(f"Unsupported resource type '{raw_type}'. Supported types: patient, lead, appointment, invoice, document.")
         return mapping[normalized]
+
+    @staticmethod
+    def _appointment_title(scheduled_at: datetime | None) -> str:
+        """Day and time in India, as on every other screen; never the id."""
+
+        if scheduled_at is None:
+            return "Appointment"
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        local = scheduled_at.astimezone(CLINIC_TZ)
+        return f"Appointment on {local.day} {local:%b %Y, %I:%M %p}"
 
     async def _newest_deleted(self, repository: Any, clinic_id: UUID, limit: int) -> list[Any]:
         """The `limit` rows of this clinic that were deleted last, newest first."""
