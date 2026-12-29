@@ -755,6 +755,10 @@ class BillingService:
             select(Payment)
             .where(Payment.id == payment_id, Payment.clinic_id == clinic_id)
             .with_for_update()
+            # The route has read this payment before the lock. Without this the
+            # session keeps that old copy and a second void at the same moment
+            # still sees "completed" (BT-D4).
+            .execution_options(populate_existing=True)
         )
         payment = await self.payment_repository.session.scalar(payment_statement)
         if payment is None:

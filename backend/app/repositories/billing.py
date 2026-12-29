@@ -190,7 +190,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
         )
         statement = self._apply_clinic_scope(statement, clinic_id)
         if for_update:
-            statement = statement.with_for_update()
+            # populate_existing: take the values as they are under the lock, not
+            # the copy this session may have read before it.
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         result = await self.session.scalars(statement)
         return result.first()
 
