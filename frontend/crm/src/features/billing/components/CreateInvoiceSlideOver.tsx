@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useForm, useFieldArray } from 'react-hook-form';
+import { useController, useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Plus, Trash2, Loader2 } from 'lucide-react';
@@ -11,7 +11,7 @@ import { invoiceFormSchema, InvoiceFormValues } from '../../../lib/schemas';
 // INV-0002, ...) and any number sent by the client is ignored, so the form
 // has no number field. The number is shown after the invoice is created.
 import { useCreateInvoice, usePackages, type InvoiceCreatePayload } from '../api';
-import { usePatientCaseId, usePatients } from '../../patients/api';
+import { PatientSearchField } from '../../patients/components/PatientSearchField';
 import { useFeeItems, feeCategoryLabel } from '../../settings/feeItems';
 import { hasCapability } from '../../../config/permissions';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
@@ -19,7 +19,6 @@ import { formatMoney } from '../../../lib/money';
 import { localToday } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
 import { DISCOUNT_REASON_THRESHOLD, needsDiscountReason } from '../discountReason';
-import { displayPhone } from '../../../lib/phone';
 
 interface CreateInvoiceSlideOverProps {
   isOpen: boolean;
@@ -78,14 +77,11 @@ const emptyItem = () => ({ description: '', quantity: 1, unit_price: undefined a
  */
 export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOverProps) {
   const createInvoice = useCreateInvoice();
-  const { data: patientsResponse } = usePatients(undefined, 1, 100, isOpen && hasCapability('patients.view'));
-  const patients = patientsResponse?.data || [];
   // Packages from the clinic's catalogue can be added as a ready line (C-15).
   const { data: packages = [] } = usePackages(isOpen && hasCapability('packages.view'));
   const activePackages = packages.filter((p) => p.status === 'active');
   // Clinic fee list from Settings (CRM-2). Same capability as this form.
   const { data: feeItems = [] } = useFeeItems(isOpen && hasCapability('invoices.create'));
-  const caseId = usePatientCaseId();
   // Discount and tax can be typed in rupees or percent (C-16). A percent is
   // sent as discount_percent / tax_percent and the server works out the rupee
   // amount, so the invoice keeps the percent for printing (D-026).
@@ -122,6 +118,10 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
     resolver: zodResolver(invoiceFormSchema),
     defaultValues: freshValues(),
   });
+
+  // Registered here, ahead of the fields below, so that a missing patient is
+  // the first error to take the focus.
+  const { field: patientField } = useController({ control, name: 'patient_id' });
 
   React.useEffect(() => {
     if (isOpen) {
@@ -236,16 +236,15 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
     <SlideOver isOpen={isOpen} onClose={onClose} title="Create Invoice" subtitle="Generate invoice for patient services">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
         <div>
-          <FieldLabel htmlFor="inv-patient">Patient *</FieldLabel>
-          <select id="inv-patient" {...register('patient_id')} className={cn(inputClass, errors.patient_id && 'border-danger')}>
-            <option value="">Select patient…</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.first_name} {p.last_name} ({displayPhone(p.phone)}){p.display_number != null ? ` · ${caseId(p.display_number)}` : ''}
-              </option>
-            ))}
-          </select>
-          {errors.patient_id && <p className={errorText}>{errors.patient_id.message}</p>}
+          <PatientSearchField
+            id="inv-patient"
+            label="Patient *"
+            value={patientField.value}
+            onChange={patientField.onChange}
+            onBlur={patientField.onBlur}
+            buttonRef={patientField.ref}
+            error={errors.patient_id?.message}
+          />
           <p className="mt-1.5 text-xs text-muted">The invoice number is assigned automatically when the invoice is created.</p>
         </div>
 

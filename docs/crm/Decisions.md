@@ -150,7 +150,7 @@ Each entry follows this structure:
 
 ---
 
-*Last updated: 2026-08-21 | Branch: feature/frontend-redesign-impl*
+*Last updated: 2026-12-29 (D-050 patient search) | Branch: feat/patient-search*
 *Add new entries at the bottom with incremented D-NNN index.*
 
 ---
@@ -638,6 +638,21 @@ Each entry follows this structure:
 
 ---
 
+## [D-050] Patient Fields Search the Whole Clinic on the Server (closes L-35)
+
+- **Date**: 2026-12-29
+- **Context**: Book Appointment and Create Invoice loaded 100 patients into a fixed list, so in a larger clinic some patients could not be chosen. The Exercise Library picker had the same limit (its own record: EL-D-028).
+- **Decision**:
+  - One field, `PatientSearchField`, in both forms. It searches `GET /patients` (20 rows, newest first) by name, phone or Patient ID, 250 ms after typing; the older request is cancelled. No backend change.
+  - A wrong patient must not be chosen by accident: nobody is chosen from rows that do not yet answer the text in the box; no row is marked until an arrow key is used; Enter chooses a marked row, or the only match of typed text; hovering never does.
+  - The first Escape closes the list, the next one the drawer. The chosen patient is kept whole, so the name stays when a later search does not list them.
+  - The list sits in the flow of the form, not floating, because the drawer body scrolls.
+- **Server rule kept**: digits match a phone number only from 7 digits on; fewer match the patient number or the name. The field says so when 3 to 6 digits find nothing.
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `frontend/crm/src/features/patients/components/` (`PatientSearchField.tsx`, `PatientSearchField.test.tsx`, `fakePatientServer.ts`), `features/appointments/components/AddAppointmentSlideOver.tsx`, `features/billing/components/CreateInvoiceSlideOver.tsx`
+
+---
+
 ## Known Limitations and Deferred Questions
 > Keep this list current. Remove an item only when it is resolved, and note where.
 
@@ -677,7 +692,7 @@ Each entry follows this structure:
 | L-32 | `patient_service.py` never filtered `deleted_at` | Fixed 2026-10-17 in `integration/crm-merge` 8665504 (verified by running it): deleted patients are hidden from the list and search, and GET and PATCH by id return 404 | - |
 | L-33 | `GET /patients` had no status filter, so the Patients page filtered only the loaded page | Fixed 2026-10-17 in `integration/crm-merge` 8665504 (verified by running it): `?status=` on the API (invalid value returns 422); the Patients page sends it and resets to page 1 | - |
 | L-34 | Exercise Library: an account in several clinics picks the clinic at login, but there is no switcher after that (sign out to change) | Open; comes with the marketplace SSO phase | Frontend |
-| L-35 | Exercise Library loads at most 100 exercises and 100 patients per request (`page_size=100`), and the body part chips come from the first unfiltered load. Fine for today's library (13 exercises), wrong once it grows | Open; add paging or a body part list endpoint before the library passes 100 | Frontend + backend |
+| L-35 | Exercise Library loads at most 100 exercises and 100 patients per request (`page_size=100`), and the body part chips come from the first unfiltered load. Fine for today's library (13 exercises), wrong once it grows | Fixed 2026-12-29: exercises page through the whole library (EL-D-005); patient fields search on the server (D-050, EL-D-028) | Frontend + backend |
 | L-36 | Prescription PDF letterhead shows the clinic name with initials; the clinic logo and contact details are not printed (no clinic profile fields yet, see L-14) | Open | Frontend + Sparsh |
 | L-37 | "Therapist guidance" on a prescription is the fixed default text from the builder; there is no field to write it | Open, product decision | Onkar |
 | L-38 | Exercise images are cached in the server's memory only; the first PDF after a deploy downloads them again (parallel, 6 s cap). An image that fails prints "Image not available" | Accepted for now; move images into our own storage with the exercise image pipeline | Backend |
