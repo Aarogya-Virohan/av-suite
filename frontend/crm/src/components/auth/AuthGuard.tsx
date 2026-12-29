@@ -2,14 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getStoredToken, isTokenExpired, sessionIsOver } from '../../lib/auth';
+import { getStoredToken, isTokenExpired, parseJwt, sessionIsOver } from '../../lib/auth';
 import { useAuthStore } from '../../store';
 import { Loader2 } from 'lucide-react';
 import { asset, redirectToHubLogin, rememberPageOwner } from '../../lib/hub';
 import { ForcePasswordChange } from './ForcePasswordChange';
 import { ForceTwoStepSetup } from './ForceTwoStepSetup';
 import { apiClient } from '../../lib/api-client';
+import { setReauthHandler } from '../../lib/api-client-reauth';
 import { TwoStepReminder } from './TwoStepReminder';
+import { ReauthDialog, type ReauthPerson } from './ReauthDialog';
 import {
   markReminderShown,
   noteRecoveryCodeUsed,
@@ -18,6 +20,16 @@ import {
   reminderShownToday,
   setReminderOpen,
 } from '../../features/account/two-step';
+
+/** Leaves this page. `keepToken`: someone else is signed in (another tab), so only the page changes. */
+function leaveForSignIn({ expired = false, keepToken = false }: { expired?: boolean; keepToken?: boolean }) {
+  if (keepToken) {
+    window.location.replace(asset('/dashboard'));
+    return;
+  }
+  useAuthStore.getState().logout();
+  if (!redirectToHubLogin({ expired, keepNext: expired })) window.location.replace(asset('/login'));
+}
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -84,6 +96,49 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, [checkAuth]);
 
+  // BT-B8: from here on a page is open and may hold typed text. When the session ends, the
+  // same person signs in again in a dialog and the request that failed is sent once more.
+  const [reauthPerson, setReauthPerson] = useState<ReauthPerson | null>(null);
+  const answerReauth = React.useRef<((ok: boolean) => void) | null>(null);
+  // Not on the forced screens: they hold no work, and the dialog is not shown there.
+  const pageOpen = !isChecking && !mustChangePassword && !twoStepSetupRequired && !showReminder;
+  useEffect(() => {
+    if (!pageOpen) return;
+    setReauthHandler(() => {
+      const { userId, clinicId, email } = useAuthStore.getState();
+      return new Promise<boolean>((resolve) => {
+        const known = userId && clinicId && email ? { userId, clinicId, email } : null;
+        if (!known) {
+          // Nobody to compare with: the sign-in page, as before.
+          leaveForSignIn({ expired: true });
+          resolve(false);
+          return;
+        }
+        // Someone else, or another clinic, was opened in another tab meanwhile: this page is not theirs.
+        const claims = parseJwt(getStoredToken() ?? '');
+        if (claims && (claims.sub !== known.userId || claims.clinic_id !== known.clinicId)) {
+          leaveForSignIn({ keepToken: true });
+          resolve(false);
+          return;
+        }
+        answerReauth.current = resolve;
+        setReauthPerson(known);
+      });
+    });
+    return () => {
+      setReauthHandler(null);
+      answerReauth.current?.(false);
+      answerReauth.current = null;
+    };
+  }, [pageOpen]);
+
+  const finishReauth = (ok: boolean) => {
+    if (!ok) leaveForSignIn({});
+    else setReauthPerson(null);
+    answerReauth.current?.(ok);
+    answerReauth.current = null;
+  };
+
   if (isChecking || !isAuthenticated) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center">
@@ -134,6 +189,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
       {children}
+      {reauthPerson ? <ReauthDialog person={reauthPerson} onDone={finishReauth} /> : null}
     </>
   );
 }

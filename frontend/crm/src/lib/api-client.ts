@@ -1,7 +1,8 @@
 import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
 import { getStoredToken, clearStoredTokens, sessionIsOver } from './auth';
-import { IDEMPOTENCY_HEADER, answerIsUnclear, joinSame, startSave } from './api-client-once';
+import { IDEMPOTENCY_HEADER, answerIsUnclear, joinSame, startSave, tokenPerson } from './api-client-once';
 import { useAuthStore } from '../store';
+import { canReauthenticate, reauthenticate } from './api-client-reauth';
 import { asset, redirectToHubLogin, rememberPageOwner } from './hub';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
 
@@ -11,7 +12,7 @@ export const TWO_STEP_SETUP_REQUIRED_CODE = 'TWO_STEP_SETUP_REQUIRED';
 
 /** A wrong current password must not end the session, so change-password is exempt from the 401 sign-out. */
 // A 401 on these is a wrong password or an old sign-in step, not an ended session.
-const NO_SIGNOUT_PATHS = ['/auth/change-password', '/auth/login/code'];
+const NO_SIGNOUT_PATHS = ['/auth/change-password', '/auth/login', '/auth/login/code'];
 
 /** Pages for a signed-out person: an old session found there is cleared, but nobody is sent away from the page. */
 const SIGNED_OUT_PAGES = ['/login', '/forgot-password', '/reset-password'];
@@ -40,7 +41,7 @@ export function apiErrorCode(error: unknown): string | undefined {
   return (error as ApiError | null)?.apiErrorCode;
 }
 
-type Config = InternalAxiosRequestConfig & { savesOnce?: boolean };
+type Config = InternalAxiosRequestConfig & { savesOnce?: boolean; signedInAgain?: boolean };
 
 /** Lowest point of every request: joins a double click, sends the key of a new record (BT-B5, BT-B6). */
 function onceAdapter(send: AxiosAdapter): AxiosAdapter {
@@ -170,6 +171,21 @@ apiClient.interceptors.response.use(
       // Already signed out, the page is leaving. A late answer must not replace that
       // address with one that brings the next person back to this page (LIVE-D26).
       if (sessionIsOver() && !getStoredToken()) return Promise.reject(error);
+      // BT-B8: a page is open and may hold typed text. Ask for the password there,
+      // then send the same request again.
+      const config = error.config as Config | undefined;
+      if (canReauthenticate() && config && !config.signedInAgain) {
+        const sent = String(config.headers.Authorization ?? '');
+        const now = getStoredToken();
+        if (now && sent !== `Bearer ${now}` && tokenPerson(now) !== '' && tokenPerson(now) === tokenPerson(sent)) {
+          // The same person signed in again meanwhile (another tab, or the dialog just now).
+          return apiClient.request({ ...config, signedInAgain: true } as Config);
+        }
+        return reauthenticate().then((ok) => {
+          if (!ok) return Promise.reject(error);
+          return apiClient.request({ ...config, signedInAgain: true } as Config);
+        });
+      }
       clearStoredTokens();
       // Clear Zustand in-memory auth state — .getState() is valid outside React per Zustand docs
       useAuthStore.getState().logout();
