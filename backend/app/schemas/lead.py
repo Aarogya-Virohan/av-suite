@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.enums.lead import LeadStage, LeadSource, LeadLostReason
 from pydantic import model_validator
@@ -96,7 +96,13 @@ class LeadListResponse(BaseModel):
 
 class LeadConvertRequest(RequiredAgeOrDob):
     """Body of POST /leads/{id}/convert. A lead has no age, so converting asks
-    for it: age or date of birth, the same rule as creating a patient (#87)."""
+    for it: age or date of birth, the same rule as creating a patient (#87).
+
+    The names are optional: without them the lead's name is split at the first
+    space, as always. Either way the service checks them with the patient rule."""
+
+    first_name: str | None = Field(default=None, description="Patient's first name. Left out: taken from the lead.")
+    last_name: str | None = Field(default=None, description="Patient's last name. Left out: taken from the lead.")
 
 
 class LeadConvertResponse(BaseModel):

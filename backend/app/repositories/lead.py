@@ -37,6 +37,19 @@ class LeadRepository(BaseRepository[Lead]):
 
         super().__init__(session, Lead)
 
+    async def get_for_update(self, id: UUID, *, clinic_id: UUID) -> Lead | None:
+        """The lead with its row locked until the transaction ends, read fresh.
+
+        Two people working on one lead at the same moment go one after the
+        other, and the second one sees what the first one saved.
+        """
+
+        statement = self._apply_id_filter(select(Lead), id)
+        statement = self._apply_clinic_scope(statement, clinic_id)
+        statement = self._apply_soft_delete_filter(statement)
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+        return (await self.session.scalars(statement)).one_or_none()
+
     @staticmethod
     def _filtered(statement, *, stage, assigned_to, source, search, start_date, end_date, join_assignee):
         """The filters shared by the list and its count, so the total always matches the rows."""
