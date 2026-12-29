@@ -105,6 +105,23 @@ def _validated_discount_reason(
     return normalized or None
 
 
+def _status_from_payments(
+    total: Decimal, paid: Decimal, wanted: InvoiceStatus
+) -> InvoiceStatus:
+    """The status an open invoice has with this total and this much paid.
+
+    A total of 0 has nothing left to pay, so it counts as paid (BT-D3).
+    """
+
+    if paid >= total:
+        return InvoiceStatus.PAID
+    if paid > Decimal("0.00"):
+        return wanted if wanted == InvoiceStatus.OVERDUE else InvoiceStatus.PARTIAL
+    if wanted in (InvoiceStatus.PAID, InvoiceStatus.PARTIAL):
+        return InvoiceStatus.UNPAID
+    return wanted
+
+
 class BillingService:
     """Service managing package catalogue, patient packages, invoices, line items, and payments with clinic isolation."""
 
@@ -409,7 +426,9 @@ class BillingService:
                 "subtotal": subtotal,
                 "total_amount": total_amount,
                 "paid_amount": Decimal("0.00"),
-                "status": InvoiceStatus.ISSUED,
+                "status": _status_from_payments(
+                    total_amount, Decimal("0.00"), InvoiceStatus.ISSUED
+                ),
                 "line_items": json_line_items,
             }
         )
@@ -795,7 +814,7 @@ class BillingService:
         else:
             recalculated_status = (
                 InvoiceStatus.PAID
-                if recalculated_paid >= invoice.total_amount and invoice.total_amount > 0
+                if recalculated_paid >= invoice.total_amount
                 else InvoiceStatus.PARTIAL
                 if recalculated_paid > 0
                 else InvoiceStatus.UNPAID
