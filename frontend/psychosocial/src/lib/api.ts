@@ -25,6 +25,15 @@ interface Envelope<T> {
   meta?: { total?: number; page?: number; page_size?: number } | null;
 }
 
+/** Plain words when the server sent none. Same sentences as the other tools. */
+function friendlyStatus(status: number): string {
+  if (status === 401) return 'Your session has ended. Please sign in again.';
+  if (status === 403) return 'You do not have access to this.';
+  if (status === 404) return 'Not found.';
+  if (status >= 500) return 'The server ran into a problem. Please try again.';
+  return 'Something went wrong. Please try again.';
+}
+
 /**
  * The backend answers errors in three shapes: {detail: string},
  * {detail: {code, message}} and {meta: {error: {code, message}}}.
@@ -47,7 +56,7 @@ function readError(status: number, body: unknown): ApiError {
   if (b.meta?.error) {
     return new ApiError(status, b.meta.error.message || 'Something went wrong.', b.meta.error.code ?? null, b.meta.error.details);
   }
-  return new ApiError(status, `Request failed (${status}).`, null);
+  return new ApiError(status, friendlyStatus(status), null);
 }
 
 async function request<T>(
