@@ -107,12 +107,15 @@ class SoapAssessmentUpdate(BaseModel):
     """Payload for updating a SOAP Assessment."""
 
     appointment_id: UUID | None = None
+    # Accepted from older pages and ignored: the author of a note never changes.
     therapist_id: UUID | None = None
     specialty: Specialty | None = None
     diagnosis: str | None = None
     is_reassessment: bool | None = None
     finalized: bool | None = None
     form_data: dict[str, Any] | None = None
+    # The version the page was opened with. Left out: no check, as before.
+    expected_updated_at: datetime | None = None
 
 
 class SoapAssessmentResponse(SoapAssessmentBase):
@@ -124,6 +127,11 @@ class SoapAssessmentResponse(SoapAssessmentBase):
     clinic_id: UUID
     created_at: datetime
     updated_at: datetime
+    # The author is therapist_id. finished_by_name: an admin who finished the
+    # note of an author who no longer works in the clinic.
+    author_name: str | None = None
+    author_works_here: bool = False
+    finished_by_name: str | None = None
 
 
 class SoapAssessmentListResponse(BaseModel):

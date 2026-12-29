@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timezone
+from typing import Any
 from uuid import UUID
 
 from app.models.treatment import SoapAssessment, TreatmentSession
@@ -24,6 +25,44 @@ VISIT_GONE = "This visit was not found. Nothing was saved."
 
 class TreatmentValidationError(Exception):
     """Raised when validation fails for treatment or assessment operations."""
+
+
+class NotAuthorError(Exception):
+    """Raised when somebody else than the author changes a draft."""
+
+
+class ChangedElsewhereError(Exception):
+    """Raised when the note was saved elsewhere after this page read it."""
+
+
+# Key of soap_assessments.form_data that only the server writes: the admin who
+# finished the note of an author who left.
+FINISHED_BY = "finished_by"
+
+
+def _without_server_keys(form_data: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in form_data.items() if k != FINISHED_BY}
+
+
+def _already_stored(assessment: SoapAssessment, payload: SoapAssessmentUpdate) -> bool:
+    """The same save sent again (its first answer was lost): nothing is left to do."""
+
+    sent = payload.model_dump(exclude_unset=True, exclude={"therapist_id", "expected_updated_at"})
+    if sent.get("form_data") is not None:
+        sent["form_data"] = _without_server_keys(sent["form_data"])
+    stored = {key: getattr(assessment, key) for key in sent}
+    if stored.get("form_data") is not None:
+        stored["form_data"] = _without_server_keys(stored["form_data"])
+    return bool(sent) and sent == stored
+
+
+def finished_by(assessment: SoapAssessment) -> UUID | None:
+    """The admin who finished the note for its author, if any."""
+
+    try:
+        return UUID(str((assessment.form_data or {})[FINISHED_BY]))
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 class TreatmentNotFoundError(Exception):
@@ -172,8 +211,10 @@ class SoapAssessmentService:
         self.appointment_repository = appointment_repository
         self.user_repository = user_repository
 
-    async def create_assessment(self, clinic_id: UUID, payload: SoapAssessmentCreate) -> SoapAssessment:
-        """Validate dependencies and create a clinic-scoped SOAP assessment."""
+    async def create_assessment(
+        self, clinic_id: UUID, payload: SoapAssessmentCreate, *, author_id: UUID
+    ) -> SoapAssessment:
+        """Create a clinic-scoped SOAP assessment. Its author is the person who writes it."""
 
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
@@ -184,13 +225,10 @@ class SoapAssessmentService:
             if appointment is None:
                 raise TreatmentValidationError(VISIT_GONE)
 
-        if payload.therapist_id is not None and self.user_repository is not None:
-            therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-            if therapist is None:
-                raise TreatmentValidationError(THERAPIST_GONE)
-
         obj_in = payload.model_dump()
         obj_in["clinic_id"] = clinic_id
+        obj_in["therapist_id"] = author_id
+        obj_in["form_data"] = _without_server_keys(obj_in["form_data"])
         result = await self.repository.create(obj_in)
         await self.repository.session.commit()
         return result
@@ -230,25 +268,59 @@ class SoapAssessmentService:
         )
 
     async def update_assessment(
-        self, clinic_id: UUID, assessment_id: UUID, payload: SoapAssessmentUpdate
+        self,
+        clinic_id: UUID,
+        assessment_id: UUID,
+        payload: SoapAssessmentUpdate,
+        *,
+        user_id: UUID,
+        is_admin: bool,
     ) -> SoapAssessment:
-        """Update a clinic-scoped SOAP assessment (only if not finalized)."""
+        """Save a draft, or finish it.
 
-        assessment = await self.get_assessment(clinic_id, assessment_id)
+        Only the author changes a draft. When the author no longer works in the
+        clinic an admin may finish it; the note then shows both names. A
+        finished note never changes.
+        """
+
+        assessment = await self.repository.get_for_update(assessment_id, clinic_id=clinic_id)
+        if assessment is None:
+            raise TreatmentNotFoundError("This note was not found.")
+
+        expected = payload.expected_updated_at
+        if expected is not None:
+            if expected.tzinfo is None:
+                expected = expected.replace(tzinfo=timezone.utc)
+            if expected != assessment.updated_at:
+                if user_id in (assessment.therapist_id, finished_by(assessment)) and _already_stored(assessment, payload):
+                    return assessment
+                raise ChangedElsewhereError()
         if assessment.finalized:
             raise TreatmentValidationError("Finalized SOAP assessment cannot be edited.")
 
-        update_data = payload.model_dump(exclude_unset=True)
+        finishes_for_author = False
+        if assessment.therapist_id != user_id:
+            people = await self.repository.people([assessment.therapist_id], clinic_id=clinic_id)
+            author_works_here = people.get(assessment.therapist_id, ("", False))[1]
+            if author_works_here or not is_admin:
+                raise NotAuthorError("Only the author can change this draft. You can read it, or write a new note.")
+            if not payload.finalized:
+                raise NotAuthorError("The author no longer works here. You can finish this note, but not save it as a draft.")
+            finishes_for_author = True
+
+        update_data = payload.model_dump(exclude_unset=True, exclude={"therapist_id", "expected_updated_at"})
+        if update_data.get("form_data") is None:
+            update_data.pop("form_data", None)
+        else:
+            update_data["form_data"] = _without_server_keys(update_data["form_data"])
+        if finishes_for_author:
+            stored = update_data.get("form_data", assessment.form_data) or {}
+            update_data["form_data"] = {**_without_server_keys(stored), FINISHED_BY: str(user_id)}
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(payload.appointment_id, clinic_id=clinic_id)
             if appointment is None:
                 raise TreatmentValidationError(VISIT_GONE)
-
-        if payload.therapist_id is not None and self.user_repository is not None:
-            therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-            if therapist is None:
-                raise TreatmentValidationError(THERAPIST_GONE)
 
         if not update_data:
             return assessment
