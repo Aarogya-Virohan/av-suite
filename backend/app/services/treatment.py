@@ -16,6 +16,12 @@ from app.schemas.treatment import (
 )
 
 
+# Shown to clinic staff as they are: no ids.
+PATIENT_GONE = "This patient is no longer in your patient list. Nothing was saved."
+THERAPIST_GONE = "This therapist is not in your clinic. Nothing was saved."
+VISIT_GONE = "This visit was not found. Nothing was saved."
+
+
 class TreatmentValidationError(Exception):
     """Raised when validation fails for treatment or assessment operations."""
 
@@ -50,26 +56,20 @@ class TreatmentSessionService:
         """Validate dependencies and create a clinic-scoped treatment session."""
 
         if payload.pain_score is not None and not (0 <= payload.pain_score <= 10):
-            raise TreatmentValidationError("pain_score must be between 0 and 10.")
+            raise TreatmentValidationError("Pain score must be from 0 to 10.")
 
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
-            raise TreatmentValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
-            )
+            raise TreatmentValidationError(PATIENT_GONE)
 
         therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
         if therapist is None:
-            raise TreatmentValidationError(
-                f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
-            )
+            raise TreatmentValidationError(THERAPIST_GONE)
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(payload.appointment_id, clinic_id=clinic_id)
             if appointment is None:
-                raise TreatmentValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(VISIT_GONE)
 
         obj_in = payload.model_dump()
         obj_in["clinic_id"] = clinic_id
@@ -82,9 +82,7 @@ class TreatmentSessionService:
 
         session = await self.repository.get_by_id(session_id, clinic_id=clinic_id)
         if session is None:
-            raise TreatmentNotFoundError(
-                f"Treatment session '{session_id}' not found for clinic '{clinic_id}'."
-            )
+            raise TreatmentNotFoundError("This treatment session was not found.")
 
         return session
 
@@ -125,21 +123,17 @@ class TreatmentSessionService:
         update_data = payload.model_dump(exclude_unset=True)
 
         if payload.pain_score is not None and not (0 <= payload.pain_score <= 10):
-            raise TreatmentValidationError("pain_score must be between 0 and 10.")
+            raise TreatmentValidationError("Pain score must be from 0 to 10.")
 
         if payload.therapist_id is not None:
             therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
             if therapist is None:
-                raise TreatmentValidationError(
-                    f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(THERAPIST_GONE)
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(payload.appointment_id, clinic_id=clinic_id)
             if appointment is None:
-                raise TreatmentValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(VISIT_GONE)
 
         if not update_data:
             return session
@@ -183,23 +177,17 @@ class SoapAssessmentService:
 
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
-            raise TreatmentValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
-            )
+            raise TreatmentValidationError(PATIENT_GONE)
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(payload.appointment_id, clinic_id=clinic_id)
             if appointment is None:
-                raise TreatmentValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(VISIT_GONE)
 
         if payload.therapist_id is not None and self.user_repository is not None:
             therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
             if therapist is None:
-                raise TreatmentValidationError(
-                    f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(THERAPIST_GONE)
 
         obj_in = payload.model_dump()
         obj_in["clinic_id"] = clinic_id
@@ -212,9 +200,7 @@ class SoapAssessmentService:
 
         assessment = await self.repository.get_by_id(assessment_id, clinic_id=clinic_id)
         if assessment is None:
-            raise TreatmentNotFoundError(
-                f"SOAP assessment '{assessment_id}' not found for clinic '{clinic_id}'."
-            )
+            raise TreatmentNotFoundError("This note was not found.")
 
         return assessment
 
@@ -257,16 +243,12 @@ class SoapAssessmentService:
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(payload.appointment_id, clinic_id=clinic_id)
             if appointment is None:
-                raise TreatmentValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(VISIT_GONE)
 
         if payload.therapist_id is not None and self.user_repository is not None:
             therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
             if therapist is None:
-                raise TreatmentValidationError(
-                    f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
-                )
+                raise TreatmentValidationError(THERAPIST_GONE)
 
         if not update_data:
             return assessment
