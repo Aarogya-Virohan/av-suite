@@ -391,6 +391,7 @@ async def list_invoices(
     scope: CapabilityScope = Depends(require_capability("invoices.view")),
     patient_id: Annotated[UUID | None, Query(alias="patient_id")] = None,
     status_filter: Annotated[InvoiceStatus | None, Query(alias="status")] = None,
+    also_status: Annotated[InvoiceStatus | None, Query(description="A second status to list together with `status`: the screens show 'issued' and 'unpaid' as one.")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
@@ -409,6 +410,7 @@ async def list_invoices(
         clinic.id,
         patient_id=patient_id,
         status=status_filter,
+        also_status=also_status,
         start_date=start_date,
         end_date=end_date,
         search=search,
@@ -420,7 +422,7 @@ async def list_invoices(
     items = [InvoiceResponse.model_validate(inv) for inv in invoices]
     total = await service.invoice_repository.count_invoices(
         clinic_id=clinic.id, patient_id=patient_id, status=status_filter,
-        start_date=start_date, end_date=end_date, search=search,
+        also_status=also_status, start_date=start_date, end_date=end_date, search=search,
     )
     return InvoiceListResponse(
         items=items, total=total, offset=offset, limit=limit
