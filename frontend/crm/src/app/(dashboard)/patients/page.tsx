@@ -33,8 +33,9 @@ const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
  */
 const PATIENT_LIST: ListStateConfig = {
   sorts: ['display_number', 'name', 'created', 'modified', 'status', 'age'],
-  defaultSort: 'display_number',
-  defaultOrder: 'asc',
+  // Newest first on this page only; other tools keep the order of the API.
+  defaultSort: 'created',
+  defaultOrder: 'desc',
   orderFor: { display_number: 'asc', name: 'asc', created: 'desc', modified: 'desc', status: 'asc', age: 'asc' },
   filters: { status: ['active', 'inactive', 'discharged'], therapist: null, start_date: null, end_date: null },
   pageSizes: [10, 25, 50, 100],
@@ -172,13 +173,16 @@ function PatientsPageContent() {
             allLabel="All statuses"
             onChange={(v) => list.update({ filters: { status: v } })}
           />
-          <FilterSelect
-            label="Therapist"
-            value={state.filters.therapist ?? ''}
-            options={therapists.map((t) => ({ value: t.id, label: t.name }))}
-            allLabel="All therapists"
-            onChange={(v) => list.update({ filters: { therapist: v } })}
-          />
+          {/* Only people who may book see the names; without names there is nothing to choose. */}
+          {therapists.length > 0 && (
+            <FilterSelect
+              label="Therapist"
+              value={state.filters.therapist ?? ''}
+              options={therapists.map((t) => ({ value: t.id, label: t.name }))}
+              allLabel="All therapists"
+              onChange={(v) => list.update({ filters: { therapist: v } })}
+            />
+          )}
           <DateRangeFilter
             label="Registered"
             from={state.filters.start_date ?? ''}
@@ -202,7 +206,7 @@ function PatientsPageContent() {
               key === state.sort ? { order: state.order === 'asc' ? 'desc' : 'asc' } : { sort: key, order: orderForSort(PATIENT_LIST, key) },
             )
           }
-          searchPlaceholder="Search by patient name, phone or patient ID..."
+          searchPlaceholder="Name, phone or Patient ID"
           emptyMessage={statusFilter ? `No ${statusFilter} patients found.` : 'No patients found.'}
           onRowClick={(patient) => router.push(`/patients/${patient.id}`)}
           totalItems={meta?.total}
