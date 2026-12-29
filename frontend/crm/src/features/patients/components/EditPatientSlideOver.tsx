@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useForm, type Resolver } from 'react-hook-form';
+import { useForm, useWatch, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
@@ -9,10 +9,12 @@ import { SlideOver } from '../../../components/ui/SlideOver';
 import { patientFormSchema, PatientFormValues, toPatientPayload } from '../../../lib/schemas';
 import { useReloadPatient, useUpdatePatient } from '../api';
 import { apiErrorCode } from '../../../lib/api-client';
+import { normalizePhone } from '../../../lib/phone';
 import { Patient } from '../../../types/api';
 import { Button } from '../../../components/ui/brand';
 import { PatientFormFields } from './PatientFormFields';
 import { PreferredLanguageField } from './PreferredLanguageField';
+import { SamePhoneHint, useSamePhone } from './SamePhoneHint';
 
 interface EditPatientSlideOverProps {
   isOpen: boolean;
@@ -87,6 +89,12 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
     resolver: checkChanged(start.values),
     defaultValues: fromPatient(patient),
   });
+  const phone = useWatch({ control, name: 'phone' });
+  const samePhone = useSamePhone(phone, {
+    enabled: isOpen && normalizePhone(phone) !== normalizePhone(start.values.phone),
+    skipId: patient.id,
+  });
+
   const fill = React.useCallback(
     (from: Patient) => {
       const values = fromPatient(from);
@@ -117,6 +125,8 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
   };
 
   const onSubmit = async (values: PatientFormValues) => {
+    // Found only now: show it first. The button then says "Save anyway".
+    if (await samePhone.isNews()) return;
     try {
       const changes = changedFields(start.values, values);
       const saved = await updatePatient.mutateAsync({
@@ -150,6 +160,7 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
           idPrefix="edit-patient"
           genderRowExtra={<PreferredLanguageField control={control} idPrefix="edit-patient" />}
         />
+        <SamePhoneHint found={samePhone.found} />
         {changedElsewhere && (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-canvas p-3 text-sm text-ink">
             <p className="min-w-0 flex-1 basis-48">
@@ -167,7 +178,7 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
           </Button>
           <Button type="submit" disabled={updatePatient.isPending || isSubmitting}>
             {(updatePatient.isPending || isSubmitting) && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>Save Changes</span>
+            <span>{samePhone.found.length ? 'Save anyway' : 'Save Changes'}</span>
           </Button>
         </div>
       </form>
