@@ -2,10 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getStoredToken, isTokenExpired } from '../../lib/auth';
+import { getStoredToken, isTokenExpired, sessionIsOver } from '../../lib/auth';
 import { useAuthStore } from '../../store';
 import { Loader2 } from 'lucide-react';
-import { asset, redirectToHubLogin } from '../../lib/hub';
+import { asset, redirectToHubLogin, rememberPageOwner } from '../../lib/hub';
 import { ForcePasswordChange } from './ForcePasswordChange';
 import { ForceTwoStepSetup } from './ForceTwoStepSetup';
 import { apiClient } from '../../lib/api-client';
@@ -30,13 +30,20 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const [showReminder, setShowReminder] = useState(false);
   const [recoveryNote, setRecoveryNote] = useState(false);
 
-  const checkAuth = React.useCallback(async () => {
+  const checkAuth = React.useCallback(async (restored = false) => {
     const token = getStoredToken();
 
     if (!token || isTokenExpired(token)) {
+      // LIVE-D26: after a sign-out the page loses its rights, is drawn anew and comes by here once
+      // more. Whoever signed out is already opening the sign-in page; a second address with
+      // ?next=<this page> would bring the next person to it. Only a page restored by the Back
+      // button has to leave by itself.
+      const left = sessionIsOver();
       setIsChecking(true);
+      if (left && !restored) return false;
+      if (token) rememberPageOwner(token);
       useAuthStore.getState().logout();
-      if (!redirectToHubLogin()) window.location.replace(asset('/login'));
+      if (!redirectToHubLogin({ keepNext: !left })) window.location.replace(asset('/login'));
       return false;
     }
 
@@ -69,8 +76,8 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     checkAuth();
 
-    const handlePageShow = () => {
-      checkAuth();
+    const handlePageShow = (e: PageTransitionEvent) => {
+      checkAuth(e.persisted);
     };
 
     window.addEventListener('pageshow', handlePageShow);

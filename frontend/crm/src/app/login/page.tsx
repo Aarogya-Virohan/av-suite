@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../store';
 import { setStoredToken, setStoredEmail, getStoredToken, isTokenExpired } from '../../lib/auth';
-import { asset, HUB_MODE } from '../../lib/hub';
+import { asset, HUB_MODE, pageBelongsToSomeoneElse } from '../../lib/hub';
 import { afterLogin, rememberDestination } from '../../lib/after-password-change';
 import { apiClient, apiErrorCode } from '../../lib/api-client';
 import { SUSPENDED_CODE } from '../../lib/suspended';
@@ -72,6 +72,8 @@ export default function LoginPage() {
   const [codeError, setCodeError] = useState<string | null>(null);
   // AUTH-b round 2: "Remember this computer for 30 days" (not ticked by default).
   const [rememberComputer, setRememberComputer] = useState(false);
+  // LIVE-D26: ?next= is a page of the last person in this tab, not of the one who signed in.
+  const someoneElsesPage = React.useRef(false);
 
   // After sign-in: back to the tool that sent the user here (hub mode,
   // ?next=/posture/...), else the CRM dashboard.
@@ -84,7 +86,7 @@ export default function LoginPage() {
     const { goTo, remember } = afterLogin({
       forced,
       hubMode: HUB_MODE,
-      next: new URLSearchParams(window.location.search).get('next'),
+      next: someoneElsesPage.current ? null : new URLSearchParams(window.location.search).get('next'),
     });
     if (forced) rememberDestination(remember);
     if (goTo) {
@@ -175,6 +177,8 @@ export default function LoginPage() {
       throw new Error('Invalid authentication response from server.');
     }
 
+    // Before the first request of the new person, which notes them as the owner of this tab.
+    someoneElsesPage.current = pageBelongsToSomeoneElse(token);
     setStoredToken(token);
     setStoredEmail(email);
     setToken(token);

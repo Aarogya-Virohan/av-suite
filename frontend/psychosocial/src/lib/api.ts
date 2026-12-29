@@ -1,5 +1,5 @@
 import { clearStoredToken, getStoredToken } from './auth';
-import { BASE_PATH, redirectToHubLogin } from './hub';
+import { BASE_PATH, redirectToHubLogin, rememberPageOwner } from './hub';
 import { IDEMPOTENCY_HEADER, answerLeavesOpen, joinSame, startSave } from './api-errors-once';
 import { handlePasswordChangeRequired, permissionSafeMessage } from './api-errors';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
@@ -74,7 +74,10 @@ async function send<T>(path: string, init: RequestInitOptions, text: string): Pr
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   if (init.auth !== false) {
     const token = getStoredToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+      rememberPageOwner(token);
+    }
   }
   // BT-B5: a repeated save carries the key of the first one.
   const save = startSave(init.method ?? 'GET', path, text, headers.Authorization);

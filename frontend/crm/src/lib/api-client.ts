@@ -1,8 +1,8 @@
 import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios';
-import { getStoredToken, clearStoredTokens } from './auth';
+import { getStoredToken, clearStoredTokens, sessionIsOver } from './auth';
 import { IDEMPOTENCY_HEADER, answerIsUnclear, joinSame, startSave } from './api-client-once';
 import { useAuthStore } from '../store';
-import { asset, redirectToHubLogin } from './hub';
+import { asset, redirectToHubLogin, rememberPageOwner } from './hub';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
 
 /** D-045: the account still has a temporary password; every endpoint but change-password answers 403 with this code. */
@@ -79,6 +79,7 @@ apiClient.interceptors.request.use((config: Config) => {
   const token = getStoredToken();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
+    rememberPageOwner(token);
   }
   if (!config.savesOnce) {
     config.savesOnce = true;
@@ -166,6 +167,9 @@ apiClient.interceptors.response.use(
 
     // On 401 Unauthorized: clear tokens, reset auth state, and redirect to login
     if (error.response?.status === 401 && !NO_SIGNOUT_PATHS.some((p) => (error.config?.url ?? '').endsWith(p))) {
+      // Already signed out, the page is leaving. A late answer must not replace that
+      // address with one that brings the next person back to this page (LIVE-D26).
+      if (sessionIsOver() && !getStoredToken()) return Promise.reject(error);
       clearStoredTokens();
       // Clear Zustand in-memory auth state — .getState() is valid outside React per Zustand docs
       useAuthStore.getState().logout();

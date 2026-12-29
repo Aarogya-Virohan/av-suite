@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { UserRole } from '../types/api';
-import { getStoredToken, parseJwt, clearStoredTokens } from '../lib/auth';
+import { getStoredToken, parseJwt, clearStoredTokens, markSessionOver } from '../lib/auth';
 import { apiClient } from '../lib/api-client';
 import { forgetSaves } from '../lib/api-client-once';
 import { formatPersonName } from '../lib/person-name';
@@ -73,6 +73,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setMustChangePassword: (value: boolean) => set({ mustChangePassword: value }),
   setTwoStepSetupRequired: (value: boolean) => set({ twoStepSetupRequired: value }),
   setToken: (token: string) => {
+    markSessionOver(false);
     const claims = parseJwt(token);
     set({
       token,
@@ -88,6 +89,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (token) {
       const claims = parseJwt(token);
       if (claims) {
+        markSessionOver(false);
         set({
           token,
           userId: claims.sub,
@@ -141,6 +143,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   logout: () => {
     clearStoredTokens();
+    markSessionOver(true);
     forgetSaves();
     set({
       token: null,
