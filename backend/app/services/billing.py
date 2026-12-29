@@ -23,6 +23,7 @@ from app.core.timezone import clinic_today
 from app.services.document_numbers import IST, INV, RCP, next_financial_number
 from app.services.download_names import document_disposition
 from app.models.clinic import Clinic
+from app.models.clinic_fee_item import ClinicFeeItem
 from app.services.usage_events import record_usage
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import (
@@ -424,6 +425,11 @@ class BillingService:
                     }
                 )
         _check_amount_fits(*(row["total_price"] for row in items_data), subtotal)
+        await self._check_fixed_fees(
+            clinic_id,
+            [(item.fee_item_id, item.description, item.unit_price) for item in payload.items]
+            or [(None, row["description"], row["unit_price"]) for row in items_data],
+        )
 
         discount_amount = payload.discount_amount
         tax_amount = payload.tax_amount
@@ -522,6 +528,36 @@ class BillingService:
             await record_usage(self.invoice_repository.session, clinic, user_id, "crm", "invoice_created")
         await self.invoice_repository.session.commit()
         return loaded_invoice
+
+    async def _check_fixed_fees(
+        self, clinic_id: UUID, lines: list[tuple[UUID | None, str, Decimal]]
+    ) -> None:
+        """Refuse another price for a fee whose price is fixed in the fee list (BT-D11).
+
+        A line belongs to a fee by the id the form sends, else by its text.
+        """
+
+        def key(name: str) -> str:
+            return " ".join(name.split()).casefold()
+
+        fees = list(await self.invoice_repository.session.scalars(
+            select(ClinicFeeItem).where(
+                ClinicFeeItem.clinic_id == clinic_id, ClinicFeeItem.active.is_(True)
+            )
+        ))
+        if all(fee.price_editable for fee in fees):
+            return
+        for fee_id, description, price in lines:
+            matches = [fee for fee in fees if fee.id == fee_id] or [
+                fee for fee in fees if key(fee.name) == key(description)
+            ]
+            # Two entries can share a name: one that fits is enough.
+            if matches and not any(fee.price_editable or fee.default_price == price for fee in matches):
+                fee = matches[0]
+                raise BillingPayloadValidationError(
+                    f'The price of "{fee.name}" is fixed at {money(fee.default_price)} in the fee list. '
+                    "Remove this line and add it again from the fee list."
+                )
 
     async def get_invoice(
         self, clinic_id: UUID, invoice_id: UUID, *, for_update: bool = False

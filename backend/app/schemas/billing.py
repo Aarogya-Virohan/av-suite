@@ -193,6 +193,9 @@ class InvoiceItemCreate(InvoiceItemBase):
     description: LineText
     quantity: WholeNumber = Field(default=1, ge=1)
     unit_price: Money = Field(ge=Decimal("0.00"))
+    # The fee list entry this line was added from, so a fixed price is checked
+    # even when the text of the line was changed (BT-D11). Not stored.
+    fee_item_id: UUID | None = None
 
 
 class InvoiceItemResponse(InvoiceItemBase):
