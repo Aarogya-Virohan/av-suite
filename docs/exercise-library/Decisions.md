@@ -438,12 +438,26 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-028] The Patient Picker Searches the Whole Clinic on the Server (closes EL-L-02)
+
+- **Date**: 2026-12-29
+- **Context**: The picker loaded 100 patients once and filtered them in the browser, so in a larger clinic some patients could not be chosen.
+- **Decision**:
+  - The picker asks `GET /patients` (20 rows, newest first) by name, phone or Patient ID, 250 ms after typing; the older request is cancelled. No backend change. Same choosing rules as the CRM (D-050); the first row is no longer marked by itself.
+  - The builder keeps the chosen patient as one whole object. Late answers about an earlier patient's prescriptions are thrown away.
+  - Rows and the closed field show the Patient ID. `lib/patient-search.ts` holds a copy of the CRM's `lib/patientNumber.ts` rules; the CRM file is the original.
+- **Changed behaviour**: a phone search now needs at least 7 digits. Before, any part of the number matched.
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `frontend/exercise-library/src/` (`app/page.tsx`, `components/prescription/PatientPicker.tsx`, `PrescriptionBuilder.tsx`, `patient-picker.test.tsx`, `lib/api.ts`, `lib/patient-search.ts`, `lib/latest-history.ts`, `lib/patient-number.test.ts`, `lib/fake-patient-server.ts`, `types/exercise.ts`)
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
 |---|---|---|---|
 | EL-L-01 | Body part names are free text. Synonyms show as separate entries next to each other (e.g. "Thoracic" and "Upper Back"), and some exercises sit in the wrong part (e.g. a neck isometric under "Other") | Partly fixed: fixed category list since EL-D-005; `body_part` still drives the list order (EL-L-13) | Us + founders |
-| EL-L-02 | L-35 (CRM file), exercise part fixed here: exercises page through the whole library. The patient picker still loads at most 100 patients | Open | Frontend |
+| EL-L-02 | L-35 (CRM file), exercise part fixed here: exercises page through the whole library. The patient picker still loads at most 100 patients | Fixed by EL-D-028 (patient search on the server) | Frontend |
 | EL-L-03 | Red flags: no reviewed list exists. Quick picks only reuse what the clinic already wrote | Open; founders to give or approve a list | Founders |
 | EL-L-04 | Quick picks read the clinic's last 1000 exercise notes and last 1000 prescriptions; older phrases drop out | Accepted | - |
 | EL-L-05 | Exercise pictures and videos share `video_url`. Since EL-D-003 the API reads them apart (`image_url`, `demo_video_url`); the stored column is still shared. No relative names left in production (24 Oct) | Partly fixed; proper media model with the founders' answer on personalised photos | Backend + founders |
@@ -462,4 +476,4 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-28 (EL-D-027) | Branch: feat/el-saved-lists*
+*Last updated: 2026-12-29 (EL-D-028) | Branch: feat/patient-search*

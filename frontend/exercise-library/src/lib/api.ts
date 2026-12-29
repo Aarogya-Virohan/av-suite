@@ -3,6 +3,7 @@ import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
 import { filenameFromDisposition } from "@/lib/download-name";
+import { searchTerm, type PatientPage } from "@/lib/patient-search";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const API = `${BASE_URL}/api/v1`;
@@ -195,7 +196,8 @@ export async function login(email: string, password: string, clinicId?: string):
 
 export interface Me {
   user: { first_name?: string | null; last_name?: string | null; email: string };
-  clinic: { name: string } | null;
+  /** code is the Patient ID prefix (clinics.code). */
+  clinic: { name: string; code?: string | null } | null;
   /** Capability key to scope ("none", "own" or "all"). */
   capabilities?: Record<string, string>;
 }
@@ -356,8 +358,22 @@ export async function fetchCategories(): Promise<CategoryGroup[]> {
 
 // --------------------------------------------------------------- patients
 
-export async function fetchPatients(): Promise<Patient[]> {
-  return (await json<Patient[]>("/patients?page_size=100")) || [];
+export const PATIENT_PAGE_SIZE = 20;
+
+/** The newest patients, or those matching the text, with how many match (EL-D-028). */
+export async function searchPatients(text: string, signal?: AbortSignal): Promise<PatientPage> {
+  const params = new URLSearchParams();
+  const term = searchTerm(text);
+  if (term) params.set("search", term);
+  params.set("page", "1");
+  params.set("page_size", String(PATIENT_PAGE_SIZE));
+  params.set("sort", "created");
+  params.set("order", "desc");
+  const response = await request(`/patients?${params}`, { signal });
+  const body = await response.json();
+  const patients = (body.data as Patient[]) || [];
+  const total = typeof body.meta?.total === "number" ? body.meta.total : patients.length;
+  return { patients, total };
 }
 
 /** One patient of this clinic, for the patient the CRM opened the library for. */

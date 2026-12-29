@@ -1,21 +1,20 @@
 'use client';
 
 import React from 'react';
-import { useForm } from 'react-hook-form';
+import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { SlideOver } from '../../../components/ui/SlideOver';
 import { appointmentFormSchema, AppointmentFormValues } from '../../../lib/schemas';
 import { useAppointmentList, useAssignableTherapists, useCreateAppointment } from '../api';
 import { addDays, APPOINTMENTS_DAY_LIMIT, overlapsExisting } from '../listing';
-import { usePatients } from '../../patients/api';
+import { PatientSearchField } from '../../patients/components/PatientSearchField';
 import { hasCapability } from '../../../config/permissions';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { localDateTimeInputToISO, localToday, toLocalDateTimeInput } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
 import { ROLE_LABEL } from '../../../lib/workspaces';
-import { displayPhone } from '../../../lib/phone';
 
 interface AddAppointmentSlideOverProps {
   isOpen: boolean;
@@ -48,8 +47,6 @@ const errorText = 'mt-1.5 text-xs font-medium text-danger';
  */
 export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddAppointmentSlideOverProps) {
   const createAppointment = useCreateAppointment();
-  const { data: patientsResponse } = usePatients(undefined, 1, 100, isOpen && hasCapability('patients.view'));
-  const patients = patientsResponse?.data || [];
 
   // Only when the drawer is open: it is mounted on the Appointments page all
   // the time, and the old GET /users ran (and failed with 403) on every visit.
@@ -63,6 +60,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
     watch,
     reset,
     setValue,
+    control,
     formState: { errors },
   } = useForm<AppointmentFormValues>({
     resolver: zodResolver(appointmentFormSchema),
@@ -76,6 +74,10 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
       source: 'manual',
     },
   });
+
+  // Registered here, ahead of the fields below, so that a missing patient is
+  // the first error to take the focus.
+  const { field: patientField } = useController({ control, name: 'patient_id' });
 
   // Fresh default time each time the drawer opens.
   React.useEffect(() => {
@@ -149,18 +151,15 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
           </div>
         )}
 
-        <div>
-          <FieldLabel htmlFor="apt-patient">Patient *</FieldLabel>
-          <select id="apt-patient" {...register('patient_id')} className={cn(inputClass, errors.patient_id && 'border-danger')}>
-            <option value="">Select patient…</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.first_name} {p.last_name} ({displayPhone(p.phone)})
-              </option>
-            ))}
-          </select>
-          {errors.patient_id && <p className={errorText}>{errors.patient_id.message}</p>}
-        </div>
+        <PatientSearchField
+          id="apt-patient"
+          label="Patient *"
+          value={patientField.value}
+          onChange={patientField.onChange}
+          onBlur={patientField.onBlur}
+          buttonRef={patientField.ref}
+          error={errors.patient_id?.message}
+        />
 
         <div>
           <FieldLabel htmlFor="apt-therapist">Therapist / Provider *</FieldLabel>
