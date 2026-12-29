@@ -1,14 +1,30 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from app.enums.shared import Specialty
 
 
 # --- Treatment Session Schemas ---
+
+
+def _required_text(value: str | None) -> str:
+    text = (value or "").strip()
+    if not text:
+        raise ValueError("Write what was done in this session.")
+    return text
+
+
+def _optional_text(value: str | None) -> str | None:
+    return (value or "").strip() or None
+
+
+# Only for what is sent in. Stored sessions are read as they are.
+OptionalText = Annotated[str | None, AfterValidator(_optional_text)]
+
 
 class TreatmentSessionBase(BaseModel):
     """Base fields for Treatment Session."""
@@ -27,7 +43,9 @@ class TreatmentSessionBase(BaseModel):
 class TreatmentSessionCreate(TreatmentSessionBase):
     """Payload for creating a Treatment Session."""
 
-    pass
+    treatment: Annotated[str, AfterValidator(_required_text)]
+    home_advice: OptionalText = None
+    notes: OptionalText = None
 
 
 class TreatmentSessionUpdate(BaseModel):
@@ -37,9 +55,10 @@ class TreatmentSessionUpdate(BaseModel):
     therapist_id: UUID | None = None
     treatment_date: datetime | None = None
     pain_score: int | None = Field(default=None, ge=0, le=10)
-    treatment: str | None = None
-    home_advice: str | None = None
-    notes: str | None = None
+    # May be left out, but a session never loses its text.
+    treatment: Annotated[str | None, AfterValidator(_required_text)] = None
+    home_advice: OptionalText = None
+    notes: OptionalText = None
     finalized: bool | None = None
 
 
