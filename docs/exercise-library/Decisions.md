@@ -318,7 +318,7 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 - **Context**: Roadmap row 3.41. A physiotherapist opens "Ready lists" next to the prescription, searches a condition, picks a phase and fills a new prescription with its exercises and dose. The lists are written in another lane; this change brings none.
 - **Decision**:
   - Revision `condlist20261224` (after `toolprice20261223`): table `av_conditions` (row level security on, no policy) and nullable columns on `exercise_templates`: `condition_id`, `phase_order`, `phase_name`, `timing`, `goals`, `start_when`, `move_on_when`, `precautions`. A phase is a template row with `condition_id`; a check keeps its `clinic_id` NULL and its order and name set. Existing rows are not changed.
-  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec.
+  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec (back as "Saved lists" since EL-D-027).
   - API, both with `exercises.view` and read only: `GET /condition-lists` (active conditions, phases and the number of exercises, nothing more) and `GET /condition-lists/{key}` (phases with exercises in the shape of the templates API, photos of the caller's clinic only). HIDDEN exercises are left out and counted (`left_out`). An exercise row that is really deleted also leaves the phase and is not counted; global exercises are hidden, never deleted (EL-D-018).
   - Loader `app/scripts/load_condition_lists.py`: target check of `scripts/safety.py`, dry run by default, `--apply` only with `--only`. Files are checked first and all problems are printed together; one problem and nothing is written. Same version = no change (it says so when the file is different), higher version = the phases are replaced in one transaction, lower version = refused. `--retire` hides a list; a higher version brings it back. Format: `app/scripts/condition_lists/README.md`.
   - Stricter than the templates API: a home exercise needs sets, reps and frequency in the file, `frequency` is one of the six translated ones, `red_flags` is needed, a note has at most 500 characters (the field in the app), and an unknown field stops the load.
@@ -419,6 +419,25 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-027] Saved lists: the clinic templates are back, under a new name and in a dialog
+
+- **Date**: 2026-12-28
+- **Context**: A therapist wants to save the exercises on screen and use them for the next patient. Most of it was built as "templates" (EL-D-009) and hidden in the app on 14 Dec. Onkar decided on 28 Dec: it is part of the current release. A trial showed that the old panel pushed the save buttons off a 1366 x 650 screen, allowed several lists with one name, and showed a failed load as "no templates".
+- **Decision**:
+  - On screen the name is "Saved lists"; "template" stays in the API, the tables and the code of the API calls only. Ready lists (EL-D-021) do not change. No backend change.
+  - One row under the patient: "Ready lists" and "Saved lists", side by side. "Saved lists" is always there. The lists are loaded each time the dialog opens, never with the page. Search by name above 8 lists.
+  - "Use" goes the same way as a ready list: a new prescription, asked first when there is unsaved work. Exercises that are gone or HIDDEN are left out and counted.
+  - "Save as list" stands next to "Start new": name (needed), "When to use it" (optional), at most 50 exercises. Lists are shared by the whole clinic: anyone who may write prescriptions can use, replace or delete them, and the dialog says so.
+  - One list per name, kept by the app (the API accepts two): names are compared without extra spaces and case, with the clinic's own lists only. The same name asks before it replaces; an empty "When to use it" keeps the old text. If the check fails, the list is saved as a new one.
+  - Delete asks first. A list already deleted by someone else just leaves the screen.
+  - Lists that clinics saved before 14 Dec show again.
+- **Not saved in a list**: the patient, the affected side, the guidance text. Notes of the exercises are saved, and the dialog asks to remove anything about one patient.
+- **Open**: no separate edit screen (change = use, adjust, save under the same name, replace); no phases in a clinic's own list; no private lists for one therapist. Two people saving the same new name at the same moment can still make two lists.
+- **Rollback**: `git revert -m 1 <merge>`. No database step; the lists stay in the database.
+- **Affected Files**: `frontend/exercise-library/src/components/prescription/` (`PrescriptionBuilder.tsx`, `ReadyListsPanel.tsx`, `SavedListsPanel.tsx`, `SaveListDialog.tsx`, `ListDialog.tsx`, `saved-lists.ts`, `saved-lists.test.tsx`; `TemplatesPanel.tsx` removed), `src/lib/api.ts`
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
@@ -437,10 +456,10 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-12 | Global exercises could be changed by any clinic | Fixed by EL-D-008 (403). Global changes need an AV staff role later | - |
 | EL-L-13 | The list is still ordered by the free-text `body_part`, not by the Joint/Region categories | Open; switch once every exercise is tagged | Backend |
 | EL-L-14 | Imported exercises have no picture, description or categories. 44 "(seated)" variants (found by a name check) describe positions that cannot be done seated (for example "Prone Y raise (seated)", "Glute bridge (seated)"); they were imported as asked and need a physio review. Card titles in title case ("Rom") fixed by EL-D-008 | Open; pictures with the image pipeline, tags and review with the founders | Us + founders |
-| EL-L-15 | Templates, minimal version (EL-D-009): no AV templates yet (who writes and approves them is open with the founders); no edit screen (change = use, adjust, save as a new template, delete the old); no tags, phases or search; the guidance text is not saved in a template | Open; next release | Us + founders |
+| EL-L-15 | Saved lists (EL-D-009, EL-D-027): no AV lists of this kind yet (ready lists by condition are EL-D-021); no separate edit screen (change = use, adjust, save under the same name and replace); no tags or phases; the guidance text and the side are not saved; no private lists for one therapist | Open; next release | Us + founders |
 | EL-L-16 | `release/el-nov` has no CI workflow (`.github/workflows/ci.yml` came to `release/crm-oct` in PR #47), so pull requests into it run no checks. Fixed when the round merges `dev` after the CRM round, or by merging `release/crm-oct`'s workflow earlier | Fixed by EL-D-011 (CI came with the merge of `dev`) | - |
 | EL-L-17 | Titles of the 1,404 new rows are the bank's patient-friendly names, some with two brackets (e.g. "Epley manoeuvre (posterior canal) (edge of bed)") | Open; tidy with the description round if founders want shorter names | Us |
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-27 (EL-D-026) | Branch: feat/el-small*
+*Last updated: 2026-12-28 (EL-D-027) | Branch: feat/el-saved-lists*

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ClipboardList, Download, FilePlus2, History, Loader2, MessageCircle, Save } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookmarkPlus, ClipboardList, Download, FilePlus2, History, Loader2, MessageCircle, Save } from "lucide-react";
 import { Patient, PrescriptionItem, SavedPrescription, PatientGender } from "@/types/exercise";
 import {
   createPrescription,
@@ -21,6 +21,8 @@ import { PatientPicker } from "./PatientPicker";
 import { AddPatientForm } from "./AddPatientForm";
 import { QuickPicks, addPhrase } from "./QuickPicks";
 import { ReadyListsPanel } from "./ReadyListsPanel";
+import { SavedListsPanel } from "./SavedListsPanel";
+import { SaveListDialog } from "./SaveListDialog";
 import { setUnsavedPrescription } from "@/lib/unsaved";
 import { DEFAULT_PHYSIO_NOTES, guidanceFor, isClinicOnly, itemsKey, splitParts, toPayload } from "@/lib/rx-parts";
 
@@ -36,6 +38,9 @@ interface PrescriptionBuilderProps {
 }
 
 const GUIDANCE_MAX = 2000;
+
+const headerButton =
+  "flex min-h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-ink-2 hover:bg-muted sm:min-h-0";
 
 /** What was last saved, to tell "saved" from "changed since". */
 interface SavedState {
@@ -72,6 +77,8 @@ export function PrescriptionBuilder({
   const locked = !!lockedPatientId && !lockFailed;
   const [history, setHistory] = useState<SavedPrescription[] | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [saveListOpen, setSaveListOpen] = useState(false);
+  const saveListButton = useRef<HTMLButtonElement>(null);
   const [saved, setSaved] = useState<SavedState | null>(null);
   const [busy, setBusy] = useState<"save" | "pdf" | "whatsapp" | null>(null);
   const [guidanceText, setGuidanceText] = useState(DEFAULT_PHYSIO_NOTES);
@@ -212,7 +219,7 @@ export function PrescriptionBuilder({
     onReplace([]);
   };
 
-  /** A ready list fills a NEW prescription (EL-D-021): the link to a saved one
+  /** A ready or saved list fills a NEW prescription (EL-D-021, EL-D-027): the link to a saved one
    * is dropped, so saving never overwrites it. False: the user said no. */
   const applyReadyList = (items: PrescriptionItem[], name: string): boolean => {
     if (prescription.length > 0 && !isSaved) {
@@ -227,6 +234,17 @@ export function PrescriptionBuilder({
     onReplace(items);
     toast(`${name} added. Adjust the dose for this patient, then save.`);
     return true;
+  };
+
+  const closeSaveList = () => {
+    setSaveListOpen(false);
+    saveListButton.current?.focus();
+  };
+
+  /** Saving a list changes nothing about the prescription on screen. */
+  const listSaved = (name: string) => {
+    closeSaveList();
+    toast(`List "${name}" saved.${isSaved ? "" : " This prescription is not saved yet."}`);
   };
 
   const validate = (): boolean => {
@@ -346,20 +364,28 @@ export function PrescriptionBuilder({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold text-ink">
           <ClipboardList className="h-5 w-5 text-grove" />
           Prescription
         </h2>
         {prescription.length > 0 && (
-          <button
-            type="button"
-            onClick={startNew}
-            className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-ink-2 hover:bg-muted sm:min-h-0"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            Start new
-          </button>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              ref={saveListButton}
+              type="button"
+              onClick={() => setSaveListOpen(true)}
+              aria-haspopup="dialog"
+              className={headerButton}
+            >
+              <BookmarkPlus className="hidden h-3.5 w-3.5 sm:block" />
+              Save as list
+            </button>
+            <button type="button" onClick={startNew} className={headerButton}>
+              <FilePlus2 className="hidden h-3.5 w-3.5 sm:block" />
+              Start new
+            </button>
+          </div>
         )}
       </div>
 
@@ -437,7 +463,13 @@ export function PrescriptionBuilder({
         )}
       </div>
 
-      <ReadyListsPanel onUse={applyReadyList} />
+      <div className="mb-4 flex shrink-0 gap-2">
+        <ReadyListsPanel onUse={applyReadyList} />
+        <SavedListsPanel onUse={applyReadyList} />
+      </div>
+      {saveListOpen && prescription.length > 0 && (
+        <SaveListDialog items={prescription} onSaved={listSaved} onClose={closeSaveList} />
+      )}
 
       {/* Exercises */}
       {prescription.length === 0 ? (
@@ -447,7 +479,7 @@ export function PrescriptionBuilder({
           </span>
           <p className="font-semibold text-ink">No exercises yet</p>
           <p className="mt-1 max-w-[260px] text-sm text-muted-foreground">
-            Add exercises from the library, then set the dose for each.
+            Add exercises from the library or use a list, then set the dose for each.
           </p>
         </div>
       ) : (
