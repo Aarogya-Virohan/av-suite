@@ -9,6 +9,7 @@ import { useAssignableTherapists } from '../../../features/appointments/api';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { AddPatientSlideOver } from '../../../features/patients/components/AddPatientSlideOver';
+import { LoadError } from '../../../features/patients/components/LoadError';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { Patient, PatientStatus } from '../../../types/api';
 import { Plus, Phone } from 'lucide-react';
@@ -69,7 +70,7 @@ function PatientsPageContent() {
   const { state } = list;
   const isAllowed = canAccessModule('patients');
   const statusFilter = state.filters.status as PatientStatus | undefined;
-  const { data: response, isLoading } = usePatients(state.q, state.page, state.size, isAllowed, statusFilter, {
+  const { data: response, isLoading, error, refetch } = usePatients(state.q, state.page, state.size, isAllowed, statusFilter, {
     sort: state.sort,
     order: state.order,
     therapist: state.filters.therapist,
@@ -186,6 +187,9 @@ function PatientsPageContent() {
           />
         </ListToolbar>
 
+        {error && !response ? (
+          <LoadError what="patients" error={error} onRetry={() => refetch()} />
+        ) : (
         <DataTable
           columns={columns}
           data={patients}
@@ -207,6 +211,7 @@ function PatientsPageContent() {
           onPageChange={(page) => list.update({ page })}
           onPageSizeChange={(size) => list.update({ size })}
         />
+        )}
 
         <AddPatientSlideOver isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} />
       </div>

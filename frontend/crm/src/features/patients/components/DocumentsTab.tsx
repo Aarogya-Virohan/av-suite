@@ -25,6 +25,7 @@ import {
   opensClinicalDocuments,
 } from '../documents';
 import { FilePreview } from './FilePreview';
+import { LoadError } from './LoadError';
 import { canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 
 const docDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
@@ -32,7 +33,7 @@ const docDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day
 export function DocumentsTab({ patientId }: { patientId: string }) {
   usePermissionSubscription();
   const canUpload = canPerformAction('uploadDocument');
-  const { data: response, isLoading } = usePatientDocuments(patientId);
+  const { data: response, isLoading, error, refetch } = usePatientDocuments(patientId);
   const documents = response?.items || [];
   const [isSlideOpen, setIsSlideOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -167,6 +168,9 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
         )}
       </div>
 
+      {error && !response ? (
+        <LoadError what="documents" error={error} onRetry={() => refetch()} />
+      ) : (
       <Card className="overflow-hidden">
         {isLoading ? (
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted">
@@ -224,6 +228,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
           </div>
         )}
       </Card>
+      )}
 
       <SlideOver isOpen={!!viewing} onClose={() => setViewing(null)} title={viewing?.label ?? 'Document'}>
         {viewing && <FilePreview blob={viewing.blob} name={viewing.label} tall />}
