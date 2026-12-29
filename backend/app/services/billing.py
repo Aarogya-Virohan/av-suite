@@ -629,6 +629,15 @@ class BillingService:
             raise BillingNotFoundError(
                 f"Invoice '{payload.invoice_id}' not found for clinic '{clinic_id}'."
             )
+        # Read under the row lock, so an invoice cancelled a moment ago counts.
+        if invoice.status == InvoiceStatus.CANCELLED:
+            raise BillingConflictError(
+                "This invoice is cancelled, so it cannot take a payment."
+            )
+        if invoice.status == InvoiceStatus.DRAFT:
+            raise BillingConflictError(
+                "This invoice is still a draft, so it cannot take a payment."
+            )
         patient = await self.patient_repository.get_by_patient_id(
             payload.patient_id, clinic_id=clinic_id
         )
