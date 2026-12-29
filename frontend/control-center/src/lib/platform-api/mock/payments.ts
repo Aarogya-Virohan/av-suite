@@ -2,8 +2,8 @@
 import type { PlatformPermission } from '../../platform-rbac';
 import type { PaymentsApi } from '../api';
 import { PlatformApiError } from '../errors';
-import type { AutoDebitState, ItemResponse, PageResponse, PaginationParams, Payment, PaymentDetail, RefundResult } from '../types';
-import { buildPaymentSeed, type MockPayment } from './payments-seed';
+import type { AutoDebitState, ItemResponse, PageResponse, PaginationParams, Payment, PaymentDetail, RefundResult, RefundState } from '../types';
+import { buildPaymentSeed, DASHBOARD_REASON, type MockPayment } from './payments-seed';
 import type { SeedClinic, SeedOperator } from './seed';
 
 interface Tools {
@@ -25,6 +25,23 @@ const STOP_TEXT: Partial<Record<AutoDebitState, string>> = {
   still_running: 'The auto-debit still runs. Please try to stop it again.',
 };
 
+const DECISION_TEXT = 'A refund was made in the Razorpay dashboard while one here was still waiting. Please decide whether the waiting one is still needed.';
+const IN_FLIGHT_MS = 2 * 60_000;
+type MockRefund = MockPayment['refunds'][number];
+
+const isFinal = (refund: MockRefund) => refund.status === 'processed' || refund.status === 'failed';
+
+/** Ours waits, and somebody refunded the same payment in the Razorpay dashboard. */
+function needsDecision(row: MockPayment, refund: MockRefund): boolean {
+  const alive = row.refunds.filter((r) => r.status !== 'failed');
+  return (
+    refund.status === 'requested' &&
+    refund.razorpay_refund_id === null &&
+    alive.some((r) => r.razorpay_refund_id !== null && r.reason === DASHBOARD_REASON) &&
+    alive.reduce((n, r) => n + r.amount_paise, 0) <= row.amount_paise
+  );
+}
+
 function detail(row: MockPayment): PaymentDetail {
   const { raw_status, stop_fails_once: _demo, ...rest } = row;
   void _demo;
@@ -33,7 +50,11 @@ function detail(row: MockPayment): PaymentDetail {
   const open = sum((s) => s !== 'processed' && s !== 'failed');
   const left = Math.max(0, row.amount_paise - refunded - open);
   const status = refunded >= row.amount_paise ? 'refunded' : raw_status === 'disputed' ? 'disputed' : refunded > 0 ? 'partly_refunded' : 'paid';
-  return { ...rest, status, refunded_paise: refunded, open_refund_paise: open, left_paise: left, can_refund: raw_status === 'captured' && left > 0 };
+  const refunds = row.refunds.map((r) => ({ ...r, needs_decision: needsDecision(row, r) }));
+  const attention = refunds.some((r) => r.needs_decision)
+    ? [...row.attention.filter((a) => a.code !== 'refund_open'), { code: 'refund_decision', text: DECISION_TEXT }]
+    : row.attention;
+  return { ...rest, refunds, attention, status, refunded_paise: refunded, open_refund_paise: open, left_paise: left, can_refund: raw_status === 'captured' && left > 0 };
 }
 
 function listed(row: MockPayment): Payment {
@@ -66,6 +87,30 @@ export class MockPayments {
       audit(operator, 'payment.auto_debit_stopped', row, reason, {});
       return 'stopped';
     };
+
+    const findRefund = (row: MockPayment, refundId: string) =>
+      row.refunds.find((r) => r.id === refundId) ?? refuse(404, 'NOT_FOUND', 'This refund could not be found.');
+    const mayRun = (refund: MockRefund) => now().getTime() - Date.parse(refund.created_at) < IN_FLIGHT_MS;
+    const creditNote = (row: MockPayment) => {
+      const notes = this.rows.flatMap((r) => r.refunds).filter((r) => r.credit_note_number).length;
+      return row.invoice_number ? `AVC-2627-${String(notes + 1).padStart(6, '0')}` : null;
+    };
+    /** Razorpay takes every refund of the mock at once. */
+    const sendAgain = (operator: SeedOperator, row: MockPayment, refund: MockRefund, reason: string) => {
+      const details = { refund_id: refund.id, amount_paise: refund.amount_paise };
+      audit(operator, 'payment.refund_send_again', row, reason, details);
+      Object.assign(refund, {
+        status: 'processed',
+        razorpay_refund_id: `rfnd_Mock${refund.id.replace(/-/g, '').slice(0, 10)}`,
+        processed_at: now().toISOString(),
+        credit_note_number: creditNote(row),
+      });
+      row.attention = without(row, 'refund_open');
+      audit(operator, 'payment.refund_processed', row, refund.reason, details);
+      if (detail(row).left_paise === 0) row.raw_status = 'refunded';
+    };
+    const state = (row: MockPayment, refund: MockRefund, message: string) =>
+      item<RefundState>({ refund_status: refund.status, needs_decision: needsDecision(row, refund), message });
 
     return {
       listPayments: async (params) => {
@@ -100,12 +145,11 @@ export class MockPayments {
         const full = amount === left;
         const at = now().toISOString();
         const refundId = newId('refund');
-        const notes = this.rows.flatMap((r) => r.refunds).filter((r) => r.credit_note_number).length;
         row.refunds = [
           {
             id: refundId, created_at: at, amount_paise: amount, status: 'processed', reason, operator_name: operator.name,
             razorpay_refund_id: `rfnd_Mock${refundId.replace(/-/g, '').slice(0, 10)}`, processed_at: at,
-            credit_note_number: row.invoice_number ? `AVC-2627-${String(notes + 1).padStart(6, '0')}` : null,
+            credit_note_number: creditNote(row),
           },
           ...row.refunds,
         ];
@@ -126,6 +170,37 @@ export class MockPayments {
           tools: { state: toolsState, closed, left_open: [] },
           message: ['The refund is done.', STOP_TEXT[autoDebit], closed.length > 0 ? `Closed now: ${closed.join(', ')}.` : null].filter(Boolean).join(' '),
         });
+      },
+      checkWaitingRefund: async (id, refundId) => {
+        const operator = auth('platform.payments.manage');
+        const row = find(id);
+        const refund = findRefund(row, refundId);
+        if (needsDecision(row, refund)) return state(row, refund, DECISION_TEXT);
+        if (refund.status === 'requested' && !mayRun(refund)) sendAgain(operator, row, refund, '');
+        if (refund.status === 'processed') return state(row, refund, 'The refund is done.');
+        if (isFinal(refund)) return state(row, refund, 'This refund is closed, and no money was sent for it.');
+        return state(row, refund, 'Razorpay has not confirmed the refund yet. The amount is reserved and we keep checking.');
+      },
+      decideRefund: async (id, refundId, body) => {
+        const operator = auth('platform.payments.manage');
+        const reason = requireReason(body.reason);
+        if (body.action !== 'send' && body.action !== 'drop') refuse(422, 'VALIDATION_ERROR', 'action must be send or drop.', 'action');
+        const row = find(id);
+        const refund = findRefund(row, refundId);
+        if (!needsDecision(row, refund)) {
+          const text = refund.status === 'processed' ? 'It is done.' : isFinal(refund) ? 'It is closed, and no money was sent for it.' : 'It is still waiting for Razorpay.';
+          refuse(409, 'REFUND_DECIDED', `This refund no longer needs a decision. ${text}`);
+        }
+        if (mayRun(refund)) refuse(409, 'REFUND_STILL_RUNNING', 'This refund was sent a moment ago and may still go through. Please try again in two minutes.');
+        if (body.action === 'send') {
+          sendAgain(operator, row, refund, reason);
+          return state(row, refund, 'The refund is done.');
+        }
+        refund.status = 'failed';
+        row.attention = without(row, 'refund_open');
+        audit(operator, 'payment.refund_failed', row, refund.reason, { refund_id: refund.id, amount_paise: refund.amount_paise });
+        audit(operator, 'payment.refund_dropped', row, reason, { refund_id: refund.id, amount_paise: refund.amount_paise });
+        return state(row, refund, 'This refund will not be sent. The amount can be refunded again.');
       },
       stopAutoDebit: async (id, body) => {
         const operator = auth('platform.payments.manage');

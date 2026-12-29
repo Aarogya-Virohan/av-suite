@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { platformApi } from '@/lib/platform-api';
-import type { PaymentListParams, RefundRequest } from '@/lib/platform-api/types';
+import type { DecideRefundRequest, PaymentListParams, RefundRequest } from '@/lib/platform-api/types';
 import { refreshAfterWrite } from '@/lib/refresh-after-write';
 
 const paymentKeys = {
@@ -26,6 +26,19 @@ function useAfterRefund() {
 export function useRefund(id: string) {
   const refresh = useAfterRefund();
   return useMutation({ mutationFn: async (body: RefundRequest) => (await platformApi().refundPayment(id, body)).data, onSettled: refresh });
+}
+
+export function useCheckWaitingRefund(id: string) {
+  const refresh = useAfterRefund();
+  return useMutation({ mutationFn: async (refundId: string) => (await platformApi().checkWaitingRefund(id, refundId)).data, onSettled: refresh });
+}
+
+export function useDecideRefund(id: string) {
+  const refresh = useAfterRefund();
+  return useMutation({
+    mutationFn: async ({ refundId, ...body }: DecideRefundRequest & { refundId: string }) => (await platformApi().decideRefund(id, refundId, body)).data,
+    onSettled: refresh,
+  });
 }
 
 export function useStopAutoDebit(id: string) {

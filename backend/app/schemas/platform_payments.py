@@ -45,6 +45,7 @@ class RefundOut(BaseModel):
     razorpay_refund_id: str | None
     processed_at: datetime | None
     credit_note_number: str | None
+    needs_decision: bool
 
 
 class PaymentDetailOut(PaymentOut):
@@ -73,6 +74,13 @@ class StopBody(BaseModel):
     reason: Reason
 
 
+class DecideBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["send", "drop"]
+    reason: Reason
+
+
 AutoDebitState = Literal["stopped", "already_stopped", "still_running", "none", "not_asked"]
 
 
@@ -93,6 +101,14 @@ class RefundResultOut(BaseModel):
     amount_paise: int
     auto_debit: AutoDebitState
     tools: ToolsOut
+    message: str
+
+
+class RefundStateOut(BaseModel):
+    """A waiting refund after "check" or "decide"."""
+
+    refund_status: str
+    needs_decision: bool
     message: str
 
 
