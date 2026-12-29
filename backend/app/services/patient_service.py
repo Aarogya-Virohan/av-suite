@@ -26,7 +26,7 @@ from app.utils.phone import looks_like_phone_query, phone_match
 from app.services.patient_number import allocate_patient_display_number
 from app.schemas.patient import PatientCreate, PatientUpdate
 from app.schemas.common import PaginationParams
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional, List, Tuple
 from app.core.list_sort import SortKey, SortSpec, check_range, india_day_end, india_day_start
 from app.enums.permission import CapabilityScope
@@ -120,6 +120,13 @@ async def check_linked_user(db: AsyncSession, clinic_id: uuid.UUID, user_id: Opt
     )
     if member is None:
         raise HTTPException(status_code=422, detail="This user does not belong to your clinic.")
+
+
+def same_moment(a: datetime, b: datetime) -> bool:
+    """Equal times; one without a time zone is read as UTC."""
+
+    a, b = (d if d.tzinfo else d.replace(tzinfo=timezone.utc) for d in (a, b))
+    return a == b
 
 
 async def get_patients(
@@ -422,6 +429,9 @@ async def update_patient(
         )
         if scope:
             query = apply_patient_scope(query, scope, user_id)
+        if patient_in.expected_updated_at is not None:
+            # Locked and read fresh, so two saves at the same moment cannot both pass.
+            query = query.with_for_update().execution_options(populate_existing=True)
         result = await db.execute(query)
         patient = result.scalars().first()
         if not patient:
@@ -430,6 +440,16 @@ async def update_patient(
         update_data = patient_in.model_dump(exclude_unset=True)
         if not update_data:
             return patient
+        if patient_in.expected_updated_at is not None and not same_moment(
+            patient_in.expected_updated_at, patient.updated_at
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "CHANGED_ELSEWHERE",
+                    "message": "Someone else changed this in the meantime. Reload to see the new version.",
+                },
+            )
         if update_data.get("user_id") != patient.user_id:
             await check_linked_user(db, patient.clinic_id, update_data.get("user_id"))
 

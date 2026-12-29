@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator, ValidationInfo
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, ValidationInfo
 import uuid
 from typing import Optional
 from datetime import date, datetime
@@ -88,6 +88,9 @@ class PatientUpdate(BaseModel):
     age: Optional[int] = None
     # null or "" clears it (the route keeps explicitly sent nulls).
     preferred_language: Optional[str] = None
+    # The updated_at the page was showing. Not a patient field, so it is never
+    # part of model_dump(); see patient_service.update_patient.
+    expected_updated_at: Optional[datetime] = Field(default=None, exclude=True)
 
     @field_validator("referral_source")
     @classmethod
