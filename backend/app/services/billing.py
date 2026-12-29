@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID, uuid4
 
@@ -17,7 +17,8 @@ from app.services.invoice_pdf import (
 from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.billing import Invoice, Package, PatientPackage, Payment
-from app.services.document_numbers import INV, RCP, next_financial_number
+from app.core.timezone import clinic_today
+from app.services.document_numbers import IST, INV, RCP, next_financial_number
 from app.services.download_names import document_disposition
 from app.models.clinic import Clinic
 from app.services.usage_events import record_usage
@@ -65,6 +66,17 @@ class BillingConflictError(Exception):
 
 class BillingDiscountPermissionError(Exception):
     """Raised when a discount above the D-041 limit needs the extra permission."""
+
+
+def _india_day(value: datetime) -> date:
+    """The day of a payment in India; without a time zone it is UTC, as stored."""
+
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    try:
+        return value.astimezone(IST).date()
+    except OverflowError:  # the last hours of year 9999
+        return value.date()
 
 
 def _discount_over_limit(
@@ -604,6 +616,12 @@ class BillingService:
     async def record_payment(self, clinic_id: UUID, payload: PaymentCreate, user_id: UUID | None = None) -> Payment:
         """Record a payment against an invoice and update invoice status."""
 
+        # LIVE-B4: the receipt number follows the payment date, so a date in
+        # the future took a number of the next financial year.
+        if _india_day(payload.payment_date) > clinic_today():
+            raise BillingPayloadValidationError(
+                "The payment date cannot be in the future. Choose today or an earlier day."
+            )
         invoice = await self.invoice_repository.get_by_id_with_items(
             payload.invoice_id, clinic_id=clinic_id, for_update=True
         )
