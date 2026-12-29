@@ -7,7 +7,7 @@ Money is an integer in paise. The envelope and the errors are as in
 | Permission | Who | What |
 |---|---|---|
 | `platform.payments.read` | Owner, Support | list and detail |
-| `platform.payments.manage` | Owner | refund, stop the auto-debit |
+| `platform.payments.manage` | Owner | refund, check or decide a waiting refund, stop the auto-debit |
 
 ## Routes (under `/api/v1/platform/payments`)
 
@@ -16,6 +16,8 @@ Money is an integer in paise. The envelope and the errors are as in
 | GET | `` | yes |
 | GET | `/{id}` | yes |
 | POST | `/{id}/refund` | no: 503 `PAYMENTS_NOT_AVAILABLE` |
+| POST | `/{id}/refunds/{refund_id}/check` | no: 503 `PAYMENTS_NOT_AVAILABLE` |
+| POST | `/{id}/refunds/{refund_id}/decide` | no: 503 `PAYMENTS_NOT_AVAILABLE` |
 | POST | `/{id}/stop-auto-debit` | no: 503 `PAYMENTS_NOT_AVAILABLE` |
 
 ### List and detail
@@ -32,13 +34,14 @@ Query: `clinic` (part of the name), `clinic_id`, `status` (`paid`,
 | `amount_mismatch` | the amount received is not the price |
 | `disputed` | a dispute is open |
 | `charged_after_replacement` | an old subscription was charged after its replacement, not refunded |
-| `refund_failed` | a refund failed and none was made after it |
-| `refund_open` | a refund is open for more than a day |
+| `refund_decision` | a refund waits, and the payment was also refunded in the Razorpay dashboard; shown at once |
+| `refund_failed` | a refund failed and none was made after it; not for a refund an operator dropped |
+| `refund_open` | a refund is open for more than a day and needs no decision |
 | `auto_debit_running` | a refund should have stopped the auto-debit (chosen by the operator, or refunded in full in the Razorpay dashboard) and it still runs |
 
 The first two end once the payment is refunded in full.
 
-The detail adds the refunds, the tools, whether the auto-debit runs and, only
+The detail adds the refunds (each with `needs_decision`), the tools, whether the auto-debit runs and, only
 without a clinic, a masked email. Phone, card and UPI data are never given.
 
 ### Refund
@@ -67,6 +70,36 @@ without a clinic, a masked email. Phone, card and UPI data are never given.
 A 200 with `refund_status: "requested"` means that Razorpay has not confirmed.
 `message` says the whole result in plain words.
 
+### Check a waiting refund
+
+`POST /{id}/refunds/{refund_id}/check`, no body. Does now what the daily job does:
+reads Razorpay's refunds and saves them. It sends ours again only when it is not there,
+is older than 2 minutes, was not sent again in the last 2 minutes and needs no decision.
+A final refund is answered as it is, without a call.
+
+Answer of check and decide: `{refund_status, needs_decision, message}`; `message` is
+ready to show.
+
+### Decide about a waiting refund
+
+`POST /{id}/refunds/{refund_id}/decide` with `{"action": "send" | "drop", "reason": "..."}`.
+Razorpay's refunds are read and saved first.
+
+- `send`: ours is sent again with the same key and body. The money is paid in addition
+  to the dashboard refund.
+- `drop`: ours becomes `failed` and its amount is free again. No money moves. If Razorpay
+  has it after all, Razorpay wins and it becomes `processed`.
+
+Neither changes the auto-debit or the tools.
+
+| Code | Status | Meaning |
+|---|---|---|
+| `REFUND_DECIDED` | 409 | it needs no decision any more; the message says where it stands |
+| `REFUND_STILL_RUNNING` | 409 | it was sent, or sent again, less than 2 minutes ago |
+| `REFUND_REFUSED` | 409 | `send`: Razorpay said no; no money was sent |
+| `NOT_FOUND` | 404 | no such refund of this payment (also for check) |
+| `PAYMENT_PROVIDER_UNAVAILABLE` | 502 | Razorpay could not be read; nothing was changed (also for check) |
+
 ## Why it cannot pay out twice
 
 1. The payment is locked while the refund is checked and saved. Open and
@@ -83,9 +116,13 @@ A 200 with `refund_status: "requested"` means that Razorpay has not confirmed.
 5. After a 400 the list is read too, before the amount is freed: the refusal may be
    caused by an earlier try that did arrive.
 
-**Do not refund by hand in the Razorpay dashboard while a refund here waits for
-Razorpay.** Such a refund does not carry our note, so the daily job would still
-send ours if enough of the payment is left.
+**A refund by hand in the Razorpay dashboard while a refund here waits for Razorpay**
+does not carry our note, so nobody but a person can say whether it replaces ours. Ours
+is then not sent again by itself. The payment shows `refund_decision` until an Owner
+sends or drops it. This holds while all refunds of the payment that did not fail,
+ours included, are together not more than the payment. If they are more, ours is sent, Razorpay
+refuses it, and it becomes `failed`. A dashboard refund that failed holds nothing, and
+two refunds made in the Control Center never hold each other.
 
 ## After the refund
 
@@ -113,8 +150,12 @@ never left again; the one exception is a `failed` that was only our reading of a
 and has no Razorpay id: if Razorpay holds that refund after all, Razorpay wins.
 
 The daily job (`open_refunds`) finishes refunds older than 2 minutes without a final
-state. A dry run only counts them.
+state. One that needs a decision is read and counted, but not sent. A dry run only counts
+them.
 
 Audit actions, target `subscription_payment`: `payment.refund_requested`,
-`payment.refund_<status>`, `payment.auto_debit_stopped`,
-`payment.auto_debit_still_running`, `payment.tools_closed`.
+`payment.refund_<status>`, `payment.refund_send_again` (by decide, or by check without a
+reason), `payment.refund_dropped`, `payment.auto_debit_stopped`,
+`payment.auto_debit_still_running`, `payment.tools_closed`. Send again and dropped name
+the operator who decided. A drop also writes `payment.refund_failed`, which names the one
+who asked for the refund.

@@ -10,13 +10,19 @@ import { SlideOver } from '@/components/ui/SlideOver';
 import { formatPaise } from '@/features/marketplace/money';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { errorMessage } from '@/lib/platform-api/errors';
-import type { PaymentDetail, PaymentRefund } from '@/lib/platform-api/types';
+import type { PaymentDetail, PaymentRefund, RefundDecision } from '@/lib/platform-api/types';
 import { useCan } from '@/store/session';
-import { usePayment, useStopAutoDebit } from './hooks';
-import { NO_CLINIC, PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE, refundStatus } from './labels';
+import { useCheckWaitingRefund, useDecideRefund, usePayment, useStopAutoDebit } from './hooks';
+import { NO_CLINIC, PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE } from './labels';
+import { decisionTexts, mustLookAgain } from './refund';
 import { RefundForm } from './RefundForm';
+import { RefundRow } from './RefundRow';
 
-type Mode = 'detail' | 'refund' | 'stop';
+type Mode = 'detail' | 'refund' | 'stop' | 'decide';
+interface Decision {
+  action: RefundDecision;
+  refundId: string;
+}
 interface Notice {
   text: string;
   tone: 'done' | 'look';
@@ -27,6 +33,9 @@ export function PaymentPanel({ id, onClose }: { id: string; onClose: () => void 
   const canManage = useCan('platform.payments.manage');
   const query = usePayment(id);
   const stop = useStopAutoDebit(id);
+  const check = useCheckWaitingRefund(id);
+  const decide = useDecideRefund(id);
+  const [decision, setDecision] = useState<Decision | null>(null);
   const [mode, setMode] = useState<Mode>('detail');
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -42,6 +51,8 @@ export function PaymentPanel({ id, onClose }: { id: string; onClose: () => void 
   const open = (next: Mode) => {
     setNotice(null);
     stop.reset();
+    check.reset();
+    decide.reset();
     setMode(next);
   };
 
@@ -59,6 +70,35 @@ export function PaymentPanel({ id, onClose }: { id: string; onClose: () => void 
         serverError={stop.isError ? errorMessage(stop.error) : null}
         onConfirm={(reason) =>
           stop.mutate(reason, { onSuccess: (r) => show({ text: r.message, tone: r.auto_debit === 'still_running' ? 'look' : 'done' }) })
+        }
+      />
+    );
+  }
+
+  const deciding = mode === 'decide' ? payment?.refunds.find((r) => r.id === decision?.refundId) : undefined;
+  if (payment && canManage && decision && deciding) {
+    const { title, text } = decisionTexts(decision.action, deciding, payment);
+    return (
+      <ReasonActionSlideOver
+        isOpen
+        onClose={back}
+        title={title}
+        subtitle={`${name} · ${formatPaise(deciding.amount_paise)}`}
+        description={text}
+        confirmLabel={title}
+        isPending={decide.isPending}
+        serverError={decide.isError ? errorMessage(decide.error) : null}
+        onConfirm={(reason) =>
+          decide.mutate(
+            { ...decision, reason },
+            {
+              onSuccess: (r) => show({ text: r.message, tone: r.refund_status === 'requested' ? 'look' : 'done' }),
+              // The answer may be lost although the refund was sent: show the payment first.
+              onError: (error) => {
+                if (mustLookAgain(error)) show({ text: errorMessage(error), tone: 'look' });
+              },
+            },
+          )
         }
       />
     );
@@ -94,16 +134,37 @@ export function PaymentPanel({ id, onClose }: { id: string; onClose: () => void 
               {notice.text}
             </p>
           ) : null}
-          <Detail payment={payment} />
+          <Detail
+            payment={payment}
+            refundRow={(refund) => (
+              <RefundRow
+                key={refund.id}
+                refund={refund}
+                decisionText={payment.attention.find((a) => a.code === 'refund_decision')?.text}
+                canManage={canManage}
+                busy={check.isPending || query.isFetching}
+                checking={check.isPending && check.variables === refund.id}
+                checked={check.variables === refund.id && !check.isPending ? (check.isError ? errorMessage(check.error) : check.data?.message) : undefined}
+                onCheck={() => {
+                  setNotice(null);
+                  check.mutate(refund.id);
+                }}
+                onDecide={(action) => {
+                  setDecision({ action, refundId: refund.id });
+                  open('decide');
+                }}
+              />
+            )}
+          />
           {canManage && (payment.can_refund || payment.auto_debit_runs) ? (
             <div className="flex flex-wrap justify-end gap-2.5 border-t border-line pt-5">
               {payment.auto_debit_runs && payment.attention.some((a) => a.code === 'auto_debit_running') ? (
-                <Button type="button" variant="secondary" onClick={() => open('stop')}>
+                <Button type="button" variant="secondary" onClick={() => open('stop')} disabled={check.isPending}>
                   Stop the auto-debit
                 </Button>
               ) : null}
               {payment.can_refund ? (
-                <Button type="button" onClick={() => open('refund')} disabled={query.isFetching}>
+                <Button type="button" onClick={() => open('refund')} disabled={query.isFetching || check.isPending}>
                   Refund
                 </Button>
               ) : null}
@@ -122,7 +183,7 @@ export function PaymentPanel({ id, onClose }: { id: string; onClose: () => void 
   );
 }
 
-function Detail({ payment }: { payment: PaymentDetail }) {
+function Detail({ payment, refundRow }: { payment: PaymentDetail; refundRow: (refund: PaymentRefund) => React.ReactNode }) {
   return (
     <>
       {payment.attention.length > 0 ? (
@@ -168,34 +229,11 @@ function Detail({ payment }: { payment: PaymentDetail }) {
           <p className="text-sm text-muted">Nothing has been refunded.</p>
         ) : (
           <ul className="space-y-2.5">
-            {payment.refunds.map((r) => (
-              <RefundRow key={r.id} refund={r} />
-            ))}
+            {payment.refunds.map(refundRow)}
           </ul>
         )}
       </section>
     </>
-  );
-}
-
-function RefundRow({ refund }: { refund: PaymentRefund }) {
-  const status = refundStatus(refund.status);
-  return (
-    <li className="rounded-xl border border-line p-4 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold tabular-nums text-ink">{formatPaise(refund.amount_paise)}</span>
-        <Badge tone={status.tone}>{status.label}</Badge>
-      </div>
-      <p className="mt-1.5 break-words text-ink-2">{refund.reason}</p>
-      <p className="mt-1.5 break-words text-xs text-muted">
-        {[formatDateTime(refund.created_at), refund.operator_name, refund.credit_note_number ? `Credit note ${refund.credit_note_number}` : null, refund.razorpay_refund_id]
-          .filter(Boolean)
-          .join(' · ')}
-      </p>
-      {refund.status === 'requested' ? (
-        <p className="mt-1.5 text-xs font-medium text-warn">We keep checking with Razorpay. Please do not refund this in the Razorpay dashboard as well.</p>
-      ) : null}
-    </li>
   );
 }
 

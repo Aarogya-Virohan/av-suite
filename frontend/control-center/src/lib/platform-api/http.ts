@@ -154,6 +154,8 @@ export function createHttpPlatformApi(
     listPayments: (params) => get('/payments', params),
     getPayment: (paymentId) => get(`/payments/${id(paymentId)}`),
     refundPayment: (paymentId, body) => post(`/payments/${id(paymentId)}/refund`, body, REFUND_TIMEOUT_MS),
+    checkWaitingRefund: (paymentId, refundId) => post(`/payments/${id(paymentId)}/refunds/${id(refundId)}/check`, undefined, REFUND_TIMEOUT_MS),
+    decideRefund: (paymentId, refundId, body) => post(`/payments/${id(paymentId)}/refunds/${id(refundId)}/decide`, body, REFUND_TIMEOUT_MS),
     stopAutoDebit: (paymentId, body) => post(`/payments/${id(paymentId)}/stop-auto-debit`, body, REFUND_TIMEOUT_MS),
   };
 }

@@ -6,7 +6,9 @@
 
 The row id is the idempotency key and is also written in the notes of the refund
 at Razorpay. A request without a clear answer stays "requested". Before it is
-sent again, the refunds of the payment are read and matched by that note.
+sent again, the refunds of the payment are read and matched by that note. When
+somebody refunded the same payment in the Razorpay dashboard in the meantime, it is
+not sent again by itself: an operator decides (refund_state.needs_decision).
 
 Every change of a refund happens under the lock of its payment. Lock order:
 clinic (key share), payment, refunds, number counter. settle also takes the
@@ -45,19 +47,26 @@ from app.services.credentials import add_audit
 from app.services.document_numbers import financial_year
 from app.services.platform_audit import record_platform_audit
 from app.services.subscriptions import checkout, entitlements, errors, razorpay, refund_state
-from app.services.subscriptions.refund_state import FAILED, FINAL, PROCESSED, REQUESTED
+from app.services.subscriptions.refund_state import (
+    DASHBOARD_REASON,
+    FAILED,
+    FINAL,
+    PROCESSED,
+    REQUESTED,
+    SECOND_REASON,
+)
 from app.services.subscriptions.settle import FINAL_STATUSES, _lock, cut, moment, settle
 
 logger = logging.getLogger(__name__)
 
 CREDIT_NOTE = "AVC"
-DASHBOARD_REASON = "Refunded in the Razorpay dashboard"
-SECOND_REASON = "A second refund at Razorpay for the same request"
-# The daily job leaves a request alone that may still be running.
+# A request that may still be running is left alone.
 IN_FLIGHT = timedelta(minutes=2)
 
 TARGET = "subscription_payment"
 REQUEST_ACTION = "payment.refund_requested"
+SEND_AGAIN_ACTION = "payment.refund_send_again"
+DROPPED_ACTION = "payment.refund_dropped"
 STOPPED_ACTION = "payment.auto_debit_stopped"
 STILL_RUNNING_ACTION = "payment.auto_debit_still_running"
 TOOLS_ACTION = "payment.tools_closed"
@@ -341,13 +350,163 @@ async def unfinished() -> list[UUID]:
 
 async def finish(refund_id: UUID) -> None:
     """Read Razorpay's refunds of the payment; send ours again only when it is
-    not among them. Raises razorpay.RazorpayError when they cannot be read."""
+    not among them and nobody has to decide about it. Raises
+    razorpay.RazorpayError when they cannot be read."""
     _, payment_id = await _load(refund_id)
     await _save(payment_id, await razorpay.payment_refunds(payment_id))
-    row, _ = await _load(refund_id)
-    if row.status == REQUESTED and row.razorpay_refund_id is None:
+    async with AsyncSessionLocal() as db:
+        row, undecided = await _look(db, refund_id)
+        send = _not_at_razorpay(row) and not undecided and not await _may_run(db, row)
+    if send:
         await _send(refund_id)
     await release(payment_id)
+
+
+# --- a waiting refund in the hands of an operator ------------------------------------------
+
+
+async def _look(db: AsyncSession, refund_id: UUID) -> tuple[SubscriptionRefund, bool]:
+    """The refund as it is now, and whether an operator has to decide about it."""
+    return (
+        await db.execute(
+            select(SubscriptionRefund, refund_state.needs_decision())
+            .join(SubscriptionPayment, SubscriptionPayment.id == SubscriptionRefund.payment_id)
+            .where(SubscriptionRefund.id == refund_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one()
+
+
+def _not_at_razorpay(row: SubscriptionRefund) -> bool:
+    return row.status == REQUESTED and row.razorpay_refund_id is None
+
+
+async def _may_run(db: AsyncSession, row: SubscriptionRefund) -> bool:
+    """Was it sent, for the first time or again, so lately that the call may
+    still be running?"""
+    since = _now() - IN_FLIGHT
+    return row.created_at > since or bool(
+        await db.scalar(
+            select(PlatformAuditLog.id)
+            .where(
+                PlatformAuditLog.action == SEND_AGAIN_ACTION,
+                PlatformAuditLog.target_id == str(row.payment_id),
+                PlatformAuditLog.details["refund_id"].as_string() == str(row.id),
+                PlatformAuditLog.created_at > since,
+            )
+            .limit(1)
+        )
+    )
+
+
+def _audit_choice(
+    db: AsyncSession, row: SubscriptionRefund, actor: Actor, action: str, reason: str | None
+) -> None:
+    record_platform_audit(
+        db,
+        **actor.fields(),
+        action=action,
+        target_type=TARGET,
+        target_id=row.payment_id,
+        clinic_id=row.clinic_id,
+        reason=reason,
+        details={"refund_id": str(row.id), "amount_paise": row.amount_paise},
+    )
+
+
+async def _of_payment(payment_pk: UUID, refund_id: UUID) -> tuple[SubscriptionRefund, str]:
+    async with AsyncSessionLocal() as db:
+        found = (
+            await db.execute(
+                select(SubscriptionRefund, SubscriptionPayment.razorpay_payment_id)
+                .join(SubscriptionPayment, SubscriptionPayment.id == SubscriptionRefund.payment_id)
+                .where(
+                    SubscriptionRefund.id == refund_id,
+                    SubscriptionRefund.payment_id == payment_pk,
+                )
+            )
+        ).one_or_none()
+    if found is None:
+        raise errors.not_found("This refund")
+    return found
+
+
+async def _read_and_save(payment_id: str) -> None:
+    try:
+        remotes = await razorpay.payment_refunds(payment_id)
+    except razorpay.RazorpayError as exc:
+        logger.warning("Refunds could not be read: %s", exc)
+        raise errors.provider_unavailable() from exc
+    await _save(payment_id, remotes)
+
+
+async def _state(refund_id: UUID) -> dict:
+    async with AsyncSessionLocal() as db:
+        row, undecided = await _look(db, refund_id)
+    return {"refund_status": row.status, "needs_decision": undecided}
+
+
+async def check(payment_pk: UUID, refund_id: UUID, actor: Actor) -> dict:
+    """What the daily job does with this refund, now. Returns its state, and our
+    text when Razorpay refused it."""
+    row, payment_id = await _of_payment(payment_pk, refund_id)
+    refused = None
+    if row.status not in FINAL:
+        await _read_and_save(payment_id)
+        # Two clicks at once: the lock and the audit row let only one of them send.
+        async with AsyncSessionLocal() as db, db.begin():
+            await lock_payment(db, SubscriptionPayment.id == payment_pk)
+            row, undecided = await _look(db, refund_id)
+            send = _not_at_razorpay(row) and not undecided and not await _may_run(db, row)
+            if send:
+                _audit_choice(db, row, actor, SEND_AGAIN_ACTION, None)
+        if send:
+            refused = await _send(refund_id)
+        await release(payment_id)
+    return {**await _state(refund_id), "refused": refused}
+
+
+_NOW = {
+    PROCESSED: "It is done.",
+    FAILED: "It is closed, and no money was sent for it.",
+    REQUESTED: "It is still waiting for Razorpay.",
+}
+
+
+async def decide(
+    payment_pk: UUID, refund_id: UUID, actor: Actor, *, action: str, reason: str
+) -> dict:
+    """Send a refund that needs a decision as well, or drop it. The auto-debit
+    and the tools stay as they are."""
+    _, payment_id = await _of_payment(payment_pk, refund_id)
+    await _read_and_save(payment_id)
+    refused = None
+    try:
+        async with AsyncSessionLocal() as db, db.begin():
+            payment = await lock_payment(db, SubscriptionPayment.id == payment_pk)
+            row, undecided = await _look(db, refund_id)
+            if not undecided:
+                now = _NOW.get(row.status, "Razorpay has accepted it and is working on it.")
+                raise _error(f"This refund no longer needs a decision. {now}", "REFUND_DECIDED")
+            if await _may_run(db, row):
+                raise _error(
+                    "This refund was sent a moment ago and may still go through. Please try"
+                    " again in two minutes.",
+                    "REFUND_STILL_RUNNING",
+                )
+            if action == "send":
+                _audit_choice(db, row, actor, SEND_AGAIN_ACTION, reason)
+            else:
+                # Not final for good: if Razorpay has it after all, apply_remote says so.
+                await _set_status(db, payment, row, FAILED, why="Not needed any more")
+                _audit_choice(db, row, actor, DROPPED_ACTION, reason)
+        if action == "send":
+            refused = await _send(refund_id)
+    finally:
+        await release(payment_id)
+    if refused:
+        raise _error(f"{refused} No money was sent.", "REFUND_REFUSED")
+    return await _state(refund_id)
 
 
 async def _reserve(
