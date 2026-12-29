@@ -69,6 +69,10 @@ class BillingConflictError(Exception):
     """Raised when a billing action conflicts with the resource's current state."""
 
 
+class BillingChangedElsewhereError(Exception):
+    """Raised when the row changed after the form that is being saved was opened."""
+
+
 class BillingDiscountPermissionError(Exception):
     """Raised when a discount above the D-041 limit needs the extra permission."""
 
@@ -238,6 +242,11 @@ class BillingService:
 
         package = await self.get_package(clinic_id, package_id)
         update_data = payload.model_dump(exclude_unset=True)
+        expected = update_data.pop("expected_updated_at", None)
+        if expected is not None:
+            await self.package_repository.session.refresh(package, with_for_update=True)
+            if expected != package.updated_at:
+                raise BillingChangedElsewhereError()
         if not update_data:
             return package
         updated = await self.package_repository.update(package, update_data)

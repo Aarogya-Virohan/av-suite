@@ -95,6 +95,9 @@ class PackageUpdate(BaseModel):
     price: Money | None = Field(default=None, ge=Decimal("0.00"))
     validity_days: WholeNumber | None = Field(default=None, gt=0)
     status: PackageStatus | None = None
+    # When the form was opened with this value and the package has changed
+    # since, nothing is saved (409 CHANGED_ELSEWHERE). Missing: not checked.
+    expected_updated_at: datetime | None = None
 
     _required = field_validator(
         "name", "total_sessions", "price", "validity_days", "status"

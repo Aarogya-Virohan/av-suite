@@ -46,7 +46,13 @@ class PackageRepository(BaseRepository[Package]):
         if status is not None:
             statement = statement.where(Package.status == status)
 
-        statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
+        statement = (
+            self._apply_clinic_scope(statement, clinic_id)
+            # A fixed order: without it an edited package jumps to another place or page.
+            .order_by(Package.created_at, Package.id)
+            .offset(offset)
+            .limit(effective_limit)
+        )
         result = await self.session.scalars(statement)
         return list(result.all())
 

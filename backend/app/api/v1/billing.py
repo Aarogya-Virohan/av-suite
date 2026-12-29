@@ -49,6 +49,7 @@ from app.schemas.billing import (
     PaymentVoidRequest,
 )
 from app.services.billing import (
+    BillingChangedElsewhereError,
     BillingNotFoundError,
     BillingConflictError,
     BillingDiscountPermissionError,
@@ -61,6 +62,11 @@ from app.services.audit import changed_fields, log_event_safely
 _DISCOUNT_NEEDS_PERMISSION = {
     "code": "DISCOUNT_NEEDS_PERMISSION",
     "message": "A discount above 20% needs an extra permission. Ask your admin.",
+}
+
+_CHANGED_ELSEWHERE = {
+    "code": "CHANGED_ELSEWHERE",
+    "message": "Someone else changed this in the meantime. Reload to see the new version.",
 }
 
 
@@ -173,6 +179,8 @@ async def update_package(
     try:
         package = await service.update_package(clinic.id, id, payload)
         return PackageResponse.model_validate(package)
+    except BillingChangedElsewhereError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED_ELSEWHERE) from exc
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
