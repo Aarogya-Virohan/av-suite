@@ -52,6 +52,9 @@ class PatientDocumentRepository(BaseRepository[PatientDocument]):
         if category is not None:
             statement = statement.where(PatientDocument.category == category)
 
+        # A fixed order (oldest first, as people saw it), so pages never repeat
+        # or skip a document.
+        statement = statement.order_by(PatientDocument.created_at, PatientDocument.id)
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())

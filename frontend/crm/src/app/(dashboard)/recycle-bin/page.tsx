@@ -6,6 +6,7 @@ import { DataTable, Column } from '../../../components/ui/DataTable';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { RotateCcw } from 'lucide-react';
 import { apiClient } from '../../../lib/api-client';
+import { fetchAllPages } from '../../../lib/paged';
 import { LoadError } from '../../../features/patients/components/LoadError';
 import { toast } from 'sonner';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -61,8 +62,7 @@ export default function RecycleBinPage() {
     const fetchDeletedItems = async () => {
       setIsLoading(true);
       try {
-        const res = await apiClient.get('/recycle-bin');
-        const all: DeletedItem[] = res.data?.items ?? [];
+        const all = await fetchAllPages<DeletedItem>('/recycle-bin');
         if (!cancelled) {
           // Something removed between two pages moves the rest down by one: keep each item once.
           setItems([...new Map(all.map((i) => [i.id, i])).values()]);

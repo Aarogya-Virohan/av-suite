@@ -3,6 +3,7 @@ import { apiClient } from '../../lib/api-client';
 import { Patient, PatientStatus } from '../../types/api';
 import { PatientFormValues } from '../../lib/schemas';
 import { useAuthStore } from '../../store';
+import { fetchAllPages } from '../../lib/paged';
 import { formatPatientNumber, normalizePatientSearch } from '../../lib/patientNumber';
 
 export const PATIENTS_QUERY_KEY = ['patients'];
@@ -98,8 +99,9 @@ export function usePatientDocuments(patientId: string) {
   return useQuery({
     queryKey: [...PATIENT_DOCUMENTS_QUERY_KEY, patientId],
     queryFn: async () => {
-      const res = await apiClient.get(`/patients/${patientId}/documents`);
-      return res.data as { items: any[]; total: number; offset: number; limit: number };
+      // Every page: the API gives 100 at a time when it is not asked for more.
+      const items = await fetchAllPages<any>(`/patients/${patientId}/documents`);
+      return { items, total: items.length, offset: 0, limit: items.length };
     },
     enabled: !!patientId,
   });
