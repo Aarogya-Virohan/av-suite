@@ -8,6 +8,7 @@ import { SlideOver } from '../../../components/ui/SlideOver';
 import { Badge, Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { cn } from '../../../lib/cn';
+import { LoadError, loadFailed } from '../../billing/components/LoadError';
 import {
   FEE_CATEGORIES,
   type FeeCategory,
@@ -26,7 +27,8 @@ const errorText = 'mt-1.5 text-xs font-medium text-danger';
  * offers them as ready lines. Writes are admin only on the server.
  */
 export function FeeListPanel({ canEdit }: { canEdit: boolean }) {
-  const { data: items = [], isLoading } = useFeeItems();
+  const query = useFeeItems();
+  const { data: items = [], isLoading } = query;
   const remove = useRemoveFeeItem();
   const [editing, setEditing] = useState<FeeItem | 'new' | null>(null);
 
@@ -54,7 +56,7 @@ export function FeeListPanel({ canEdit }: { canEdit: boolean }) {
             type="button"
             onClick={() => setEditing(f)}
             aria-label={`Edit ${f.name}`}
-            className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-ink-2 hover:bg-canvas"
+            className="grid h-8 w-8 max-md:h-10 max-md:w-10 cursor-pointer place-items-center rounded-lg text-ink-2 hover:bg-canvas"
           >
             <Pencil className="h-4 w-4" />
           </button>
@@ -71,7 +73,7 @@ export function FeeListPanel({ canEdit }: { canEdit: boolean }) {
               }
             }}
             aria-label={`Remove ${f.name}`}
-            className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-danger hover:bg-danger-wash disabled:opacity-50"
+            className="grid h-8 w-8 max-md:h-10 max-md:w-10 cursor-pointer place-items-center rounded-lg text-danger hover:bg-danger-wash disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -88,13 +90,16 @@ export function FeeListPanel({ canEdit }: { canEdit: boolean }) {
         <p className="max-w-xl text-sm text-muted">
           Standard charges of your clinic. They show up under &quot;Add fee item&quot; when you create an invoice.
         </p>
-        {canEdit && (
+        {canEdit && query.data && (
           <Button onClick={() => setEditing('new')}>
             <Plus className="h-4 w-4" />
             <span>Add Fee Item</span>
           </Button>
         )}
       </div>
+      {loadFailed(query) ? (
+        <LoadError things="the fee list" onRetry={query.refetch} />
+      ) : (
       <DataTable
         columns={columns}
         data={items}
@@ -103,6 +108,7 @@ export function FeeListPanel({ canEdit }: { canEdit: boolean }) {
         searchPlaceholder="Search fee items..."
         emptyMessage="No fee items yet. Add your consultation and session charges."
       />
+      )}
       <FeeItemSlideOver
         item={editing === 'new' ? null : editing}
         isOpen={editing !== null}
