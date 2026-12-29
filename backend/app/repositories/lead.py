@@ -50,8 +50,11 @@ class LeadRepository(BaseRepository[Lead]):
         if source is not None:
             statement = statement.where(Lead.source == source)
         if search:
-            pattern = f"%{search.strip()}%"
-            conditions = [Lead.name.ilike(pattern), Lead.phone.ilike(pattern), Lead.email.ilike(pattern)]
+            # autoescape: a typed % or _ is a character, not "anything".
+            term = search.strip()
+            conditions = [
+                column.icontains(term, autoescape=True) for column in (Lead.name, Lead.phone, Lead.email)
+            ]
             if looks_like_phone_query(search):
                 conditions.append(phone_match(Lead.phone, search))
             statement = statement.where(or_(*conditions))
