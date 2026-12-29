@@ -499,7 +499,7 @@ async def search_patients(
             # Digits, or a number typed with +, spaces, hyphens or brackets.
             # The phone is matched on its normalized form, so any way of
             # typing the same number finds the same patient.
-            matches = [Patient.full_name.ilike(f"%{term}%")]
+            matches = [Patient.full_name.icontains(term, autoescape=True)]
             plain_digits = term.isascii() and term.isdecimal()
             if not plain_digits or len(term) >= 7:
                 matches.append(phone_match(Patient.phone, term))
@@ -516,7 +516,7 @@ async def search_patients(
             # included, is a plain name search and finds nothing when no name
             # contains it.
             query = select(Patient).where(
-                Patient.full_name.ilike(f"%{term}%"), Patient.clinic_id == c_id
+                Patient.full_name.icontains(term, autoescape=True), Patient.clinic_id == c_id
             )
 
         query = query.where(Patient.deleted_at.is_(None))

@@ -124,9 +124,9 @@ def phone_match(column: InstrumentedAttribute, query: str) -> ColumnElement[bool
         conditions.append(column == exact)
     if fragment:
         # Old rows the migration left as typed (spaces, no plus) still match.
-        conditions.append(column.ilike(f"%{fragment}%"))
+        conditions.append(column.icontains(fragment, autoescape=True))
     if not conditions:
-        conditions.append(column.ilike(f"%{query.strip()}%"))
+        conditions.append(column.icontains(query.strip(), autoescape=True))
     return or_(*conditions)
 
 
