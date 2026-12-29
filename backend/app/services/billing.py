@@ -174,7 +174,7 @@ class BillingService:
         )
         if package is None:
             raise BillingNotFoundError(
-                f"Package '{package_id}' not found for clinic '{clinic_id}'."
+                "This package was not found. It may have been removed."
             )
         return package
 
@@ -227,7 +227,7 @@ class BillingService:
         )
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if payload.package_id is not None:
@@ -236,7 +236,7 @@ class BillingService:
             )
             if catalog_package is None:
                 raise BillingValidationError(
-                    f"Catalogue package '{payload.package_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This package was not found. It may have been removed."
                 )
 
         package_data = payload.model_dump()
@@ -262,7 +262,7 @@ class BillingService:
         )
         if package is None:
             raise BillingNotFoundError(
-                f"Patient package '{patient_package_id}' not found for clinic '{clinic_id}'."
+                "This package of the patient was not found. It may have been removed."
             )
         return package
 
@@ -298,7 +298,7 @@ class BillingService:
         if payload.completed_sessions is not None:
             if payload.completed_sessions > package.total_sessions:
                 raise BillingValidationError(
-                    f"Completed sessions ({payload.completed_sessions}) cannot exceed total sessions ({package.total_sessions})."
+                    f"The package has {package.total_sessions} sessions, so {payload.completed_sessions} cannot be completed."
                 )
             if payload.completed_sessions == package.total_sessions:
                 update_data["status"] = PackageStatus.COMPLETED
@@ -336,7 +336,7 @@ class BillingService:
         )
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if payload.appointment_id is not None:
@@ -345,7 +345,7 @@ class BillingService:
             )
             if appointment is None:
                 raise BillingValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This appointment was not found. It may have been removed."
                 )
 
         subtotal = Decimal("0.00")
@@ -494,7 +494,7 @@ class BillingService:
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
             )
         return invoice
 
@@ -629,7 +629,7 @@ class BillingService:
             )
             if appointment is None:
                 raise BillingValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This appointment was not found. It may have been removed."
                 )
 
         if not update_data:
@@ -686,7 +686,7 @@ class BillingService:
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{payload.invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
             )
         # Read under the row lock, so an invoice cancelled a moment ago counts.
         if invoice.status == InvoiceStatus.CANCELLED:
@@ -703,18 +703,18 @@ class BillingService:
 
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if invoice.patient_id != payload.patient_id:
             raise BillingValidationError(
-                f"Invoice '{payload.invoice_id}' belongs to patient '{invoice.patient_id}', not '{payload.patient_id}'."
+                "This invoice belongs to another patient."
             )
 
         remaining_balance = invoice.total_amount - invoice.paid_amount
         if payload.amount > remaining_balance:
             raise BillingValidationError(
-                f"Payment amount ({payload.amount}) exceeds the remaining invoice balance ({remaining_balance})."
+                f"The amount is more than the balance of this invoice ({money(remaining_balance)})."
             )
 
         payment_data = payload.model_dump()
@@ -763,7 +763,7 @@ class BillingService:
         )
         if payment is None:
             raise BillingNotFoundError(
-                f"Payment '{payment_id}' not found for clinic '{clinic_id}'."
+                "This payment was not found."
             )
         return payment
 
@@ -822,14 +822,14 @@ class BillingService:
         payment = await self.payment_repository.session.scalar(payment_statement)
         if payment is None:
             raise BillingNotFoundError(
-                f"Payment '{payment_id}' not found for clinic '{clinic_id}'."
+                "This payment was not found."
             )
         invoice = await self.invoice_repository.get_by_id_with_items(
             payment.invoice_id, clinic_id=clinic_id, for_update=True
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{payment.invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
             )
         if payment.status == PaymentStatus.VOIDED:
             raise BillingConflictError("Payment has already been voided.")
@@ -935,7 +935,7 @@ class BillingService:
             match = [i for i, p in enumerate(receipt_rows) if p.id == payment_id]
             if not match:
                 raise BillingNotFoundError(
-                    f"Payment '{payment_id}' not found on invoice '{invoice_id}'."
+                    "This payment was not found on this invoice."
                 )
             selected = payments[match[0]]
         return InvoiceDoc(
@@ -1014,7 +1014,7 @@ class BillingService:
         )
         if patient is None:
             raise BillingNotFoundError(
-                f"Patient '{invoice.patient_id}' not found for clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         # The route is /api/v1/invoices/..., not /api/v1/billing/... (L-41).
