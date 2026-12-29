@@ -31,6 +31,7 @@ from app.core.observability import init_sentry
 from app.core.rbac import validate_role_templates
 from app.middleware.clinic_gate import ClinicGateMiddleware
 from app.middleware.commit_before_response import CommitBeforeResponseMiddleware
+from app.middleware.server_error import ServerErrorMiddleware
 from app.api.v1.router import api_router
 import logging
 
@@ -100,6 +101,10 @@ import os
 app.add_middleware(CommitBeforeResponseMiddleware)
 app.add_middleware(ClinicGateMiddleware)
 logger.info("ClinicGateMiddleware registered")
+
+
+# BT-D7: directly inside CORS, so that the browser can read the answer to an unexpected error.
+app.add_middleware(ServerErrorMiddleware)
 
 
 # CORS Middleware Configuration
