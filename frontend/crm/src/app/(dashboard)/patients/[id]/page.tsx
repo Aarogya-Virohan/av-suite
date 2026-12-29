@@ -22,7 +22,9 @@ import { PriorityContactStrip } from '../../../../features/screening/PriorityCon
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 import { displayPhone } from '../../../../lib/phone';
 import { staffLanguageName, useStaffLanguageNames } from '../../../../lib/i18n';
+import { currentAge } from '../../../../features/patients/ageDob';
 import { LoadError } from '../../../../features/treatments/LoadError';
+import { birthDateText } from '../../../../features/treatments/when';
 import { Timeline } from './Timeline';
 
 const TOOL_ICONS = {
@@ -124,13 +126,15 @@ export default function PatientWorkspacePage() {
     setOpenNoteId(noteId);
     setActiveTab(tab);
   };
+  const age = currentAge(patient.age, patient.date_of_birth);
   const exercises = toolButtons.find((t) => t.tool.key === 'exercises');
 
   const ACTION_CLASS =
     'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border border-line bg-card px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-slate-300 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
 
   const tabBar = (
-    <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pt-1">
+    // Every tab stays visible: three in a row on a phone, wrapped on a tablet (CRM-12).
+    <div className="-mx-1 grid grid-cols-3 gap-1 px-1 pt-1 md:flex md:flex-wrap md:items-center">
       {visibleTabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.key;
@@ -139,11 +143,11 @@ export default function PatientWorkspacePage() {
             key={tab.key}
             onClick={() => openTab(tab.key)}
             className={cn(
-              'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors',
+              'flex cursor-pointer items-center gap-2 rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors max-md:min-h-10 max-md:justify-center max-md:px-1 max-md:py-1 max-md:text-xs max-md:leading-tight md:whitespace-nowrap',
               isActive ? 'bg-grove-wash text-grove' : 'text-muted hover:bg-slate-100 hover:text-ink',
             )}
           >
-            <Icon className="h-4 w-4" />
+            <Icon className="h-4 w-4 shrink-0 max-md:hidden" />
             <span>{tab.label}</span>
           </button>
         );
@@ -168,16 +172,16 @@ export default function PatientWorkspacePage() {
         {/* Sticky Patient Workspace Header */}
         {/* #30: from md up the whole header stays on top; on a phone only the tab bar does. */}
         <Card className="space-y-4 p-6 md:sticky md:top-0 md:z-10">
-          <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-start">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-start">
+            <div className="flex w-full min-w-0 items-center gap-4 max-sm:items-start">
               <Avatar
                 name={`${patient.first_name} ${patient.last_name}`}
                 size={60}
                 className="ring-4 ring-logo-teal-wash"
               />
-              <div>
-                <div className="flex items-center gap-3">
-                  <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <h1 className="min-w-0 [overflow-wrap:anywhere] font-display text-2xl font-bold tracking-tight text-ink">
                     {patient.first_name} {patient.last_name}
                   </h1>
                   <WhatsAppButton phone={patient.phone} name={`${patient.first_name} ${patient.last_name}`} patientId={caseId(patient.display_number)} />
@@ -190,6 +194,14 @@ export default function PatientWorkspacePage() {
                   <span>
                     Phone: <strong className="whitespace-nowrap font-semibold text-ink-2">{displayPhone(patient.phone)}</strong>
                   </span>
+                  {age !== null && (
+                    <>
+                      <span aria-hidden="true" className="max-sm:hidden">·</span>
+                      <span>
+                        Age: <strong className="font-semibold text-ink-2">{age}</strong>
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true" className="max-sm:hidden">·</span>
                   <span>
                     Gender: <strong className="font-semibold capitalize text-ink-2">{patient.gender || 'Not set'}</strong>
@@ -205,7 +217,7 @@ export default function PatientWorkspacePage() {
                     <>
                       <span aria-hidden="true" className="max-sm:hidden">·</span>
                       <span>
-                        DOB: <strong className="font-semibold text-ink-2">{patient.date_of_birth}</strong>
+                        DOB: <strong className="font-semibold text-ink-2">{birthDateText(patient.date_of_birth)}</strong>
                       </span>
                     </>
                   )}
@@ -215,7 +227,7 @@ export default function PatientWorkspacePage() {
 
             {/* Record actions */}
             {(getPermissionsForRole(role).actions.editPatient || getPermissionsForRole(role).actions.deletePatient) && (
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 {getPermissionsForRole(role).actions.editPatient && (
                   <button onClick={() => setIsEditOpen(true)} className={ACTION_CLASS}>
                     <Edit2 className="h-3.5 w-3.5" />
@@ -257,6 +269,9 @@ export default function PatientWorkspacePage() {
                   </a>
                 );
               })}
+              {toolButtons.some(({ state }) => state.kind !== 'open') && (
+                <p className="w-full text-xs text-muted">You do not have access to the grey tools. Ask your admin if you need them.</p>
+              )}
             </div>
           )}
 
