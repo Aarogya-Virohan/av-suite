@@ -109,6 +109,10 @@ class PackageResponse(PackageBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    total_sessions: int
+    price: Decimal
+    validity_days: int
     id: UUID
     clinic_id: UUID
     status: PackageStatus
@@ -161,6 +165,9 @@ class PatientPackageResponse(PatientPackageBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    total_sessions: int
+    price: Decimal
     id: UUID
     clinic_id: UUID
     completed_sessions: int
@@ -206,6 +213,9 @@ class InvoiceItemResponse(InvoiceItemBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    quantity: int
+    unit_price: Decimal
     id: UUID
     clinic_id: UUID
     invoice_id: UUID
@@ -273,6 +283,11 @@ class InvoiceResponse(InvoiceBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    discount_amount: Decimal
+    tax_amount: Decimal
+    discount_percent: Decimal | None = None
+    tax_percent: Decimal | None = None
     id: UUID
     patient_name: str | None = None
     clinic_id: UUID
@@ -329,6 +344,8 @@ class PaymentResponse(PaymentBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    amount: Decimal
     id: UUID
     patient_name: str | None = None
     clinic_id: UUID

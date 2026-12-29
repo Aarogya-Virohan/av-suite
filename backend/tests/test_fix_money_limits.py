@@ -177,3 +177,29 @@ async def test_messages_carry_no_ids(shop, client):
     assert [r.status_code for r in answers] == [400, 400, 404, 400, 400, 404, 404, 404, 404]
     for res in answers:
         assert "-" not in messages(res) and "clinic" not in messages(res), res.text
+
+
+async def test_rows_the_old_server_saved_do_not_break_the_lists(shop, client, db_session):
+    """The old server answered 500 to a negative line or a 0.001 payment but had saved it;
+    after that the whole list of the clinic failed."""
+    from app.models.billing import Payment
+
+    clinic, headers, patient, _post, _i = shop
+    inv = Invoice(clinic_id=clinic.id, patient_id=patient.id, invoice_number="INV-0002", status="issued",
+                  issue_date=datetime.now(timezone.utc), subtotal=Decimal("-5"), total_amount=Decimal("-5"),
+                  discount_amount=Decimal("-1"), tax_amount=Decimal("-1"))
+    inv.items = [InvoiceItem(clinic_id=clinic.id, description="y", quantity=0, unit_price=Decimal("-900"), total_price=Decimal("-900"))]
+    db_session.add(inv)
+    await db_session.flush()
+    db_session.add_all([
+        Payment(clinic_id=clinic.id, patient_id=patient.id, invoice_id=inv.id, amount=Decimal("0"), payment_method="cash",
+                payment_date=datetime.now(timezone.utc)),
+        Package(clinic_id=clinic.id, name="p", total_sessions=0, price=Decimal("-1"), validity_days=0),
+        PatientPackage(clinic_id=clinic.id, patient_id=patient.id, package_name="p", total_sessions=0, price=Decimal("-1")),
+    ])
+    await db_session.commit()
+    for path in ("/invoices", f"/invoices/{inv.id}", "/payments", "/packages", f"/patients/{patient.id}/packages"):
+        res = await client.get(f"{API}{path}", headers=headers)
+        assert res.status_code == 200, (path, res.text)
+    row = (await client.get(f"{API}/invoices", headers=headers)).json()["items"][0]
+    assert Decimal(row["items"][0]["unit_price"]) == -900
