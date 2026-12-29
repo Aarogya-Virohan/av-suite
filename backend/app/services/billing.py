@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select
 
@@ -33,7 +34,9 @@ from app.repositories.billing import (
 )
 from app.repositories.patient import PatientRepository
 from app.schemas.billing import (
+    MONEY_MAX,
     InvoiceCreate,
+    InvoiceItemCreate,
     InvoiceUpdate,
     PackageCreate,
     PackageUpdate,
@@ -104,6 +107,38 @@ def _validated_discount_reason(
             "discount_reason is required for discounts greater than 20%."
         )
     return normalized or None
+
+
+def _paise(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _checked_line(line: dict[str, object]) -> InvoiceItemCreate:
+    """One entry of the older `line_items` input, held to the same rules as `items`."""
+
+    try:
+        return InvoiceItemCreate(
+            description=str(line.get("description", "Line item") or ""),
+            quantity=line.get("quantity", 1),
+            unit_price=line.get("unit_price", line.get("amount", "0.00")),
+        )
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        field = first["loc"][0] if first["loc"] else ""
+        if first["type"] == "value_error":
+            message = first["msg"].removeprefix("Value error, ")
+        elif field == "quantity":
+            message = "The quantity of every invoice line must be a whole number from 1."
+        else:
+            message = "The price of every invoice line must be a number and not below 0."
+        raise BillingPayloadValidationError(message) from exc
+
+
+def _check_amount_fits(*amounts: Decimal) -> None:
+    if any(amount > MONEY_MAX for amount in amounts):
+        raise BillingPayloadValidationError(
+            f"The invoice amount is too large. The highest possible amount is {money(MONEY_MAX)}."
+        )
 
 
 def _status_from_payments(
@@ -376,19 +411,19 @@ class BillingService:
         elif payload.line_items:
             json_line_items = list(payload.line_items)
             for li in payload.line_items:
-                qty = int(li.get("quantity", 1))
-                price = Decimal(str(li.get("unit_price", li.get("amount", "0.00"))))
-                item_total = Decimal(qty) * price
+                item = _checked_line(li)
+                item_total = Decimal(item.quantity) * item.unit_price
                 subtotal += item_total
                 items_data.append(
                     {
                         "clinic_id": clinic_id,
-                        "description": str(li.get("description", "Line item")),
-                        "quantity": qty,
-                        "unit_price": price,
+                        "description": item.description,
+                        "quantity": item.quantity,
+                        "unit_price": item.unit_price,
                         "total_price": item_total,
                     }
                 )
+        _check_amount_fits(*(row["total_price"] for row in items_data), subtotal)
 
         discount_amount = payload.discount_amount
         tax_amount = payload.tax_amount
@@ -403,14 +438,19 @@ class BillingService:
             if "tax_amount" in payload.model_fields_set and abs(tax_amount - expected_tax) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("tax_amount does not match tax_percent.")
             tax_amount = expected_tax
+        # The 20% rule below looks at the discount as sent; what is stored is in
+        # whole paise, so that the total always matches its parts.
+        sent_discount = discount_amount
+        discount_amount, tax_amount = _paise(discount_amount), _paise(tax_amount)
         total_amount = subtotal - discount_amount + tax_amount
         if total_amount < Decimal("0.00"):
             raise BillingValidationError("Total invoice amount cannot be negative.")
+        _check_amount_fits(tax_amount, total_amount)
 
-        if not allow_large_discount and _discount_over_limit(subtotal, discount_amount, payload.discount_percent):
+        if not allow_large_discount and _discount_over_limit(subtotal, sent_discount, payload.discount_percent):
             raise BillingDiscountPermissionError()
         discount_reason = _validated_discount_reason(
-            subtotal, discount_amount, payload.discount_percent, payload.discount_reason
+            subtotal, sent_discount, payload.discount_percent, payload.discount_reason
         )
 
         invoice_data = payload.model_dump(
@@ -601,10 +641,13 @@ class BillingService:
             )
         total_amount = invoice.total_amount
         if amounts_sent:
-            total_amount = invoice.subtotal - discount_amount + tax_amount
+            update_data["discount_amount"] = _paise(discount_amount)
+            update_data["tax_amount"] = _paise(tax_amount)
+            total_amount = invoice.subtotal - update_data["discount_amount"] + update_data["tax_amount"]
             update_data["total_amount"] = total_amount
             if total_amount < Decimal("0.00"):
                 raise BillingValidationError("Total invoice amount cannot be negative.")
+            _check_amount_fits(tax_amount, total_amount)
             if total_amount < invoice.paid_amount and total_amount < invoice.total_amount:
                 raise BillingConflictError(
                     f"{money(invoice.paid_amount)} is already paid on this invoice, so the total "
