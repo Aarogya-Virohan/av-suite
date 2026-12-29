@@ -61,6 +61,8 @@ export interface Patient {
   phone?: string | null;
   date_of_birth?: string | null;
   gender?: PatientGender | null;
+  /** Per-clinic number behind the Patient ID. */
+  display_number?: number | null;
 }
 
 /** A prescription as GET /prescriptions returns it. */

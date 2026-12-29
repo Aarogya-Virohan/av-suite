@@ -12,7 +12,7 @@ import { PhotoDialog } from "@/components/library/PhotoDialog";
 import { CategoryEditDialog } from "@/components/library/CategoryEditDialog";
 import { PrescriptionBuilder } from "@/components/prescription/PrescriptionBuilder";
 import { Exercise, ExercisePhoto, PrescriptionItem, PatientGender } from "@/types/exercise";
-import { can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup } from "@/lib/api";
+import { can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup, type Me } from "@/lib/api";
 import { BASE_PATH, currentPath, redirectToHubLogin } from "@/lib/hub";
 import { loginPathFor, resolveLockedPatient } from "@/lib/patient-link";
 
@@ -47,6 +47,8 @@ export default function Home() {
   const queryVersion = useRef(0);
   // Clinic photos: who may add them, and which exercise is open.
   const [canEditPhotos, setCanEditPhotos] = useState(false);
+  // The signed-in user: undefined while asked, null when it could not be read.
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [photoExerciseId, setPhotoExerciseId] = useState<string | null>(null);
   // Categories of the clinic's own exercises (EL-L-10, EL-D-008).
   const [categoryExerciseId, setCategoryExerciseId] = useState<string | null>(null);
@@ -62,8 +64,14 @@ export default function Home() {
   useEffect(() => {
     if (!getToken()) return;
     fetchMe()
-      .then((me) => setCanEditPhotos(can(me, "exercises.edit")))
-      .catch(() => setCanEditPhotos(false));
+      .then((me) => {
+        setMe(me);
+        setCanEditPhotos(can(me, "exercises.edit"));
+      })
+      .catch(() => {
+        setMe(null);
+        setCanEditPhotos(false);
+      });
   }, []);
 
   const updatePhotos = useCallback((exerciseId: string, photos: ExercisePhoto[]) => {
@@ -282,6 +290,7 @@ export default function Home() {
               onReplace={setPrescription}
               onPatientGender={setPatientGender}
               lockedPatientId={lockedPatientId}
+              me={me}
             />
           }
         />

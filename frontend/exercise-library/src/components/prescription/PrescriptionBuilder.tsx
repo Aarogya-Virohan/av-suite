@@ -7,9 +7,10 @@ import {
   createPrescription,
   downloadPrescriptionPDF,
   fetchNoteSuggestions,
+  can,
   fetchPatient,
-  fetchPatients,
   fetchPrescriptions,
+  type Me,
   type NoteSuggestions,
   mapBackendExerciseToFrontend,
   saveBlob,
@@ -24,6 +25,8 @@ import { ReadyListsPanel } from "./ReadyListsPanel";
 import { SavedListsPanel } from "./SavedListsPanel";
 import { SaveListDialog } from "./SaveListDialog";
 import { setUnsavedPrescription } from "@/lib/unsaved";
+import { createHistoryLoader } from "@/lib/latest-history";
+import { formatPatientNumber, patientName } from "@/lib/patient-search";
 import { DEFAULT_PHYSIO_NOTES, guidanceFor, isClinicOnly, itemsKey, splitParts, toPayload } from "@/lib/rx-parts";
 
 interface PrescriptionBuilderProps {
@@ -35,6 +38,8 @@ interface PrescriptionBuilderProps {
   onPatientGender?: (gender: PatientGender | null) => void;
   /** The CRM patient this page was opened for (?patient_id=). Chosen and locked. */
   lockedPatientId?: string | null;
+  /** The signed-in user: undefined while asked, null when it could not be read. */
+  me?: Me | null;
 }
 
 const GUIDANCE_MAX = 2000;
@@ -67,10 +72,11 @@ export function PrescriptionBuilder({
   onReplace,
   onPatientGender,
   lockedPatientId = null,
+  me,
 }: PrescriptionBuilderProps) {
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [patientsLoading, setPatientsLoading] = useState(true);
-  const [patientId, setPatientId] = useState("");
+  // The chosen patient, whole: the picker only ever holds one page of search results.
+  const [patient, setPatient] = useState<Patient | null>(null);
+  const patientId = patient?.id ?? "";
   const [showAddPatient, setShowAddPatient] = useState(false);
   // The patient could not be opened: the normal picker takes over.
   const [lockFailed, setLockFailed] = useState(false);
@@ -86,7 +92,14 @@ export function PrescriptionBuilder({
   const [guidanceTyped, setGuidanceTyped] = useState(false);
   const [suggestions, setSuggestions] = useState<NoteSuggestions>({ notes: [], guidance: [] });
 
-  const patientGender = patients.find((p) => p.id === patientId)?.gender ?? null;
+  // If /auth/me could not be read, the search still runs and the server decides.
+  const canViewPatients = me === undefined ? undefined : me === null || can(me, "patients.view");
+  const caseId = useCallback(
+    (n: number | null | undefined) => (me?.clinic ? formatPatientNumber(n, me.clinic.name, me.clinic.code) : ""),
+    [me]
+  );
+
+  const patientGender = patient?.gender ?? null;
   useEffect(() => {
     onPatientGender?.(patientGender);
   }, [patientGender, onPatientGender]);
@@ -118,47 +131,35 @@ export function PrescriptionBuilder({
   }, [loadSuggestions]);
 
   // History of the chosen patient.
-  const loadHistory = useCallback(async (id: string) => {
-    try {
-      setHistory(await fetchPrescriptions(id));
-    } catch {
-      setHistory([]);
-    }
-  }, []);
+  const [historyLoader] = useState(() => createHistoryLoader(fetchPrescriptions, setHistory));
 
-  const selectPatient = (id: string) => {
-    setPatientId(id);
-    setHistory(null);
-    setHistoryOpen(false);
-    if (id) loadHistory(id);
-  };
+  const selectPatient = useCallback(
+    (next: Patient | null) => {
+      setPatient(next);
+      setHistory(null);
+      setHistoryOpen(false);
+      historyLoader.select(next?.id ?? "");
+    },
+    [historyLoader]
+  );
 
-  // Patients once. Opened from the CRM patient page, that patient is loaded
-  // by id (it may not be in the first page of the list), chosen and locked.
+  // Opened from the CRM patient page: that patient is loaded by id, chosen and locked.
   useEffect(() => {
+    if (!lockedPatientId) return;
     let active = true;
-    const list = fetchPatients().catch((err) => {
-      toast.error(err instanceof Error ? err.message : "Could not load patients.");
-      return [] as Patient[];
-    });
-    const linked = lockedPatientId ? fetchPatient(lockedPatientId) : Promise.resolve(null);
-    Promise.all([list, linked.catch(() => undefined)])
-      .then(([rows, one]) => {
-        if (!active) return;
-        if (lockedPatientId && !one) {
-          setLockFailed(true);
-          toast.error("This patient could not be opened. Please choose the patient below.");
-        }
-        setPatients(one && !rows.some((p) => p.id === one.id) ? [one, ...rows] : rows);
-        if (one) selectPatient(one.id);
+    fetchPatient(lockedPatientId)
+      .then((one) => {
+        if (active) selectPatient(one);
       })
-      .finally(() => active && setPatientsLoading(false));
+      .catch(() => {
+        if (!active) return;
+        setLockFailed(true);
+        toast.error("This patient could not be opened. Please choose the patient below.");
+      });
     return () => {
       active = false;
     };
-    // selectPatient only sets state and loads history; run once per linked patient.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockedPatientId]);
+  }, [lockedPatientId, selectPatient]);
 
   // The header asks before signing out while this is true.
   useEffect(() => {
@@ -288,7 +289,7 @@ export function PrescriptionBuilder({
       id = created.id;
     }
     setSaved({ rxId: id, patientId, key });
-    loadHistory(patientId);
+    historyLoader.reload(patientId);
     loadSuggestions();
     return id;
   };
@@ -391,24 +392,25 @@ export function PrescriptionBuilder({
 
       {/* Patient */}
       <div className="mb-4 shrink-0 space-y-2">
-        <span className="block text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Patient</span>
+        <span id="rx-patient-label" className="block text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+          Patient
+        </span>
         {showAddPatient ? (
           <AddPatientForm
             onCancel={() => setShowAddPatient(false)}
             onCreated={(p) => {
-              setPatients((prev) => [p, ...prev]);
-              selectPatient(p.id);
+              selectPatient(p);
               setShowAddPatient(false);
-              toast(`${p.first_name} ${p.last_name} added.`);
+              toast(`${patientName(p)} added.`);
             }}
           />
         ) : (
           <PatientPicker
-            patients={patients}
-            value={patientId}
+            chosen={patient}
             onChange={selectPatient}
             onAddNew={() => setShowAddPatient(true)}
-            loading={patientsLoading}
+            canView={canViewPatients}
+            caseId={caseId}
             locked={locked}
           />
         )}
