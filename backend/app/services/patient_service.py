@@ -20,6 +20,7 @@ from sqlalchemy.future import select
 from sqlalchemy import func, text
 from app.models.patient import Patient
 from app.models.clinic import Clinic
+from app.models.membership import Membership
 from app.services.usage_events import record_usage
 from app.utils.phone import looks_like_phone_query, phone_match
 from app.services.patient_number import allocate_patient_display_number
@@ -32,6 +33,7 @@ from app.enums.permission import CapabilityScope
 from app.models.appointment import Appointment
 from app.models.treatment import TreatmentSession
 from sqlalchemy import String, cast, exists, or_, false
+from fastapi import HTTPException
 import logging
 import uuid
 
@@ -106,6 +108,19 @@ def apply_patient_filters(query, *, status=None, therapist_id=None, start_date: 
     if end_date is not None:
         query = query.where(Patient.created_at < india_day_end(end_date))
     return query
+
+async def check_linked_user(db: AsyncSession, clinic_id: uuid.UUID, user_id: Optional[uuid.UUID]) -> None:
+    """A patient may only be linked to a user of the same clinic. An id of
+    another clinic and an id that does not exist get the same answer."""
+
+    if user_id is None:
+        return
+    member = await db.scalar(
+        select(Membership.id).where(Membership.user_id == user_id, Membership.clinic_id == clinic_id)
+    )
+    if member is None:
+        raise HTTPException(status_code=422, detail="This user does not belong to your clinic.")
+
 
 async def get_patients(
     db: AsyncSession,
@@ -272,6 +287,7 @@ async def create_patient(
         # Patient object create karte hain
         # model_dump(): Pydantic schema se dict extract karte hain
         clinic_uuid = uuid.UUID(clinic_id)
+        await check_linked_user(db, clinic_uuid, patient_in.user_id)
         display_number = await allocate_patient_display_number(db, clinic_uuid)
         patient = Patient(
             clinic_id=clinic_uuid,
@@ -409,13 +425,14 @@ async def update_patient(
         result = await db.execute(query)
         patient = result.scalars().first()
         if not patient:
-            from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Patient not found")
             
         update_data = patient_in.model_dump(exclude_unset=True)
         if not update_data:
             return patient
-            
+        if update_data.get("user_id") != patient.user_id:
+            await check_linked_user(db, patient.clinic_id, update_data.get("user_id"))
+
         updated_patient = await repo.update_patient(patient, update_data)
         logger.info(f"Patient {patient_id} updated successfully")
         return updated_patient
@@ -444,7 +461,6 @@ async def delete_patient(
             query = apply_patient_scope(query, scope, user_id)
         patient = (await db.execute(query)).scalars().first()
         if not patient:
-            from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Patient not found")
             
         deleted_by = uuid.UUID(user_id) if user_id else None
