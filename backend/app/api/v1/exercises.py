@@ -384,8 +384,8 @@ async def get_exercises_by_condition(
         else:
             query = query.where(
                 or_(
-                    Exercise.title.ilike(f"%{condition}%"),
-                    Exercise.description.ilike(f"%{condition}%"),
+                    Exercise.title.icontains(condition, autoescape=True),
+                    Exercise.description.icontains(condition, autoescape=True),
                 )
             )
 

@@ -57,7 +57,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
             query = query.where(Exercise.is_free == is_free)
         
         if search:
-            query = query.where(Exercise.title.ilike(f"%{search}%"))
+            query = query.where(Exercise.title.icontains(search, autoescape=True))
 
         count_query = select(func.count()).select_from(query.subquery())
         total_result = await self.session.execute(count_query)
