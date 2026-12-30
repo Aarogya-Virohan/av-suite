@@ -201,7 +201,7 @@ export function LogoLetterheadField({
         </div>
         <div
           data-testid="letterhead-preview"
-          className="flex h-16 items-center gap-3 overflow-hidden rounded-lg px-3"
+          className="flex min-h-16 items-center gap-3 overflow-hidden rounded-lg px-3 py-2"
           style={{ background: BAND }}
         >
           {bandLogo && (
@@ -216,8 +216,9 @@ export function LogoLetterheadField({
             </div>
           )}
           <div className="w-0 min-w-0 flex-1 leading-tight">
-            <p className="truncate text-sm font-bold text-white">{doctorName.trim() || 'Clinic owner admin'}</p>
-            {contacts && <p className="truncate text-[11px] text-[#c9d0ea]">{contacts}</p>}
+            {/* Long values wrap: on a phone the email was cut and could not be read. */}
+            <p className="text-sm font-bold text-white [overflow-wrap:anywhere]">{doctorName.trim() || 'Clinic owner admin'}</p>
+            {contacts && <p className="text-[11px] text-[#c9d0ea] [overflow-wrap:anywhere]">{contacts}</p>}
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-9 w-9 shrink-0 object-contain opacity-90" />
