@@ -375,6 +375,7 @@ async def rotate_link(
     assignment = await get_assignment_for_staff(db, clinic_id, assignment_id)
     if assignment.status != "active":
         raise error(status.HTTP_409_CONFLICT, "NOT_ACTIVE", "This screener is no longer active.")
+    await get_patient(db, clinic_id, assignment.patient_id)
     consent = await latest_consent(db, clinic_id, assignment.patient_id)
     if consent is not None and consent.status == "withdrawn":
         raise error(status.HTTP_409_CONFLICT, "CONSENT_WITHDRAWN", "This patient has withdrawn consent.")
@@ -483,6 +484,8 @@ async def get_session_for_staff(
     session = await db.scalar(select(PsychosocialSession).where(*conditions))
     if session is None:
         raise error(status.HTTP_404_NOT_FOUND, "SESSION_NOT_FOUND", "Screening session not found.")
+    # A removed patient's results are closed like the patient's own page.
+    await get_patient(db, clinic_id, session.patient_id)
     return session
 
 
