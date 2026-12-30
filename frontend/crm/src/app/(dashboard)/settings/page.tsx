@@ -12,7 +12,7 @@ import { canAccessModule, hasCapability, usePermissionSubscription } from '../..
 import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CLINIC_PROFILE_KEYS,
+  type ClinicSettings,
   type LogoBgMode,
   type ClinicProfile,
   useClinicSettings,
@@ -24,6 +24,10 @@ import {
   type ProfileForm,
   clinicProfileErrors,
 } from '../../../features/settings/profile';
+import { type ClinicForm, afterSave, changedFields, formFrom } from '../../../features/settings/clinicForm';
+import { type TabKey, settingsHeading, useNarrowTable } from '../../../features/settings/pageLayout';
+import { LoadError } from '../../../features/settings/components/LoadError';
+import { apiErrorCode } from '../../../lib/api-client';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
 import { ROLE_LABEL } from '../../../lib/workspaces';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
@@ -49,9 +53,7 @@ import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
 import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
 import { ResetTwoStepSlideOver } from '../../../features/users/components/ResetTwoStepSlideOver';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
-import { displayPhone, normalizePhone } from '../../../lib/phone';
-
-type TabKey = 'clinic' | 'fees' | 'users' | 'audit' | 'account';
+import { displayPhone } from '../../../lib/phone';
 
 /** The AV Suite theme colour (globals.css --brand-navy). Used when a clinic has no colour of its own. */
 const THEME_DEFAULT_COLOR = '#0b1238';
@@ -109,7 +111,6 @@ function SettingsPageContent() {
   const [patientCode, setPatientCode] = useState('');  // read-only (D-047)
   // null = no clinic colour, the AV Suite theme applies.
   const [brandColor, setBrandColor] = useState<string | null>(null);
-  const [colorDirty, setColorDirty] = useState(false);
   const [logoBase64, setLogoBase64] = useState<string | null>(null);
   const [logoMode, setLogoMode] = useState<LogoBgMode>('as_is');
   const [profile, setProfile] = useState<ProfileForm>(EMPTY_PROFILE);
@@ -118,37 +119,76 @@ function SettingsPageContent() {
   const [accessUser, setAccessUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
   const [resetTwoStepUser, setResetTwoStepUser] = useState<User | null>(null);
-  const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
+  const {
+    data: clinicSettings,
+    isLoading: isLoadingSettings,
+    isFetching: isFetchingSettings,
+    refetch: refetchSettings,
+  } = useClinicSettings(canViewClinic);
+  // The settings this form was opened with. A save compares and checks against these.
+  const [opened, setOpened] = useState<ClinicSettings | null>(null);
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const [formVersion, setFormVersion] = useState(0);
+  const saving = React.useRef(false);
   const updateSettings = useUpdateClinicSettings();
   const deleteUser = useDeleteUser();
   const savedColor = clinicSettings?.branding_color ?? null;
 
+  const form: ClinicForm = { color: brandColor, logo: logoBase64, mode: logoMode, profile };
+  // Read after an await, when the values of the render that started it are old.
+  const latest = React.useRef({ form, opened });
+  latest.current = { form, opened };
+
+  const showSettings = (settings: ClinicSettings, next: ClinicForm = formFrom(settings)) => {
+    setOpened(settings);
+    setClinicName(settings.name || '');
+    setPatientCode(settings.code || '');
+    setBrandColor(next.color);
+    setLogoBase64(next.logo);
+    setLogoMode(next.mode);
+    setProfile(next.profile);
+    setProfileErrors({});
+    setChangedElsewhere(false);
+  };
+
   React.useEffect(() => {
-    if (clinicSettings) {
-      setClinicName(clinicSettings.name || '');
-      setPatientCode(clinicSettings.code || '');
-      setBrandColor(clinicSettings.branding_color ?? null);
-      setColorDirty(false);
-      setLogoBase64(clinicSettings.branding_logo_url ?? null);
-      setLogoMode(clinicSettings.logo_bg_mode ?? 'as_is');
-      const loaded = { ...EMPTY_PROFILE };
-      for (const key of CLINIC_PROFILE_KEYS) loaded[key] = clinicSettings[key] ?? '';
-      setProfile(loaded);
-      setProfileErrors({});
+    // Our own save puts its answer on the screen itself.
+    if (!clinicSettings || saving.current) return;
+    const now = latest.current;
+    const typed =
+      now.opened?.id === clinicSettings.id && Object.keys(changedFields(now.form, now.opened)).length > 0;
+    if (typed) {
+      // Newer settings arrived while someone is typing: keep the text and say so.
+      if (clinicSettings.updated_at !== now.opened?.updated_at) setChangedElsewhere(true);
+      return;
     }
+    showSettings(clinicSettings);
+    setFormVersion((v) => v + 1);
   }, [clinicSettings]);
+
+  const reloadSettings = async () => {
+    const result = await refetchSettings();
+    if (result.isError || !result.data) {
+      toast.error('Could not load the clinic settings. Please try again.');
+      return;
+    }
+    showSettings(result.data);
+    setFormVersion((v) => v + 1);
+  };
 
   // Live preview of the colour while editing. Leaving the page without saving
   // restores the saved colour so an unsaved preview does not stick around.
+  // Not before the settings are there: people without this tab keep the clinic's colour.
+  const settingsShown = !!opened;
   React.useEffect(() => {
-    document.documentElement.style.setProperty('--brand-navy', brandColor || THEME_DEFAULT_COLOR);
-  }, [brandColor]);
+    if (settingsShown) document.documentElement.style.setProperty('--brand-navy', brandColor || THEME_DEFAULT_COLOR);
+  }, [brandColor, settingsShown]);
   const savedColorRef = React.useRef<string | null>(savedColor);
   savedColorRef.current = savedColor;
   React.useEffect(() => {
     // Unmount only: read the latest saved colour from the ref.
     return () => {
-      document.documentElement.style.setProperty('--brand-navy', savedColorRef.current || THEME_DEFAULT_COLOR);
+      if (latest.current.opened) document.documentElement.style.setProperty('--brand-navy', savedColorRef.current || THEME_DEFAULT_COLOR);
     };
   }, []);
 
@@ -161,32 +201,37 @@ function SettingsPageContent() {
       toast.error('You do not have permission to edit clinic settings');
       return;
     }
-    const problems = clinicProfileErrors(profile);
+    if (!opened || saving.current) return;
+    const sent = form;
+    const changes = changedFields(sent, opened);
+    // An old value nobody touched is not sent, so it is not checked either.
+    const problems = Object.fromEntries(
+      Object.entries(clinicProfileErrors(profile)).filter(([key]) => key in changes),
+    ) as typeof profileErrors;
     setProfileErrors(problems);
     if (Object.keys(problems).length > 0) {
       toast.error('Check the clinic details');
       return;
     }
-    // Empty fields are saved as empty (null), GSTIN in capitals.
-    const profilePayload: Partial<ClinicProfile> = {};
-    for (const key of CLINIC_PROFILE_KEYS) {
-      const value = profile[key].trim();
-      profilePayload[key] = value ? (key === 'gstin' ? value.toUpperCase() : key === 'phone' ? (normalizePhone(value) ?? value) : value) : null;
+    if (Object.keys(changes).length === 0) {
+      toast.info('Nothing has changed, so there is nothing to save.');
+      return;
     }
+    saving.current = true;
     try {
-      await updateSettings.mutateAsync({
-        // The clinic name and code are set by AV only (L1, D-047) and are never sent from here.
-        ...profilePayload,
-        // Only send the colour when it was changed, so saving the name never
-        // writes a default colour over the theme (null resets to the theme).
-        ...(colorDirty ? { branding_color: brandColor } : {}),
-        // Unchanged logo is not sent again (it is checked and resized on upload).
-        ...(logoBase64 !== (clinicSettings?.branding_logo_url ?? null) ? { branding_logo_url: logoBase64 } : {}),
-        ...(logoMode !== (clinicSettings?.logo_bg_mode ?? 'as_is') ? { logo_bg_mode: logoMode } : {}),
+      // Only what was changed here. The clinic name and code are set by AV only
+      // (L1, D-047) and are never sent.
+      const saved = await updateSettings.mutateAsync({
+        ...changes,
+        ...(opened.updated_at ? { expected_updated_at: opened.updated_at } : {}),
       });
+      showSettings(saved, afterSave(latest.current.form, sent, saved));
       toast.success('Clinic settings saved');
     } catch (err: any) {
+      if (apiErrorCode(err) === 'CHANGED_ELSEWHERE') setChangedElsewhere(true);
       toast.error(err?.message || 'Failed to save clinic settings');
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -348,7 +393,7 @@ function SettingsPageContent() {
                 </span>
               </div>
 
-              {isLoadingSettings ? (
+              {isLoadingSettings || !opened ? (
                 <div className="flex items-center gap-2 py-6 text-sm text-muted">
                   <Loader2 className="h-4 w-4 animate-spin text-grove" /> Loading clinic settings...
                 </div>
@@ -401,7 +446,6 @@ function SettingsPageContent() {
                         value={brandColor || THEME_DEFAULT_COLOR}
                         onChange={(e) => {
                           setBrandColor(e.target.value);
-                          setColorDirty(true);
                         }}
                         disabled={!canEditClinic}
                         className="h-10 w-12 cursor-pointer rounded-[10px] border border-line bg-card p-1 disabled:cursor-not-allowed disabled:opacity-60"
@@ -414,7 +458,6 @@ function SettingsPageContent() {
                           type="button"
                           onClick={() => {
                             setBrandColor(null);
-                            setColorDirty(true);
                           }}
                           className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-grove hover:text-grove-hover"
                         >
@@ -426,13 +469,14 @@ function SettingsPageContent() {
                   </div>
 
                   <LogoLetterheadField
+                    key={formVersion}
                     logo={logoBase64}
                     mode={logoMode}
                     canEdit={canEditClinic}
-                    savedLowContrast={!!clinicSettings?.logo_low_contrast}
+                    savedLowContrast={!!opened?.logo_low_contrast}
                     isSaved={
-                      logoBase64 === (clinicSettings?.branding_logo_url ?? null) &&
-                      logoMode === (clinicSettings?.logo_bg_mode ?? 'as_is')
+                      logoBase64 === (opened?.branding_logo_url ?? null) &&
+                      logoMode === (opened?.logo_bg_mode ?? 'as_is')
                     }
                     doctorName={profile.display_doctor_name}
                     phone={displayPhone(profile.phone)}
@@ -497,6 +541,19 @@ function SettingsPageContent() {
                       ))}
                     </div>
                   </div>
+
+                  {changedElsewhere && (
+                    <div role="alert" className="space-y-3 rounded-xl border border-line bg-canvas p-3.5 text-sm text-ink">
+                      <p>
+                        <span className="font-semibold">Not saved.</span> Someone else changed this in the meantime. Reload to
+                        see the new version. What you typed here is then replaced.
+                      </p>
+                      <Button type="button" variant="secondary" onClick={() => void reloadSettings()} disabled={isFetchingSettings}>
+                        <RotateCcw className="h-4 w-4" />
+                        <span>Reload</span>
+                      </Button>
+                    </div>
+                  )}
 
                   {canEditClinic && (
                     <div className="border-t border-line pt-5">
