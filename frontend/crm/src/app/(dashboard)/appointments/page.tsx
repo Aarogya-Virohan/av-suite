@@ -358,10 +358,13 @@ function AppointmentsPageContent() {
                     </div>
 
                     <div className="flex w-full items-center justify-between gap-2.5 md:w-auto md:justify-end">
-                      <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setRescheduleAppointment(apt)}>
-                        <Clock className="h-3.5 w-3.5" />
-                        <span>Reschedule</span>
-                      </Button>
+                      {/* The server refuses to move a visit that is over. */}
+                      {apt.status !== 'cancelled' && apt.status !== 'completed' && (
+                        <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setRescheduleAppointment(apt)}>
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>Reschedule</span>
+                        </Button>
+                      )}
                       <select
                         value={apt.status}
                         onChange={(e) => handleStatusChange(apt.id, e.target.value as AppointmentStatus)}

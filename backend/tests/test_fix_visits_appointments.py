@@ -99,6 +99,27 @@ async def test_reschedule_can_change_the_therapist(clinic):
     assert res.json()["scheduled_at"] == visit["scheduled_at"]
 
 
+@pytest.mark.parametrize("status", ["cancelled", "completed"])
+async def test_closed_visit_is_not_moved(clinic, status):
+    visit = (await clinic.book()).json()
+    await clinic.patch(visit["id"], status=status)
+    for change in ({"scheduled_at": "2027-07-01T10:00:00+05:30"}, {"duration_minutes": 45}, {"therapist_id": clinic.second_id}):
+        res = await clinic.patch(visit["id"], **change)
+        assert res.status_code == 400
+        assert res.json()["detail"] == f"This visit is {status}. Set it to Scheduled first, then reschedule it."
+    # the same values are no move, and opening it again allows one, also in one call
+    assert (await clinic.patch(visit["id"], scheduled_at=AT, duration_minutes=30)).status_code == 200
+    res = await clinic.patch(visit["id"], status="scheduled", scheduled_at="2027-07-01T10:00:00+05:30")
+    assert res.status_code == 200
+    assert res.json()["status"] == "scheduled"
+
+
+async def test_missed_visit_can_be_moved(clinic):
+    visit = (await clinic.book()).json()
+    await clinic.patch(visit["id"], status="no_show")
+    assert (await clinic.patch(visit["id"], scheduled_at="2027-07-01T10:00:00+05:30")).status_code == 200
+
+
 async def test_messages_carry_no_ids(clinic):
     unknown = str(uuid4())
     for body in ({"patient_id": unknown}, {"therapist_id": unknown}):

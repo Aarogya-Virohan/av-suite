@@ -21,6 +21,11 @@ class AppointmentValidationError(Exception):
     """Raised when appointment business validation fails."""
 
 
+# A visit in one of these states is over; it is moved only after it is set to Scheduled again.
+CLOSED_STATUSES = (AppointmentStatus.CANCELLED, AppointmentStatus.COMPLETED)
+MOVE_FIELDS = ("scheduled_at", "duration_minutes", "therapist_id")
+
+
 class AppointmentService:
     """Service layer managing clinic-scoped appointment business operations."""
 
@@ -120,6 +125,16 @@ class AppointmentService:
 
         appointment = await self.get_appointment(clinic_id, appointment_id)
         update_data = payload.model_dump(exclude_unset=True)
+
+        next_status = payload.status or appointment.status
+        moved = any(
+            update_data.get(field) is not None and update_data[field] != getattr(appointment, field)
+            for field in MOVE_FIELDS
+        )
+        if moved and appointment.status in CLOSED_STATUSES and next_status in CLOSED_STATUSES:
+            raise AppointmentValidationError(
+                f"This visit is {appointment.status.value}. Set it to Scheduled first, then reschedule it."
+            )
 
         if payload.duration_minutes is not None:
             if payload.duration_minutes <= 0:
