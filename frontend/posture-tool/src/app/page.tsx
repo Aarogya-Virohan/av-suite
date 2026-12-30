@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { useSearchParams } from "next/navigation"
 import type { CaptureLevel } from "@/lib/tilt"
 
@@ -30,6 +30,7 @@ import {
 
 import type { DetectionResult, LandmarkReviewSubmission, PostureReport } from "@/types/posture"
 import { asset } from "@/lib/hub"
+import { PHOTO_INTRO, PHOTO_INTRO_NO_CAMERA, detectCameraAvailable } from "@/lib/camera-support"
 import { toast } from "sonner"
 import { BackToCrm } from "@/components/BackToCrm"
 import { TOOL_NAMES } from "@/lib/tool-names"
@@ -220,6 +221,14 @@ useState<CaptureLevel | null>(null)
 // clinic's patients. There is no free-text patient.
 const searchParams = useSearchParams()
 const crmPatientId = searchParams.get("patient_id")
+
+// A computer without a usable camera can open earlier reports but never take
+// the photos, so "Continue" cannot work there. Server render assumes a phone.
+const cameraHere = useSyncExternalStore(
+  () => () => {},
+  detectCameraAvailable,
+  () => true,
+)
 
 const [patient, setPatient] =
 useState<PickerPatient | null>(null)
@@ -569,7 +578,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
         <div className="mt-4 rounded-2xl border border-[#E3DCCB] bg-[#FFFDF7] p-5 sm:p-6">
           <h2 className="font-display text-[17px] font-bold text-[#141A33]">Photographs</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-[#5D6380]">
-            The camera measures how the phone is tilted and corrects for it. Take each photograph with the camera of this phone.
+            {cameraHere ? PHOTO_INTRO : PHOTO_INTRO_NO_CAMERA}
           </p>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <UploadZone label="Front" view="front" required error={photoError(frontImage, "Front")} setImage={setFrontImage} setImageFile={setFrontFile} setSource={setFrontSource} setLevel={setFrontLevel} />
@@ -599,8 +608,14 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
                 Fill in the fields marked in red to continue.
               </p>
             )}
+            {!cameraHere && (
+              <p id="continue-note" className="text-center text-[13px] text-[#5D6380] sm:text-right">
+                Continue on a phone or tablet.
+              </p>
+            )}
             <button
               type="button"
+              aria-describedby={cameraHere ? undefined : "continue-note"}
               onClick={() => {
                 if (missing.length > 0) {
                   setShowErrors(true)
@@ -613,7 +628,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
                 }
                 void handleAnalyze()
               }}
-              disabled={loading}
+              disabled={loading || !cameraHere}
               className="h-12 rounded-xl bg-[#4E888F] px-6 text-[15px] font-semibold text-white transition hover:bg-[#3B6A70] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {loading ? "Finding landmarks..." : "Continue to landmark check"}
