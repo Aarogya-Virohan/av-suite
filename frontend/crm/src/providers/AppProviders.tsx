@@ -30,7 +30,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {children}
-      <Toaster position="top-right" richColors />
+      {/* Centred, and on phones (full width there) below the title bar: a message in the corner
+          covered the X of an open window. */}
+      <Toaster position="top-center" mobileOffset={{ top: 92 }} richColors />
       <SuspendedScreen />
       <PwaRegister />
     </QueryClientProvider>
