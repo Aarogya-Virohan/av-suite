@@ -658,7 +658,15 @@ export default function ScreenerPage() {
           </div>
         </div>
 
-        <div className="sticky bottom-0 -mx-4 mt-auto bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-4 pb-2 pt-6">
+        {/* The optional question has two buttons. Kept at the bottom of a phone they
+            covered its first answers, so there they follow the answers instead. */}
+        <div
+          data-testid="question-buttons"
+          className={cn(
+            '-mx-4 mt-auto bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-4 pb-2 pt-6',
+            item.scored && 'sticky bottom-0',
+          )}
+        >
           <Button className="h-12 w-full text-base" disabled={selected === null} onClick={() => answer(selected)}>
             {itemIndex + 1 >= q.instrument.items.length ? t(qLang, 'question.finish') : t(qLang, 'question.next')}
           </Button>
