@@ -110,3 +110,61 @@ describe('resolveReturnTarget', () => {
     expect(resolveReturnTarget()).toBe('/crm/patients/9');
   });
 });
+
+// LIVE-D25: the address of an earlier patient stayed in the tab.
+describe('a new visit of the tool', () => {
+  const ORIGIN = 'https://hub.example';
+  /** One page load: a fresh module, as the browser does it. */
+  async function pageLoad(store: Record<string, string>, search: string, type: string | undefined, referrer: string) {
+    fakeWindow(search, store);
+    (window as unknown as { location: Record<string, string> }).location.origin = ORIGIN;
+    vi.stubGlobal('document', { referrer });
+    vi.stubGlobal('performance', { getEntriesByType: () => (type ? [{ type }] : []) });
+    return (await load()).resolveReturnTarget();
+  }
+  const P1 = '?patient_id=1&return=/crm/patients/1';
+  const P2 = '?patient_id=2&return=/crm/patients/2';
+
+  it('opened by its own address: CRM home, not the earlier patient', async () => {
+    const store = {};
+    expect(await pageLoad(store, P1, 'navigate', `${ORIGIN}/crm/patients/1`)).toBe('/crm/patients/1');
+    expect(await pageLoad(store, '', 'navigate', '')).toBeNull();
+    expect(Object.keys(store)).toHaveLength(0);
+  });
+
+  it.each([
+    ['the CRM menu', '', `${ORIGIN}/crm/patients/1`],
+    ['the address of patient 2 without return', '?patient_id=2', ''],
+    ['another site', '', 'https://other.example/posture'],
+    ['another tool', '', `${ORIGIN}/screening/patients/1`],
+    ['a path that only starts alike', '', `${ORIGIN}/posturex`],
+  ])('opened from %s: not the earlier patient', async (_name, search, referrer) => {
+    const store = {};
+    await pageLoad(store, P1, 'navigate', `${ORIGIN}/crm/patients/1`);
+    expect(await pageLoad(store, search, 'navigate', referrer)).toBeNull();
+  });
+
+  it('opened for patient 2 from the CRM: patient 2', async () => {
+    const store = {};
+    await pageLoad(store, P1, 'navigate', `${ORIGIN}/crm/patients/1`);
+    expect(await pageLoad(store, P2, 'navigate', `${ORIGIN}/crm/patients/2`)).toBe('/crm/patients/2');
+  });
+
+  it('back from outside to a page without return: never another patient', async () => {
+    const store = {};
+    await pageLoad(store, P2, 'navigate', `${ORIGIN}/crm/patients/2`);
+    expect(await pageLoad(store, '', 'back_forward', `${ORIGIN}/crm/patients/1`)).toBeNull();
+    expect(await pageLoad(store, P1, 'back_forward', '')).toBe('/crm/patients/1');
+  });
+
+  it.each([
+    ['a reload', 'reload', `${ORIGIN}/crm/patients/1`],
+    ['a page of the tool loading the next one', 'navigate', `${ORIGIN}/posture/analyze`],
+    ['the login page after the session ended', 'navigate', `${ORIGIN}/crm/login?expired=1&next=%2Fposture`],
+    ['a browser that does not say', undefined, ''],
+  ])('%s stays with the patient', async (_name, type, referrer) => {
+    const store = {};
+    await pageLoad(store, P1, 'navigate', `${ORIGIN}/crm/patients/1`);
+    expect(await pageLoad(store, '', type, referrer)).toBe('/crm/patients/1');
+  });
+});
