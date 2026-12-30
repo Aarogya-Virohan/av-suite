@@ -211,14 +211,17 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
 export default function SessionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const canView = useCan('screening.view');
+  // The page names a patient, so it needs Patients access too (same rule as the server).
+  const canSeePatients = useCan('patients.view');
   const role = useMe().user.role;
   const query = useQuery({
     queryKey: ['session', id],
-    enabled: canView,
+    enabled: canView && canSeePatients,
     queryFn: () => api.get<SessionDetail>(`/psychosocial/sessions/${id}`),
   });
 
   if (!canView) return <NoAccess title={ANSWERS_TITLE} message={answersMessage(role)} />;
+  if (!canSeePatients) return <NoAccess what="patients" />;
   if (query.isPending) {
     return (
       <div className="flex justify-center py-20">

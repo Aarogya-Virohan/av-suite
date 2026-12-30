@@ -170,6 +170,8 @@ function NamedList({
  */
 export default function SessionsPage() {
   const canView = useCan('screening.view');
+  const canSeePatients = useCan('patients.view');
+  const canLoad = canView && canSeePatients;
   const canAssign = useCan('screening.assign');
   const role = useMe().user.role;
   const [view, setView] = useState<View>('in_progress');
@@ -178,19 +180,19 @@ export default function SessionsPage() {
 
   const flagged = useQuery({
     queryKey: ['worklist', 'flagged'],
-    enabled: canView,
+    enabled: canLoad,
     queryFn: async () => (await api.getPage<WorklistRow[]>('/psychosocial/sessions?status=completed&flagged=true&page_size=100')).data,
   });
   // A patient who answered PHQ-9 item 9 and closed the page: the backend works out partial_risk per row.
   const unsubmitted = useQuery({
     queryKey: ['worklist', 'unsubmitted'],
-    enabled: canView,
+    enabled: canLoad,
     queryFn: async () =>
       (await api.getPage<WorklistRow[]>('/psychosocial/sessions?status=in_progress&page_size=100')).data.filter((r) => r.session.partial_risk),
   });
   const others = useQuery({
     queryKey: ['worklist', view, page],
-    enabled: canView,
+    enabled: canLoad,
     queryFn: () => api.getPage<WorklistRow[]>(`/psychosocial/sessions?${new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE), status: active.status })}`),
   });
 
@@ -205,6 +207,17 @@ export default function SessionsPage() {
             </Link>
           </p>
         ) : null}
+      </div>
+    );
+  }
+
+  // The lists name patients, so they need Patients access (same rule as the
+  // server). The safety alert stays: someone has to call the patient.
+  if (!canSeePatients) {
+    return (
+      <div className="space-y-4">
+        <PriorityReview />
+        <NoAccess what="patients" />
       </div>
     );
   }
