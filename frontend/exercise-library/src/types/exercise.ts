@@ -69,6 +69,8 @@ export interface Patient {
 export interface SavedPrescription {
   id: string;
   patient_id: string;
+  /** Who made it. */
+  physio_id?: string;
   physio_notes?: string | null;
   status: string;
   created_at: string;
