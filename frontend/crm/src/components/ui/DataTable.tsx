@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { cn } from '../../lib/cn';
 import { cardTable } from './card-table';
 import { Search, ChevronLeft, ChevronRight, Loader2, ArrowUp, ArrowDown, ChevronsUpDown } from 'lucide-react';
@@ -37,6 +37,41 @@ interface DataTableProps<T> {
 }
 
 const PAGE_SIZES = [5, 10, 25, 50, 75] as const;
+
+/**
+ * Which side of the sideways scroll area hides columns; null when all of them fit.
+ * Watches the area and the table, so new rows, a closed menu or a turned tablet count too.
+ */
+function useHiddenColumns() {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState<{ left: boolean; right: boolean } | null>(null);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const hidden = el.scrollWidth - el.clientWidth;
+      const next = hidden > 1 ? { left: el.scrollLeft > 1, right: el.scrollLeft < hidden - 1 } : null;
+      setMore((prev) => (prev?.left === next?.left && prev?.right === next?.right ? prev : next));
+    };
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener('scroll', measure);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const scrollBy = (direction: 1 | -1) => {
+    const el = scrollerRef.current;
+    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: 'smooth' });
+  };
+
+  return { scrollerRef, more, scrollBy };
+}
 
 export function DataTable<T extends { id: string }>({
   columns,
@@ -119,6 +154,7 @@ export function DataTable<T extends { id: string }>({
     : filteredData.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const entryCount = isServerSide ? totalItems : filteredData.length;
+  const { scrollerRef, more, scrollBy } = useHiddenColumns();
 
   return (
     <div className="space-y-4">
@@ -156,7 +192,33 @@ export function DataTable<T extends { id: string }>({
 
       {/* Table Container */}
       <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-card dark:border-slate-800 dark:bg-slate-900">
-        <div className="overflow-x-auto">
+        {/* Columns that do not fit are said out loud, with buttons: tablets hide the scroll bar. */}
+        {more && (
+          <div className="flex items-center justify-between gap-3 border-b border-line bg-canvas/60 py-1 pl-5 pr-2 text-xs font-medium text-muted max-md:hidden xl:hidden dark:border-slate-800 dark:bg-slate-950">
+            <span>{more.right ? 'More columns on the right' : 'More columns on the left'}</span>
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Show columns on the left"
+                disabled={!more.left}
+                onClick={() => scrollBy(-1)}
+                className="grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Show columns on the right"
+                disabled={!more.right}
+                onClick={() => scrollBy(1)}
+                className="grid h-10 w-10 cursor-pointer place-items-center rounded-lg text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </span>
+          </div>
+        )}
+        <div ref={scrollerRef} className="overflow-x-auto">
           {/*
             Below md the same table is drawn as cards (phone, 390 px): table, body, row and
             cell become blocks, the header row is kept for screen readers but hidden, and each
