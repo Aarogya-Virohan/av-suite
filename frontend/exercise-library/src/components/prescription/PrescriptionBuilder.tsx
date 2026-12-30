@@ -566,7 +566,8 @@ export function PrescriptionBuilder({
       )}
 
       {/* Actions */}
-      <div className="sticky bottom-0 -mx-4 shrink-0 border-t border-line bg-canvas/95 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-none">
+      {/* Not sticky on a very low screen (open keyboard, 200% zoom): the form needs the room (EL-02). */}
+      <div className="sticky bottom-0 [@media(max-height:500px)]:static -mx-4 shrink-0 border-t border-line bg-canvas/95 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-none">
         {status && (
           <p
             className={`mb-2 text-xs font-semibold ${

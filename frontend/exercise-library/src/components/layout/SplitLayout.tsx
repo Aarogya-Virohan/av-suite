@@ -21,7 +21,7 @@ export function SplitLayout({ leftPanel, rightPanel, rightCount }: SplitLayoutPr
       <div
         role="tablist"
         aria-label="Sections"
-        className="sticky top-16 z-20 flex gap-1 border-b border-line bg-canvas/95 p-2 backdrop-blur lg:hidden"
+        className="sticky top-16 [@media(max-height:500px)]:top-0 z-20 flex gap-1 border-b border-line bg-canvas/95 p-2 backdrop-blur lg:hidden"
       >
         {(
           [
