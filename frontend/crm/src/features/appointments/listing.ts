@@ -96,16 +96,25 @@ export function orderForDashboard(lists: Appointment[][], now: number = Date.now
  * start times against the existing appointment's length only, so a long new
  * visit that began before another one was not caught.
  */
-export function overlapsExisting(
-  existing: Pick<Appointment, 'therapist_id' | 'status' | 'scheduled_at' | 'duration_minutes'>[],
+export function overlapsExisting(existing: VisitTime[], therapistId: string, startISO: string, durationMinutes: number): boolean {
+  return overlapping(existing, therapistId, startISO, durationMinutes).length > 0;
+}
+
+type VisitTime = Pick<Appointment, 'therapist_id' | 'status' | 'scheduled_at' | 'duration_minutes'> & { id?: string };
+
+/** The visits that make overlapsExisting true. `exceptId` is the visit being moved. */
+export function overlapping<T extends VisitTime>(
+  existing: T[],
   therapistId: string,
   startISO: string,
   durationMinutes: number,
-): boolean {
+  exceptId?: string,
+): T[] {
   const start = new Date(startISO).getTime();
-  if (!therapistId || Number.isNaN(start)) return false;
+  if (!therapistId || Number.isNaN(start)) return [];
   const end = start + Math.max(1, durationMinutes || 30) * 60_000;
-  return existing.some((apt) => {
+  return existing.filter((apt) => {
+    if (exceptId && apt.id === exceptId) return false;
     if (apt.therapist_id !== therapistId || apt.status === 'cancelled' || apt.status === 'no_show') return false;
     const s = new Date(apt.scheduled_at).getTime();
     const e = s + Math.max(1, apt.duration_minutes || 30) * 60_000;

@@ -9,6 +9,7 @@ import { Loader2 } from 'lucide-react';
 import { Appointment } from '../../../types/api';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { localDateTimeInputToISO, toLocalDateTimeInput } from '../../../lib/datetime';
+import { AskBeforeSaving, clashQuestions } from '../visitCheck';
 
 interface RescheduleSlideOverProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors },
   } = useForm<RescheduleFormValues>({
     defaultValues: {
@@ -38,23 +40,60 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     },
   });
 
+  // What to ask before saving, for exactly the values it was checked with.
+  const [question, setQuestion] = React.useState<{ key: string; lines: string[] } | null>(null);
+  const [checking, setChecking] = React.useState(false);
+  // Closing the drawer while the check runs must not move the visit.
+  const session = React.useRef(0);
+  const keyOf = (values: RescheduleFormValues) => `${values.scheduled_at}|${values.duration_minutes}`;
+  const asked = question?.key === keyOf(watch()) ? question : null;
+  const busy = checking || updateAppointment.isPending;
+
   // Reset form when appointment changes
   React.useEffect(() => {
+    session.current += 1;
+    setQuestion(null);
+    setChecking(false);
     reset({
       scheduled_at: getDefaultDateTime(),
       duration_minutes: appointment?.duration_minutes || 30,
     });
   }, [appointment, reset]);
 
+  /** Only what the person changed, so an untouched value is never rewritten. */
+  const changesOf = (values: RescheduleFormValues) => ({
+    ...(values.scheduled_at !== getDefaultDateTime() ? { scheduled_at: localDateTimeInputToISO(values.scheduled_at) } : {}),
+    ...(values.duration_minutes !== appointment?.duration_minutes ? { duration_minutes: values.duration_minutes } : {}),
+  });
+
   const onSubmit = async (values: RescheduleFormValues) => {
     if (!appointment) return;
+    if (Object.keys(changesOf(values)).length === 0) {
+      toast.info('Nothing was changed');
+      onClose();
+      return;
+    }
+    const current = session.current;
+    setChecking(true);
+    const lines = await clashQuestions({
+      therapistId: appointment.therapist_id,
+      startISO: localDateTimeInputToISO(values.scheduled_at),
+      minutes: values.duration_minutes,
+      exceptId: appointment.id,
+    });
+    if (session.current !== current) return;
+    setChecking(false);
+    if (lines.length > 0) {
+      setQuestion({ key: keyOf(values), lines });
+      return;
+    }
+    await save(values);
+  };
+
+  const save = async (values: RescheduleFormValues) => {
+    if (!appointment) return;
     try {
-      // Send datetime string as ISO so backend parses it correctly
-      const payload = {
-        ...values,
-        scheduled_at: localDateTimeInputToISO(values.scheduled_at),
-      };
-      await updateAppointment.mutateAsync({ id: appointment.id, data: payload });
+      await updateAppointment.mutateAsync({ id: appointment.id, data: changesOf(values) });
       toast.success('Appointment rescheduled successfully');
       reset();
       onClose();
@@ -95,15 +134,25 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={updateAppointment.isPending}>
-            {updateAppointment.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>Confirm Reschedule</span>
-          </Button>
-        </div>
+        {asked ? (
+          <AskBeforeSaving
+            lines={asked.lines}
+            confirmLabel="Book anyway"
+            busy={busy}
+            onConfirm={handleSubmit(save)}
+            onBack={() => setQuestion(null)}
+          />
+        ) : (
+          <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>Confirm Reschedule</span>
+            </Button>
+          </div>
+        )}
       </form>
     </SlideOver>
   );

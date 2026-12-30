@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import { SlideOver } from '../../../components/ui/SlideOver';
 import { appointmentFormSchema, AppointmentFormValues } from '../../../lib/schemas';
 import { useAppointmentList, useAssignableTherapists, useCreateAppointment } from '../api';
-import { addDays, APPOINTMENTS_DAY_LIMIT, overlapsExisting } from '../listing';
+import { addDays, APPOINTMENTS_DAY_LIMIT, overlapping } from '../listing';
+import { AskBeforeSaving, clashLines, clashQuestions } from '../visitCheck';
 import { PatientSearchField } from '../../patients/components/PatientSearchField';
 import { hasCapability } from '../../../config/permissions';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -79,8 +80,18 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
   // the first error to take the focus.
   const { field: patientField } = useController({ control, name: 'patient_id' });
 
+  // What to ask before saving, for exactly the values it was checked with: a
+  // change in the form withdraws the question.
+  const [question, setQuestion] = React.useState<{ key: string; lines: string[] } | null>(null);
+  const [checking, setChecking] = React.useState(false);
+  // Closing the drawer while the check runs must not book the visit.
+  const session = React.useRef(0);
+
   // Fresh default time each time the drawer opens.
   React.useEffect(() => {
+    session.current += 1;
+    setQuestion(null);
+    setChecking(false);
     if (isOpen) {
       reset({
         patient_id: '',
@@ -120,17 +131,38 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
     },
     isOpen && !!selectedTherapist && !!selectedDay,
   );
-  const isOverlapDetected =
-    !!selectedTherapist &&
-    !!selectedDay &&
-    overlapsExisting(
-      nearbyResponse?.data ?? [],
-      selectedTherapist,
-      localDateTimeInputToISO(selectedTime),
-      Number(selectedDuration) || 30,
-    );
+  const clashes =
+    selectedTherapist && selectedDay
+      ? overlapping(
+          nearbyResponse?.data ?? [],
+          selectedTherapist,
+          localDateTimeInputToISO(selectedTime),
+          Number(selectedDuration) || 30,
+        )
+      : [];
+
+  const keyOf = (therapist: string, time: string, minutes: number) => `${therapist}|${time}|${minutes}`;
+  const asked = question?.key === keyOf(selectedTherapist, selectedTime, selectedDuration) ? question : null;
+  const busy = checking || createAppointment.isPending;
 
   const onSubmit = async (values: AppointmentFormValues) => {
+    const current = session.current;
+    setChecking(true);
+    const lines = await clashQuestions({
+      therapistId: values.therapist_id,
+      startISO: localDateTimeInputToISO(values.scheduled_at),
+      minutes: values.duration_minutes,
+    });
+    if (session.current !== current) return;
+    setChecking(false);
+    if (lines.length > 0) {
+      setQuestion({ key: keyOf(values.therapist_id, values.scheduled_at, values.duration_minutes), lines });
+      return;
+    }
+    await save(values);
+  };
+
+  const save = async (values: AppointmentFormValues) => {
     try {
       await createAppointment.mutateAsync({ ...values, scheduled_at: localDateTimeInputToISO(values.scheduled_at) });
       toast.success('Appointment scheduled successfully');
@@ -144,10 +176,10 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
   return (
     <SlideOver isOpen={isOpen} onClose={onClose} title="Book Appointment" subtitle="Schedule patient visit & provider slot">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-        {isOverlapDetected && (
+        {clashes.length > 0 && !asked && (
           <div className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn-wash p-3 text-xs font-medium text-warn">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>This therapist already has an appointment near this time.</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{clashLines(clashes).join(' ')}</span>
           </div>
         )}
 
@@ -201,15 +233,25 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={createAppointment.isPending}>
-            {createAppointment.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>Book Appointment</span>
-          </Button>
-        </div>
+        {asked ? (
+          <AskBeforeSaving
+            lines={asked.lines}
+            confirmLabel="Book anyway"
+            busy={busy}
+            onConfirm={handleSubmit(save)}
+            onBack={() => setQuestion(null)}
+          />
+        ) : (
+          <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>Book Appointment</span>
+            </Button>
+          </div>
+        )}
       </form>
     </SlideOver>
   );

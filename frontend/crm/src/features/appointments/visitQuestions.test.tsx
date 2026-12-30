@@ -1,0 +1,197 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useAuthStore } from '../../store';
+import type { Appointment } from '../../types/api';
+import { AddAppointmentSlideOver } from './components/AddAppointmentSlideOver';
+import { RescheduleSlideOver } from './components/RescheduleSlideOver';
+import { RequestReviewSlideOver } from './components/RequestReviewSlideOver';
+import { clashLines } from './visitCheck';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+vi.mock('../../lib/api-client', () => ({ apiClient: api, apiErrorCode: vi.fn(), API_BASE_URL: '' }));
+vi.mock('sonner', () => ({ toast }));
+vi.mock('../patients/components/PatientSearchField', () => ({
+  PatientSearchField: ({ onChange }: { onChange: (id: string) => void }) => (
+    <button type="button" onClick={() => onChange('p1')}>
+      pick patient
+    </button>
+  ),
+}));
+
+const visit = (over: Partial<Appointment> = {}): Appointment =>
+  ({
+    id: 'v1', patient_id: 'p1', therapist_id: 't1', patient_name: 'Asha Verma', therapist_name: 'Arjun Malhotra',
+    scheduled_at: '2099-01-05T12:30:00Z', duration_minutes: 45, status: 'scheduled', source: 'manual', ...over,
+  }) as Appointment;
+
+const original = useAuthStore.getState();
+let existing: Appointment[];
+let list: () => Promise<unknown>;
+const request = {
+  id: 'r1', name: 'Ravi K', phone: '+919876501234', age: 34, status: 'pending', created_at: '2026-12-08T05:00:00Z',
+  preferred_date: '2099-01-05', preferred_time: '18:15:00', documents: [], matches: [],
+};
+
+beforeEach(() => {
+  existing = [visit()];
+  list = async () => ({ data: { items: existing, total: existing.length } });
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/appointments/therapists')
+      return { data: [{ id: 't1', name: 'Arjun Malhotra', role: 'therapist' }, { id: 't2', name: 'Neha Kapoor', role: 'admin' }] };
+    if (url === '/appointments') return list();
+    if (url === '/appointment-requests/r1') return { data: { data: request } };
+    return { data: [] };
+  });
+  api.post.mockResolvedValue({ data: { data: {} } });
+  api.patch.mockResolvedValue({ data: {} });
+  useAuthStore.setState({
+    role: 'front_desk' as never,
+    capabilities: {
+      'appointments.view': 'all', 'appointments.create': 'all', 'appointments.edit': 'all',
+      'booking.view': 'all', 'booking.approve': 'all', 'patients.view': 'all',
+    } as never,
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  useAuthStore.setState({ role: original.role, capabilities: original.capabilities });
+});
+
+const onClose = vi.fn();
+const wrap = (node: React.ReactNode) =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const CLASH = 'Arjun Malhotra already has a visit with Asha Verma on 5 Jan 2099, 06:00 PM to 06:45 PM.';
+
+const openBooking = async (time: string) => {
+  wrap(<AddAppointmentSlideOver isOpen onClose={onClose} />);
+  await screen.findByRole('option', { name: /Arjun/ });
+  fireEvent.click(button('pick patient'));
+  set('Therapist / Provider *', 't1');
+  set('Date & Time *', time);
+};
+const openReschedule = (over: Partial<Appointment> = {}) =>
+  wrap(<RescheduleSlideOver isOpen onClose={onClose} appointment={visit({ id: 'v2', scheduled_at: '2099-01-05T05:30:00Z', duration_minutes: 30, ...over })} />);
+const openRequest = async () => {
+  wrap(<RequestReviewSlideOver request={request as never} onClose={onClose} onChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByText('New patient'));
+  await screen.findByRole('option', { name: /Arjun/ });
+  set('Therapist (needed to book)', 't1');
+};
+
+describe('another visit at the same time (LIVE-B5)', () => {
+  it('Book Visit names the other visit and books only after "Book anyway"', async () => {
+    await openBooking('2099-01-05T18:15');
+    fireEvent.click(button('Book Appointment'));
+    const ask = await screen.findByRole('alertdialog');
+    expect(ask.textContent).toContain(CLASH);
+    expect(document.activeElement).toBe(button('Go back'));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(button('Book anyway'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({ patient_id: 'p1', therapist_id: 't1', scheduled_at: '2099-01-05T12:45:00.000Z' });
+  });
+
+  it('withdraws the question when the time changes, and books a free time at once', async () => {
+    await openBooking('2099-01-05T18:15');
+    fireEvent.click(button('Book Appointment'));
+    await screen.findByRole('alertdialog');
+    set('Date & Time *', '2099-01-05T18:45');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.click(button('Book Appointment'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not count a cancelled visit', async () => {
+    existing = [visit({ status: 'cancelled' as never })];
+    await openBooking('2099-01-05T18:15');
+    fireEvent.click(button('Book Appointment'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks when the check fails, and can still book', async () => {
+    list = async () => Promise.reject(new Error('offline'));
+    await openBooking('2099-01-05T18:15');
+    fireEvent.click(button('Book Appointment'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain("Could not check this therapist's other visits");
+    fireEvent.click(button('Book anyway'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('sees a visit that a colleague booked after the form was opened', async () => {
+    existing = [];
+    await openBooking('2099-01-05T18:15');
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/appointments')).toBe(true));
+    existing = [visit()];
+    fireEvent.click(button('Book Appointment'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(CLASH);
+  });
+
+  it('books nothing when the drawer is closed during the check', async () => {
+    let release = () => {};
+    const view = await (async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const node = (isOpen: boolean) => (
+        <QueryClientProvider client={client}>
+          <AddAppointmentSlideOver isOpen={isOpen} onClose={onClose} />
+        </QueryClientProvider>
+      );
+      const r = render(node(true));
+      return { close: () => r.rerender(node(false)) };
+    })();
+    await screen.findByRole('option', { name: /Arjun/ });
+    fireEvent.click(button('pick patient'));
+    set('Therapist / Provider *', 't1');
+    set('Date & Time *', '2099-01-07T10:00');
+    list = () => new Promise((resolve) => (release = () => resolve({ data: { items: [] } })));
+    const before = api.get.mock.calls.length;
+    fireEvent.click(button('Book Appointment'));
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
+    view.close();
+    await act(async () => release());
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('Reschedule asks too, and a visit does not clash with itself', async () => {
+    existing = [visit(), visit({ id: 'v2', scheduled_at: '2099-01-05T05:30:00Z', duration_minutes: 30 })];
+    openReschedule();
+    set('New Date & Time *', '2099-01-05T11:15');
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { scheduled_at: '2099-01-05T05:45:00.000Z' }));
+    cleanup();
+    api.patch.mockClear();
+    openReschedule();
+    set('New Date & Time *', '2099-01-05T18:00');
+    fireEvent.click(button('Confirm Reschedule'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(CLASH);
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.click(button('Book anyway'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { scheduled_at: '2099-01-05T12:30:00.000Z' }));
+  });
+
+  it('Reschedule without a change sends nothing', async () => {
+    openReschedule();
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it('a booking request asks too', async () => {
+    await openRequest();
+    fireEvent.click(button('Add patient and book'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(CLASH);
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(button('Book anyway'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/appointment-requests/r1/approve', expect.objectContaining({ therapist_id: 't1', start_time: '18:15' })));
+  });
+
+  it('names at most three visits', () => {
+    expect(clashLines([1, 2, 3, 4, 5].map((n) => visit({ id: `${n}` })))).toHaveLength(4);
+    expect(clashLines([1, 2, 3, 4, 5].map((n) => visit({ id: `${n}` })))[3]).toBe('And 2 more visits at this time.');
+  });
+});
