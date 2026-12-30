@@ -25,6 +25,7 @@ import {
   opensClinicalDocuments,
 } from '../documents';
 import { FilePreview } from './FilePreview';
+import { LoadError } from './LoadError';
 import { canPerformAction, usePermissionSubscription } from '../../../config/permissions';
 
 const docDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
@@ -32,7 +33,7 @@ const docDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day
 export function DocumentsTab({ patientId }: { patientId: string }) {
   usePermissionSubscription();
   const canUpload = canPerformAction('uploadDocument');
-  const { data: response, isLoading } = usePatientDocuments(patientId);
+  const { data: response, isLoading, error, refetch } = usePatientDocuments(patientId);
   const documents = response?.items || [];
   const [isSlideOpen, setIsSlideOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -93,7 +94,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
     const formData = new FormData();
     formData.append('label', values.label.trim());
     formData.append('category', values.category);
-    if (values.notes) formData.append('notes', values.notes);
+    if (values.notes?.trim()) formData.append('notes', values.notes.trim());
     if (values.treatment_id) formData.append('treatment_id', values.treatment_id);
     formData.append('file', selectedFile);
 
@@ -167,6 +168,9 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
         )}
       </div>
 
+      {error && !response ? (
+        <LoadError what="documents" error={error} onRetry={() => refetch()} />
+      ) : (
       <Card className="overflow-hidden">
         {isLoading ? (
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted">
@@ -224,6 +228,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
           </div>
         )}
       </Card>
+      )}
 
       <SlideOver isOpen={!!viewing} onClose={() => setViewing(null)} title={viewing?.label ?? 'Document'}>
         {viewing && <FilePreview blob={viewing.blob} name={viewing.label} tall />}
@@ -274,7 +279,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
 
           <div>
             <FieldLabel htmlFor="doc-notes">Notes</FieldLabel>
-            <textarea id="doc-notes" {...register('notes')} rows={2} placeholder="Additional comments..." className={cn(inputClass, 'h-auto py-2')} />
+            <textarea id="doc-notes" {...register('notes')} rows={2} placeholder="Additional comments..." maxLength={2000} className={cn(inputClass, 'h-auto py-2')} />
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">

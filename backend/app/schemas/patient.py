@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator, ValidationInfo
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, ValidationInfo
 import uuid
 from typing import Optional
 from datetime import date, datetime
@@ -6,7 +6,13 @@ from datetime import date, datetime
 from app.core.timezone import clinic_today
 from app.enums.shared import Gender
 from app.schemas.age_dob import check_age_matches_dob, current_age
-from app.schemas.patient_fields import NAME_PATTERN, PatientFields, check_age_range
+from app.schemas.patient_fields import (
+    NAME_PATTERN,
+    PatientFields,
+    check_age_range,
+    clean_chief_complaint,
+    clean_referral_source,
+)
 from app.utils.phone import OptionalPhoneNumber
 
 
@@ -43,6 +49,16 @@ class PatientCreate(PatientBase):
     def validate_preferred_language(cls, v):
         return check_preferred_language(v)
 
+    @field_validator("referral_source")
+    @classmethod
+    def validate_referral_source(cls, v: Optional[str]) -> Optional[str]:
+        return clean_referral_source(v)
+
+    @field_validator("chief_complaint")
+    @classmethod
+    def validate_chief_complaint(cls, v: Optional[str]) -> Optional[str]:
+        return clean_chief_complaint(v)
+
     @field_validator("age")
     @classmethod
     def validate_age(cls, v: Optional[int]) -> Optional[int]:
@@ -72,6 +88,19 @@ class PatientUpdate(BaseModel):
     age: Optional[int] = None
     # null or "" clears it (the route keeps explicitly sent nulls).
     preferred_language: Optional[str] = None
+    # The updated_at the page was showing. Not a patient field, so it is never
+    # part of model_dump(); see patient_service.update_patient.
+    expected_updated_at: Optional[datetime] = Field(default=None, exclude=True)
+
+    @field_validator("referral_source")
+    @classmethod
+    def validate_referral_source(cls, v: Optional[str]) -> Optional[str]:
+        return clean_referral_source(v)
+
+    @field_validator("chief_complaint")
+    @classmethod
+    def validate_chief_complaint(cls, v: Optional[str]) -> Optional[str]:
+        return clean_chief_complaint(v)
 
     @field_validator("preferred_language", mode="before")
     @classmethod
@@ -124,9 +153,19 @@ class PatientUpdate(BaseModel):
         return self
 
 
-class PatientRead(PatientBase):
-    # Output is never re-validated (an old row stays readable as typed).
+class PatientRead(BaseModel):
+    # Written out, not built on PatientBase: that base checks input (names, date
+    # of birth, phone), and one stored row that breaks a rule made the whole
+    # list answer 500. Output is never re-validated.
+    first_name: str
+    last_name: str
+    date_of_birth: Optional[date] = None
     phone: Optional[str] = None
+    gender: Optional[Gender] = None
+    chief_complaint: Optional[str] = None
+    referral_source: Optional[str] = None
+    age: Optional[int] = None
+    status: Optional[str] = "active"
     id: uuid.UUID
     clinic_id: uuid.UUID
     display_number: int
