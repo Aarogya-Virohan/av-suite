@@ -206,12 +206,22 @@ class BillingService:
         await self.package_repository.session.commit()
         return package
 
-    async def get_package(self, clinic_id: UUID, package_id: UUID) -> Package:
-        """Retrieve a package from the catalogue ensuring clinic isolation."""
+    async def get_package(
+        self, clinic_id: UUID, package_id: UUID, *, for_update: bool = False
+    ) -> Package:
+        """Retrieve a clinic-scoped package; for_update locks its row until the commit."""
 
-        package = await self.package_repository.get_by_id(
-            package_id, clinic_id=clinic_id
-        )
+        if for_update:
+            package = await self.package_repository.session.scalar(
+                select(Package)
+                .where(Package.id == package_id, Package.clinic_id == clinic_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        else:
+            package = await self.package_repository.get_by_id(
+                package_id, clinic_id=clinic_id
+            )
         if package is None:
             raise BillingNotFoundError(
                 "This package was not found. It may have been removed."
@@ -256,7 +266,7 @@ class BillingService:
     async def delete_package(self, clinic_id: UUID, package_id: UUID) -> None:
         """Delete a package from the catalogue for the clinic."""
 
-        package = await self.get_package(clinic_id, package_id)
+        package = await self.get_package(clinic_id, package_id, for_update=True)
         await self.package_repository.delete(package)
         await self.package_repository.session.commit()
 
