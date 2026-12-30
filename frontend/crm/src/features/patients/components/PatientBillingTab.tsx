@@ -4,23 +4,14 @@ import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useInvoices } from '../../billing/api';
 import { LoadError, loadFailed } from '../../billing/components/LoadError';
-import { formatDay, invoiceStatusLabel } from '../../billing/labels';
-import type { Invoice, InvoiceStatus } from '../../../types/api';
-import { Badge, type BadgeTone, Card } from '../../../components/ui/brand';
+import { formatDay, invoiceStatusLabel, invoiceStatusTone } from '../../billing/labels';
+import type { Invoice } from '../../../types/api';
+import { Badge, Card } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { cardTable } from '../../../components/ui/card-table';
 import { cn } from '../../../lib/cn';
 import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 
-const TONE: Record<InvoiceStatus, BadgeTone> = {
-  paid: 'ok',
-  partial: 'warn',
-  unpaid: 'danger',
-  overdue: 'danger',
-  issued: 'info',
-  draft: 'neutral',
-  cancelled: 'neutral',
-};
 const money = (v: number | string | null | undefined) => formatMoney(v == null ? '0' : String(v));
 
 /** Replaces the "Not implemented yet" placeholder with this patient's real invoices. */
@@ -94,7 +85,7 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
                   </td>
                   <td role="cell" data-label="Status" className={cn('px-5 py-3', cardTable.cell, cardTable.cellLabel)}>
                     <div className={cardTable.value}>
-                      <Badge tone={TONE[inv.status] ?? 'neutral'} className="whitespace-nowrap">
+                      <Badge tone={invoiceStatusTone(inv.status)} className="whitespace-nowrap">
                         {invoiceStatusLabel(inv.status)}
                       </Badge>
                     </div>

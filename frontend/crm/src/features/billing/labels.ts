@@ -1,3 +1,4 @@
+import type { BadgeTone } from '../../components/ui/brand';
 import type { InvoiceStatus } from '../../types/api';
 
 /**
@@ -16,6 +17,19 @@ const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
 };
 
 export const invoiceStatusLabel = (status: string) => INVOICE_STATUS_LABEL[status as InvoiceStatus] ?? status;
+
+/** One colour per word: both stored values of "Unpaid" are blue, only overdue is red. */
+const INVOICE_STATUS_TONE: Record<InvoiceStatus, BadgeTone> = {
+  draft: 'neutral',
+  issued: 'info',
+  unpaid: 'info',
+  overdue: 'danger',
+  partial: 'warn',
+  paid: 'ok',
+  cancelled: 'neutral',
+};
+
+export const invoiceStatusTone = (status: string): BadgeTone => INVOICE_STATUS_TONE[status as InvoiceStatus] ?? 'neutral';
 
 /** The status filter as the API takes it: "Unpaid" on the screen covers both stored values. */
 export function invoiceStatusQuery(status: string | undefined): { status?: string; also_status?: string } {

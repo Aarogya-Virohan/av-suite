@@ -21,13 +21,13 @@ import { RecordPaymentSlideOver } from '../../../features/billing/components/Rec
 import { InvoicePreviewModal } from '../../../features/billing/components/InvoicePreviewModal';
 import { PackageSlideOver } from '../../../features/billing/components/PackageSlideOver';
 import { LoadError, loadFailed } from '../../../features/billing/components/LoadError';
-import { formatDayTime, hasReceipt, invoiceStatusLabel, invoiceStatusQuery } from '../../../features/billing/labels';
-import { Invoice, Payment, Package, InvoiceStatus } from '../../../types/api';
+import { formatDayTime, hasReceipt, invoiceStatusLabel, invoiceStatusQuery, invoiceStatusTone } from '../../../features/billing/labels';
+import { Invoice, Payment, Package } from '../../../types/api';
 import { Plus, CreditCard, FileText, Package as PackageIcon, Eye, Printer, Ban, Undo2, Pencil } from 'lucide-react';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { ClampedName } from '../../../components/ui/ClampedName';
-import { Avatar, Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
+import { Avatar, Badge, Button, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { cn } from '../../../lib/cn';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
@@ -37,16 +37,6 @@ type TabKey = 'invoices' | 'payments' | 'packages';
 
 /** API money fields are Decimal strings; older code paths may still pass numbers. */
 const money = (value: number | string | null | undefined) => formatMoney(value == null ? '0' : String(value));
-
-const INVOICE_TONE: Record<InvoiceStatus, BadgeTone> = {
-  paid: 'ok',
-  partial: 'warn',
-  unpaid: 'danger',
-  overdue: 'danger',
-  issued: 'info',
-  draft: 'neutral',
-  cancelled: 'neutral',
-};
 
 const SMALL_ACTION =
   'inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors';
@@ -304,7 +294,7 @@ function BillingPageContent() {
       header: 'Status',
       sortKey: 'status',
       render: (inv) => (
-        <Badge tone={INVOICE_TONE[inv.status] ?? 'neutral'} className={cn('whitespace-nowrap', inv.status === 'cancelled' && 'line-through')}>
+        <Badge tone={invoiceStatusTone(inv.status)} className={cn('whitespace-nowrap', inv.status === 'cancelled' && 'line-through')}>
           {invoiceStatusLabel(inv.status)}
         </Badge>
       ),
