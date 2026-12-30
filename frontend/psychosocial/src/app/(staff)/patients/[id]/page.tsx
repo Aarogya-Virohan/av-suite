@@ -280,6 +280,9 @@ export default function PatientPage() {
   const p = patient.data;
   const name = fullName(p);
 
+  // Only after a successful answer: with nothing to print the PDF would be empty.
+  const nothingToPrint = summary.isSuccess && summary.data.latest.length === 0;
+
   const downloadReport = async () => {
     setDownloading(true);
     try {
@@ -319,7 +322,12 @@ export default function PatientPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canViewResults ? (
-            <Button variant="secondary" onClick={downloadReport} disabled={downloading}>
+            <Button
+              variant="secondary"
+              onClick={downloadReport}
+              disabled={downloading || nothingToPrint}
+              aria-describedby={nothingToPrint ? 'no-pdf-yet' : undefined}
+            >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               PDF summary
             </Button>
@@ -329,6 +337,11 @@ export default function PatientPage() {
               <Send className="h-4 w-4" />
               Send screener
             </Button>
+          ) : null}
+          {canViewResults && nothingToPrint ? (
+            <p id="no-pdf-yet" className="w-full text-xs text-muted">
+              The PDF summary is ready after the first completed screening.
+            </p>
           ) : null}
         </div>
       </div>
@@ -361,6 +374,8 @@ export default function PatientPage() {
           </h2>
           {summary.isPending ? (
             <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
+          ) : summary.isError && !summary.data ? (
+            <EmptyState icon={ClipboardList} title="Could not load results." action={<Button onClick={() => summary.refetch()}>Try again</Button>} />
           ) : summary.data && summary.data.latest.length > 0 ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {summary.data.latest.map((s) => (

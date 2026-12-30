@@ -350,6 +350,16 @@ export function SharedReports({ patientId }: { patientId: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['shares', patientId] }),
   });
   const revokeOnce = useSubmitOnce<string>(revoke.mutate);
+  if (shares.isError && !shares.data) {
+    return (
+      <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger">
+        Could not load shared reports.
+        <Button variant="secondary" className="h-10" onClick={() => shares.refetch()}>
+          Try again
+        </Button>
+      </p>
+    );
+  }
   const rows = shares.data ?? [];
   if (rows.length === 0) return null;
   return (
