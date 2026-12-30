@@ -37,6 +37,18 @@ export function clearStoredTokens(): void {
   localStorage.removeItem(EMAIL_KEY);
 }
 
+// True between a sign-out (or an ended session) and the next sign-in in this page.
+let over = false;
+
+/** Set by the store: the page is on its way to the sign-in page. */
+export function markSessionOver(value: boolean): void {
+  over = value;
+}
+
+export function sessionIsOver(): boolean {
+  return over;
+}
+
 export function parseJwt(token: string): JwtPayload | null {
   try {
     const base64Url = token.split('.')[1];
