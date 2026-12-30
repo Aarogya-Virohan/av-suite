@@ -25,6 +25,8 @@ export interface VisitPlan {
 }
 
 const MAX_LINES = 3;
+/** A slow answer must not hold up the booking: after this the person is asked instead. */
+const CHECK_TIMEOUT_MS = 8_000;
 
 export function clashLine(apt: Appointment): string {
   const end = new Date(new Date(apt.scheduled_at).getTime() + apt.duration_minutes * 60_000).toISOString();
@@ -48,6 +50,7 @@ export async function clashQuestions(plan: VisitPlan): Promise<string[]> {
   const day = clinicToday(start);
   try {
     const res = await apiClient.get('/appointments', {
+      timeout: CHECK_TIMEOUT_MS,
       params: {
         start_date: addDays(day, -1),
         end_date: addDays(day, 1),

@@ -119,6 +119,7 @@ describe('another visit at the same time (LIVE-B5)', () => {
     await openBooking('2099-01-05T18:15');
     fireEvent.click(button('Book Appointment'));
     expect((await screen.findByRole('alertdialog')).textContent).toContain("Could not check this therapist's other visits");
+    expect(api.get.mock.calls.some(([url, config]) => url === '/appointments' && config.timeout === 8000)).toBe(true);
     fireEvent.click(button('Book anyway'));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
   });
