@@ -202,7 +202,8 @@ export default function SharedReportPage() {
           {r.advice ? (
             <div className="mt-5 rounded-xl bg-grove-wash/60 p-4">
               <h2 className="text-sm font-semibold text-grove">{t(lang, 'report.fromProvider')}</h2>
-              <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-ink">{r.advice}</p>
+              {/* Typed by the provider, in any language: each text decides its own direction. */}
+              <p dir="auto" className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-ink">{r.advice}</p>
             </div>
           ) : null}
         </header>
@@ -237,7 +238,7 @@ export default function SharedReportPage() {
                   {res.url ? (
                     <a href={res.url} target="_blank" rel="noopener noreferrer" className="group block">
                       <span className="flex items-center gap-1.5 font-semibold text-grove group-hover:underline">
-                        {res.title}
+                        <span dir="auto">{res.title}</span>
                         <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
                       </span>
                       {res.description ? <span className="mt-1 block text-sm text-ink-2">{res.description}</span> : null}
