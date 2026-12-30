@@ -43,14 +43,14 @@ class DocumentService:
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
             raise DocumentValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found."
             )
 
         if payload.treatment_id is not None:
             treatment = await self.treatment_repository.get_by_id(payload.treatment_id, clinic_id=clinic_id)
             if treatment is None:
                 raise DocumentValidationError(
-                    f"Treatment '{payload.treatment_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This treatment session was not found."
                 )
 
         doc_data = payload.model_dump()
@@ -64,7 +64,7 @@ class DocumentService:
 
         document = await self.document_repository.get_by_id(document_id, clinic_id=clinic_id)
         if document is None:
-            raise DocumentNotFoundError(f"Document '{document_id}' not found for clinic '{clinic_id}'.")
+            raise DocumentNotFoundError("This document was not found. It may have been removed.")
         return document
 
     async def list_documents(

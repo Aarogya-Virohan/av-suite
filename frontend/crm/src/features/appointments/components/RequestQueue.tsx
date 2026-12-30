@@ -11,13 +11,21 @@ import { requestKind, STATUS_LABEL, type FormRequest } from '../requests';
 const TONE: Record<FormRequest['status'], BadgeTone> = { pending: 'warn', approved: 'ok', rejected: 'neutral' };
 
 /** One list for both kinds of patient form: visit requests and "please contact". */
-export function RequestQueue({ requests, onReview }: { requests: FormRequest[]; onReview: (req: FormRequest) => void }) {
+export function RequestQueue({
+  requests,
+  onReview,
+  emptyText = 'No patient forms yet.',
+}: {
+  requests: FormRequest[];
+  onReview: (req: FormRequest) => void;
+  emptyText?: string;
+}) {
   useStaffLanguageNames();
   if (requests.length === 0) {
     return (
       <Card className="p-10 text-center">
         <Clock className="mx-auto h-8 w-8 text-slate-300" />
-        <p className="mt-2 text-sm text-muted">No patient forms yet.</p>
+        <p className="mt-2 text-sm text-muted">{emptyText}</p>
       </Card>
     );
   }
@@ -63,7 +71,7 @@ export function RequestQueue({ requests, onReview }: { requests: FormRequest[]; 
               </div>
               <Button
                 variant={req.status === 'pending' ? 'primary' : 'secondary'}
-                className="h-9 shrink-0 px-3.5 text-xs"
+                className="shrink-0 px-3.5 text-xs md:h-9"
                 onClick={() => onReview(req)}
                 aria-label={`${req.status === 'pending' ? 'Review' : 'View'} the form of ${req.name}`}
               >

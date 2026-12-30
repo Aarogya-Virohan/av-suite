@@ -1,12 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { AppShell } from '../../../components/layout/AppShell';
-import { useAppointmentList, useAssignableTherapists, useUpdateAppointmentStatus } from '../../../features/appointments/api';
+import {
+  FORM_REQUESTS_PAGE_SIZE,
+  FORM_REQUESTS_QUERY_KEY,
+  useAppointmentList,
+  useAssignableTherapists,
+  useFormRequests,
+  useUpdateAppointmentStatus,
+} from '../../../features/appointments/api';
 import {
   appointmentDayLabel,
   appointmentListQuery,
   APPOINTMENTS_PAGE_SIZE,
+  countLabel,
   pageInfo,
   type AppointmentListView,
   type AppointmentStatusFilter,
@@ -17,11 +26,11 @@ import { RescheduleSlideOver } from '../../../features/appointments/components/R
 import { RequestQueue } from '../../../features/appointments/components/RequestQueue';
 import { RequestReviewSlideOver } from '../../../features/appointments/components/RequestReviewSlideOver';
 import { BookingLinkCard } from '../../../features/appointments/components/BookingLinkCard';
-import type { FormRequest } from '../../../features/appointments/requests';
+import { STATUS_LABEL, type FormRequest } from '../../../features/appointments/requests';
 import { AppointmentStatus, Appointment } from '../../../types/api';
 import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, XCircle, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../../lib/api-client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, canPerformAction, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -29,8 +38,10 @@ import { Avatar, Button, Card, PageHeader, SegmentGroup, SegmentTab } from '../.
 import { cn } from '../../../lib/cn';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
+import { PaginationBar } from '../../../components/ui/PaginationBar';
+import { LoadProblem } from '../../../features/appointments/components/LoadProblem';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { localToday } from '../../../lib/datetime';
+import { clinicTime, localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
 
 const dayTitle = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -42,10 +53,6 @@ const STATUS_STYLE: Record<string, string> = {
   cancelled: 'bg-danger-wash text-danger border-danger/20',
   no_show: 'bg-warn-wash text-warn border-warn/20',
 };
-
-function apptTime(iso: string): string {
-  return new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
-}
 
 const APPOINTMENT_SORT_OPTIONS = [
   { value: 'scheduled_at', label: 'Appointment time' },
@@ -61,6 +68,8 @@ const APPOINTMENT_STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'no_show', label: 'No show' },
 ];
+
+const REQUEST_STATUS_OPTIONS = (['pending', 'approved', 'rejected'] as const).map((value) => ({ value, label: STATUS_LABEL[value] }));
 
 /** The list's URL state. Time order follows the view (upcoming soonest first, past newest first). */
 function appointmentListConfig(view: AppointmentListView): ListStateConfig {
@@ -91,6 +100,7 @@ function AppointmentsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const role = useAuthStore((s) => s.role);
   const isAllowed = canAccessModule('appointments');
+  const canOpenPatient = canAccessModule('patients');
   // ?date=YYYY-MM-DD comes from the header calendar (C-01).
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -129,47 +139,26 @@ function AppointmentsPageContent() {
     order: state.order,
     therapist: state.filters.therapist,
   });
-  const { data: appointmentsResponse, isLoading, isError } = useAppointmentList(listQuery, isAllowed);
+  const { data: appointmentsResponse, isLoading, isError, isFetching, refetch } = useAppointmentList(listQuery, isAllowed);
   const appointments: Appointment[] = appointmentsResponse?.data || [];
   const total = appointmentsResponse?.meta.total ?? 0;
   const pager = pageInfo(page, APPOINTMENTS_PAGE_SIZE, total, appointments.length);
-  const [requests, setRequests] = useState<FormRequest[]>([]);
   const [reviewing, setReviewing] = useState<FormRequest | null>(null);
-  const [requestsVersion, setRequestsVersion] = useState(0);
+  const queryClient = useQueryClient();
 
   const canViewBookingRequests = hasCapability('booking.view');
 
-  // Pending booking requests used to load once, so new public requests only
-  // showed after a page refresh. They now refresh every 60 s while the tab is
-  // visible and when the user comes back to the tab.
+  // The badge counts every waiting form. The queue shows one status and one
+  // page of it; page 1 of New is the same request as the badge.
+  const [requestStatus, setRequestStatus] = useState<FormRequest['status'] | ''>('pending');
+  const [requestPage, setRequestPage] = useState(1);
+  const waiting = useFormRequests('pending', 1, isAllowed && canViewBookingRequests);
+  const queue = useFormRequests(requestStatus, requestPage, isAllowed && canViewBookingRequests && activeSubTab === 'requests');
+  const requestPages = Math.max(1, Math.ceil((queue.data?.total ?? 0) / FORM_REQUESTS_PAGE_SIZE));
   React.useEffect(() => {
-    if (!canViewBookingRequests) return;
-    let first = true;
-    const fetchRequests = async () => {
-      try {
-        const res = await apiClient.get('/appointment-requests');
-        setRequests(res.data?.data || res.data || []);
-      } catch {
-        // First load: stay empty rather than show mock data. Later polls keep
-        // the list on screen if one request fails.
-        if (first) setRequests([]);
-      } finally {
-        first = false;
-      }
-    };
-    fetchRequests();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') fetchRequests();
-    }, 60_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') fetchRequests();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [canViewBookingRequests, requestsVersion]);
+    // The last form of the last page was handled.
+    if (queue.data && requestPage > requestPages) setRequestPage(requestPages);
+  }, [queue.data, requestPage, requestPages]);
 
   // Booking link uses the clinic's unique slug from /auth/me (exact match on
   // the backend; the old fuzzy name match is gone, so D-016 is retired). If the
@@ -203,7 +192,7 @@ function AppointmentsPageContent() {
     }
   };
 
-  const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
+  const pendingRequestsCount = waiting.data?.total ?? 0;
 
   return (
     <AppShell>
@@ -278,7 +267,7 @@ function AppointmentsPageContent() {
               )}
               </div>
               <span className="text-xs text-muted" data-testid="appointments-count">
-                {total} {total === 1 ? 'appointment' : 'appointments'}
+                {appointmentsResponse ? countLabel(total, appointmentsResponse.meta.cancelled) : null}
               </span>
             </div>
 
@@ -307,8 +296,8 @@ function AppointmentsPageContent() {
 
             {isLoading ? (
               <Card className="p-8 text-center text-sm text-muted">Loading appointments…</Card>
-            ) : isError ? (
-              <Card className="p-8 text-center text-sm text-danger">Could not load appointments. Please refresh the page.</Card>
+            ) : isError && !appointmentsResponse ? (
+              <LoadProblem what="appointments" busy={isFetching} onRetry={() => refetch()} />
             ) : appointments.length === 0 ? (
               <Card className="p-10 text-center">
                 <CalendarIcon className="mx-auto h-8 w-8 text-slate-300" />
@@ -321,19 +310,29 @@ function AppointmentsPageContent() {
                 {appointments.map((apt) => (
                   <div
                     key={apt.id}
-                    className="flex flex-col items-start justify-between gap-4 px-5 py-4 md:flex-row md:items-center"
+                    data-testid="visit"
+                    className="flex flex-col items-start justify-between gap-4 px-5 py-4 lg:flex-row lg:items-center"
                   >
                     <div className="flex min-w-0 items-center gap-4">
-                      <div className="w-[76px] shrink-0 rounded-xl bg-canvas px-2 py-2 text-center">
-                        <p className="font-display text-lg font-bold leading-none tabular-nums text-ink">
-                          {apptTime(apt.scheduled_at)}
+                      <div className="w-[5.75rem] shrink-0 rounded-xl bg-canvas px-1.5 py-2 text-center">
+                        <p className="whitespace-nowrap font-display text-base font-bold leading-none tabular-nums text-ink">
+                          {clinicTime(apt.scheduled_at)}
                         </p>
                         <p className="mt-1 text-[11px] font-medium text-muted">{appointmentDayLabel(apt.scheduled_at)}</p>
                       </div>
-                      <Avatar name={apt.patient_name} size={40} />
+                      {/* On a phone the name needs the room. */}
+                      <span className="max-sm:hidden">
+                        <Avatar name={apt.patient_name} size={40} />
+                      </span>
                       <div className="min-w-0">
-                        <h3 className="truncate text-[15px] font-semibold text-ink">
-                          {apt.patient_name || `Patient ID: ${apt.patient_id}`}
+                        <h3 className="text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
+                          {canOpenPatient ? (
+                            <Link href={`/patients/${apt.patient_id}`} className="underline-offset-2 max-md:inline-flex max-md:min-h-10 max-md:items-center hover:text-grove hover:underline">
+                              {apt.patient_name || 'Name not available'}
+                            </Link>
+                          ) : (
+                            apt.patient_name || 'Name not available'
+                          )}
                         </h3>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                           <span className="flex items-center gap-1">
@@ -356,17 +355,20 @@ function AppointmentsPageContent() {
                       </div>
                     </div>
 
-                    <div className="flex w-full items-center justify-between gap-2.5 md:w-auto md:justify-end">
-                      <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setRescheduleAppointment(apt)}>
-                        <Clock className="h-3.5 w-3.5" />
-                        <span>Reschedule</span>
-                      </Button>
+                    <div className="flex w-full flex-wrap items-center justify-between gap-2.5 lg:w-auto lg:shrink-0 lg:flex-nowrap lg:justify-end">
+                      {/* The server refuses to move a visit that is over. */}
+                      {apt.status !== 'cancelled' && apt.status !== 'completed' && (
+                        <Button variant="secondary" className="px-3 text-xs md:h-9" onClick={() => setRescheduleAppointment(apt)}>
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>Reschedule</span>
+                        </Button>
+                      )}
                       <select
                         value={apt.status}
                         onChange={(e) => handleStatusChange(apt.id, e.target.value as AppointmentStatus)}
                         aria-label="Appointment status"
                         className={cn(
-                          'h-9 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold',
+                          'ml-auto h-10 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold md:h-9',
                           STATUS_STYLE[apt.status] ?? 'border-line bg-card text-ink-2',
                         )}
                       >
@@ -392,7 +394,7 @@ function AppointmentsPageContent() {
                     onClick={() => list.update({ page: Math.max(1, page - 1) })}
                     disabled={page <= 1 || isLoading}
                     aria-label="Previous page"
-                    className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+                    className="grid h-10 w-10 cursor-pointer md:h-8 md:w-8 place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
@@ -404,7 +406,7 @@ function AppointmentsPageContent() {
                     onClick={() => list.update({ page: Math.min(pager.pages, page + 1) })}
                     disabled={page >= pager.pages || isLoading}
                     aria-label="Next page"
-                    className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+                    className="grid h-10 w-10 cursor-pointer md:h-8 md:w-8 place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -420,7 +422,32 @@ function AppointmentsPageContent() {
             <p className="text-xs text-muted">
               Forms sent through your booking link. Open each one, check the details and choose the patient.
             </p>
-            <RequestQueue requests={requests} onReview={setReviewing} />
+            <FilterSelect
+              label="Forms"
+              value={requestStatus}
+              options={REQUEST_STATUS_OPTIONS}
+              allLabel="All forms"
+              onChange={(v) => {
+                setRequestStatus((v ?? '') as FormRequest['status'] | '');
+                setRequestPage(1);
+              }}
+            />
+            {queue.data ? (
+              <>
+                <RequestQueue
+                  requests={queue.data.items}
+                  onReview={setReviewing}
+                  emptyText={requestStatus === 'pending' ? 'No new patient forms.' : 'No patient forms yet.'}
+                />
+                {queue.data.total > FORM_REQUESTS_PAGE_SIZE && (
+                  <PaginationBar page={requestPage} pageSize={FORM_REQUESTS_PAGE_SIZE} total={queue.data.total} onPageChange={setRequestPage} />
+                )}
+              </>
+            ) : queue.isError ? (
+              <LoadProblem what="patient forms" busy={queue.isFetching} onRetry={() => queue.refetch()} />
+            ) : (
+              <Card className="p-8 text-center text-sm text-muted">Loading patient forms…</Card>
+            )}
           </div>
         )}
 
@@ -440,7 +467,7 @@ function AppointmentsPageContent() {
         <RequestReviewSlideOver
           request={reviewing}
           onClose={() => setReviewing(null)}
-          onChanged={() => setRequestsVersion((n) => n + 1)}
+          onChanged={() => queryClient.invalidateQueries({ queryKey: FORM_REQUESTS_QUERY_KEY })}
         />
       </div>
     </AppShell>

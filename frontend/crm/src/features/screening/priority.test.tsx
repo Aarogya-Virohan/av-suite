@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { useAuthStore } from '../../store';
-import { PRIORITY_TEXT, canSeePriority } from './priority';
+import { PRIORITY_TEXT, canSeePriority, formatPriorityTime } from './priority';
 import { PriorityContactStrip, PriorityContactsCard } from './PriorityContacts';
 
 vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn() }, apiErrorCode: vi.fn() }));
@@ -113,5 +113,18 @@ describe('dashboard card and patient strip', () => {
   it('texts are calm', () => {
     const all = Object.values(PRIORITY_TEXT).join(' ').toLowerCase();
     for (const word of ['risk', 'suicide', 'self-harm', 'danger', 'warning']) expect(all).not.toContain(word);
+  });
+});
+
+describe('contact today: the whole name and the time (CRM-03, LIVE-E6)', () => {
+  it('never cuts the name', async () => {
+    signIn('admin', { 'screening.view': 'all' });
+    answer([{ ...ITEM, patient_name: 'Venkatanarasimharajuvaripeta Subrahmanyeswara Rao' }]);
+    show(<PriorityContactsCard />);
+    const name = await screen.findByText(/^Venkatanarasimharaju/);
+    expect(name.className).not.toMatch(/truncate|line-clamp|text-ellipsis/);
+  });
+  it('writes the India time as 06:00 PM', () => {
+    expect(formatPriorityTime('2026-12-30T12:30:00Z')).toBe('30 Dec, 06:00 PM');
   });
 });

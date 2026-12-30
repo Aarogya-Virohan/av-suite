@@ -149,6 +149,12 @@ async def upload_patient_document(
 ) -> PatientDocumentResponse:
     """Upload and register a document for a specific patient."""
 
+    # Checked before the file is stored, so a refused label leaves no file behind.
+    label = label.strip()
+    if not label:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Document label is required"
+        )
     try:
         from app.core.storage import StorageUnavailableError, storage_client
         import uuid

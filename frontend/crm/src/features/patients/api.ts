@@ -3,6 +3,7 @@ import { apiClient } from '../../lib/api-client';
 import { Patient, PatientStatus } from '../../types/api';
 import { PatientFormValues } from '../../lib/schemas';
 import { useAuthStore } from '../../store';
+import { fetchAllPages } from '../../lib/paged';
 import { formatPatientNumber, normalizePatientSearch } from '../../lib/patientNumber';
 
 export const PATIENTS_QUERY_KEY = ['patients'];
@@ -29,13 +30,15 @@ export function usePatients(
   });
 }
 
+async function fetchPatient(id: string): Promise<Patient | null> {
+  const res = await apiClient.get(`/patients/${id}`);
+  return res.data?.data || res.data || null;
+}
+
 export function usePatient(id: string, enabled = true) {
   return useQuery<Patient | null>({
     queryKey: [...PATIENTS_QUERY_KEY, id],
-    queryFn: async () => {
-      const res = await apiClient.get(`/patients/${id}`);
-      return res.data?.data || res.data || null;
-    },
+    queryFn: () => fetchPatient(id),
     enabled: enabled && !!id,
   });
 }
@@ -54,15 +57,23 @@ export function useCreatePatient() {
   });
 }
 
+/** The patient as it is on the server now; the page behind shows it too. */
+export function useReloadPatient() {
+  const queryClient = useQueryClient();
+  return (id: string) => queryClient.fetchQuery({ queryKey: [...PATIENTS_QUERY_KEY, id], queryFn: () => fetchPatient(id), staleTime: 0 });
+}
+
 export function useUpdatePatient() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, values }: { id: string; values: Partial<PatientFormValues> }) => {
-      const res = await apiClient.patch(`/patients/${id}`, values);
+    mutationFn: async ({ id, values, expectedUpdatedAt }: { id: string; values: Partial<PatientFormValues>; expectedUpdatedAt?: string }) => {
+      const res = await apiClient.patch(`/patients/${id}`, expectedUpdatedAt ? { ...values, expected_updated_at: expectedUpdatedAt } : values);
       return res.data?.data || res.data;
     },
-    onSuccess: () => {
+    onSuccess: (saved: Patient, { id }) => {
+      // Shown at once, so an edit opened right after this one starts from the new version.
+      if (saved?.updated_at) queryClient.setQueryData([...PATIENTS_QUERY_KEY, id], saved);
       queryClient.invalidateQueries({ queryKey: PATIENTS_QUERY_KEY });
     },
   });
@@ -88,8 +99,9 @@ export function usePatientDocuments(patientId: string) {
   return useQuery({
     queryKey: [...PATIENT_DOCUMENTS_QUERY_KEY, patientId],
     queryFn: async () => {
-      const res = await apiClient.get(`/patients/${patientId}/documents`);
-      return res.data as { items: any[]; total: number; offset: number; limit: number };
+      // Every page: the API gives 100 at a time when it is not asked for more.
+      const items = await fetchAllPages<any>(`/patients/${patientId}/documents`);
+      return { items, total: items.length, offset: 0, limit: items.length };
     },
     enabled: !!patientId,
   });

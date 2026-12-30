@@ -54,7 +54,7 @@ class PatientRepository(BaseRepository[Patient]):
         """Search patients by case-insensitive name match."""
 
         effective_limit = min(limit, 500)
-        statement = select(Patient).where(Patient.full_name.ilike(f"%{name.strip()}%"))
+        statement = select(Patient).where(Patient.full_name.icontains(name.strip(), autoescape=True))
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
@@ -104,7 +104,7 @@ class PatientRepository(BaseRepository[Patient]):
             return []
 
         effective_limit = min(limit, 500)
-        statement = select(Patient).where(getattr(Patient, "email").ilike(f"%{email.strip()}%"))
+        statement = select(Patient).where(getattr(Patient, "email").icontains(email.strip(), autoescape=True))
         statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())

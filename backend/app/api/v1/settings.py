@@ -43,6 +43,7 @@ from app.services.report_letterhead import (
 from app.services.audit import AuditLogService, changed_fields, log_event_safely
 from app.services.settings import (
     ClinicSettingsService,
+    SettingsChangedElsewhereError,
     SettingsCodeReadOnlyError,
     SettingsNameReadOnlyError,
     SettingsNotFoundError,
@@ -270,6 +271,11 @@ async def update_clinic_settings(
     except SettingsNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except SettingsChangedElsewhereError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "CHANGED_ELSEWHERE", "message": str(exc)},
         ) from exc
     except SettingsNameReadOnlyError as exc:
         raise HTTPException(

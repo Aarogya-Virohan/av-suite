@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, X, Users, Calendar, CreditCard } from 'lucide-react';
 import { usePatients } from '../../features/patients/api';
+import { useInvoicesPage } from '../../features/billing/api';
+import { invoiceSearchTerm } from './invoice-search';
 import { canAccessModule, hasCapability, type ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
 import { Avatar, Badge, type BadgeTone } from '../ui/brand';
 import { displayPhone } from '../../lib/phone';
@@ -32,6 +34,21 @@ export function CommandBar() {
   // without patients.view, L-29).
   const { data: response, isFetching } = usePatients(search, 1, 5, isOpen && canSearchPatients);
   const filteredPatients = response?.data || [];
+  // Invoice numbers, only for people who may see invoices and only when the text looks
+  // like one. Asked once the typing pauses, so a number costs one request, not one per key.
+  const canSearchInvoices = canAccessModule('billing') && hasCapability('invoices.view');
+  const typedInvoice = canSearchInvoices ? invoiceSearchTerm(search) : null;
+  const [invoiceTerm, setInvoiceTerm] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setInvoiceTerm(typedInvoice), 400);
+    return () => clearTimeout(timer);
+  }, [typedInvoice]);
+  const invoiceQuery = useInvoicesPage(
+    { page: 1, pageSize: 5, search: invoiceTerm ?? '', filters: {} },
+    isOpen && invoiceTerm !== null && invoiceTerm === typedInvoice,
+  );
+  const invoicesReady = invoiceTerm === typedInvoice && !invoiceQuery.isPlaceholderData;
+  const invoices = (invoicesReady && invoiceQuery.data?.items) || [];
   const actions = QUICK_ACTIONS.filter((a) => canAccessModule(a.module));
 
   useEffect(() => {
@@ -57,7 +74,7 @@ export function CommandBar() {
   };
 
   const rowClass =
-    'flex w-full cursor-pointer items-center gap-3 rounded-[9px] px-3 py-2 text-left text-sm text-ink-2 transition-colors hover:bg-canvas';
+    'flex w-full cursor-pointer items-center gap-3 rounded-[9px] px-3 py-2 text-left max-md:min-h-10 text-sm text-ink-2 transition-colors hover:bg-canvas';
 
   return (
     <div className="modal-backdrop z-50" onClick={() => setIsOpen(false)}>
@@ -65,7 +82,7 @@ export function CommandBar() {
         className="modal-card w-full max-w-xl p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="Search and commands"
+        aria-label="Search"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Header */}
@@ -73,7 +90,7 @@ export function CommandBar() {
           <Search className="h-5 w-5 text-slate-400" />
           <input
             type="text"
-            placeholder={canSearchPatients ? 'Search patients by name or phone...' : 'Jump to a page...'}
+            placeholder={canSearchPatients ? (canSearchInvoices ? 'Patient name, phone or invoice number' : 'Search patients by name or phone...') : 'Jump to a page...'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full bg-transparent text-sm text-ink placeholder:text-slate-400 focus:outline-none"
@@ -82,7 +99,7 @@ export function CommandBar() {
           <button
             onClick={() => setIsOpen(false)}
             aria-label="Close"
-            className="cursor-pointer rounded-md p-1 text-slate-400 transition-colors hover:bg-canvas hover:text-ink"
+            className="cursor-pointer rounded-md p-1 text-slate-400 transition-colors hover:bg-canvas hover:text-ink max-md:p-3"
           >
             <X className="h-4 w-4" />
           </button>
@@ -105,6 +122,40 @@ export function CommandBar() {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {typedInvoice && (
+            <div>
+              <p className="mb-1 px-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">Invoices</p>
+              {invoicesReady && invoiceQuery.isError ? (
+                <p className="px-3 py-2 text-xs text-muted">
+                  Could not load invoices.{' '}
+                  <button type="button" onClick={() => invoiceQuery.refetch()} className="min-h-10 cursor-pointer font-semibold text-grove">
+                    Try again
+                  </button>
+                </p>
+              ) : !invoicesReady || invoiceQuery.isPending ? (
+                <p className="px-3 py-2 text-xs text-muted">Searching...</p>
+              ) : invoices.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-muted">No invoice has this number.</p>
+              ) : (
+                <div className="space-y-0.5">
+                  {invoices.map((inv) => (
+                    <button
+                      key={inv.id}
+                      onClick={() => navigate(`/billing?tab=invoices&inv_q=${encodeURIComponent(inv.invoice_number)}`)}
+                      className={rowClass}
+                    >
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-grove-wash text-grove">
+                        <CreditCard className="h-4 w-4" />
+                      </span>
+                      <span className="shrink-0 font-semibold text-ink">{inv.invoice_number}</span>
+                      <span className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]">{inv.patient_name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

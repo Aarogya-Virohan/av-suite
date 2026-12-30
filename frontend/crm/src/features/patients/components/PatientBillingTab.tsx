@@ -3,6 +3,8 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useInvoices } from '../../billing/api';
+import { LoadError, loadFailed } from '../../billing/components/LoadError';
+import { formatDay, invoiceStatusLabel } from '../../billing/labels';
 import type { Invoice, InvoiceStatus } from '../../../types/api';
 import { Badge, type BadgeTone, Card } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
@@ -20,7 +22,6 @@ const TONE: Record<InvoiceStatus, BadgeTone> = {
   cancelled: 'neutral',
 };
 const money = (v: number | string | null | undefined) => formatMoney(v == null ? '0' : String(v));
-const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Replaces the "Not implemented yet" placeholder with this patient's real invoices. */
 export function PatientBillingTab({ patientId }: { patientId: string }) {
@@ -28,7 +29,8 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
   const canView = hasCapability('invoices.view');
   // Asked for this patient only: filtering the clinic's first page missed
   // older patients' invoices once the clinic had more than 100.
-  const { data: invoices = [], isLoading } = useInvoices(canView, { patientId });
+  const query = useInvoices(canView, { patientId });
+  const { data: invoices = [], isLoading } = query;
   const mine = (invoices as Invoice[])
     .filter((inv) => inv.patient_id === patientId)
     .sort((a, b) => String(b.issue_date).localeCompare(String(a.issue_date)));
@@ -43,6 +45,9 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
       </Card>
     );
   }
+
+  // No "0.00" and no empty list when the answer is missing (BT-B9).
+  if (loadFailed(query)) return <LoadError things="invoices" onRetry={query.refetch} />;
 
   const balanceDue = Math.round(
     mine
@@ -79,7 +84,7 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
                     <div className={cardTable.value}>{inv.invoice_number}</div>
                   </td>
                   <td role="cell" data-label="Date" className={cn('px-5 py-3 text-ink-2', cardTable.cell, cardTable.cellLabel)}>
-                    <div className={cardTable.value}>{inv.issue_date ? dateFmt.format(new Date(inv.issue_date)) : '-'}</div>
+                    <div className={cardTable.value}>{formatDay(inv.issue_date) ?? '-'}</div>
                   </td>
                   <td role="cell" data-label="Total" className={cn('px-5 py-3 tabular-nums text-ink-2', cardTable.cell, cardTable.cellLabel)}>
                     <div className={cardTable.value}>{money(inv.total_amount)}</div>
@@ -89,8 +94,8 @@ export function PatientBillingTab({ patientId }: { patientId: string }) {
                   </td>
                   <td role="cell" data-label="Status" className={cn('px-5 py-3', cardTable.cell, cardTable.cellLabel)}>
                     <div className={cardTable.value}>
-                      <Badge tone={TONE[inv.status] ?? 'neutral'} className="capitalize">
-                        {inv.status}
+                      <Badge tone={TONE[inv.status] ?? 'neutral'} className="whitespace-nowrap">
+                        {invoiceStatusLabel(inv.status)}
                       </Badge>
                     </div>
                   </td>

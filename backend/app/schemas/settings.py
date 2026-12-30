@@ -108,6 +108,10 @@ class ClinicSettingsUpdate(BaseModel):
     display_doctor_name: str | None = Field(default=None, max_length=255)
     website: str | None = Field(default=None, max_length=255)
     logo_bg_mode: LogoBgMode | None = None
+    expected_updated_at: datetime | None = Field(
+        default=None,
+        description="Optional: the updated_at the form was opened with. 409 CHANGED_ELSEWHERE when the settings were saved since then. Missing = no check.",
+    )
 
     @field_validator("display_doctor_name")
     @classmethod

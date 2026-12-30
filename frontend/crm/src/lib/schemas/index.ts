@@ -36,7 +36,7 @@ export const NAME_NOT_ENGLISH = 'Use English letters for the name';
 const nameField = (missing: string) =>
   z
     .string()
-    .min(1, missing)
+    .refine((v) => v.trim() !== '', { message: missing })
     .refine((v) => !v.trim() || NAME_PATTERN.test(v.trim()), { message: NAME_NOT_ENGLISH });
 
 export const patientFormSchema = z
@@ -51,7 +51,7 @@ export const patientFormSchema = z
     // as null via toPatientPayload(). The forms used to default to 'male' and
     // 'Direct Walk-in', which stored invented values (and overwrote blanks on edit).
     gender: z.union([genderSchema, z.literal('')]).nullable(),
-    chief_complaint: z.string().min(1, 'Chief complaint is required'),
+    chief_complaint: z.string().refine((v) => v.trim() !== '', { message: 'Chief complaint is required' }),
     referral_source: z.string().nullable(),
     // A code the backend offers (see PreferredLanguageField); empty means English.
     preferred_language: z.string().nullable().optional(),
@@ -88,6 +88,7 @@ export function toPatientPayload(values: PatientFormValues) {
     ...values,
     first_name: values.first_name.trim(),
     last_name: values.last_name.trim(),
+    chief_complaint: values.chief_complaint.trim(),
     // E.164, the one stored format (the form has already checked it is valid).
     phone: normalizePhone(values.phone) ?? values.phone.trim(),
     gender: values.gender ? values.gender : null,
@@ -100,14 +101,21 @@ export function toPatientPayload(values: PatientFormValues) {
 
 // Lead Form Schema
 export const leadFormSchema = z.object({
-  name: z.string().min(1, 'Lead name is required'),
+  // Any name is fine for a lead (Hindi too); the patient rule applies when it is converted.
+  name: z.string().trim().min(1, 'Enter a name').max(255, 'The name can have at most 255 letters'),
   phone: phoneRequired,
-  email: z.string().email('Invalid email address').nullable().optional().or(z.literal('')),
+  email: z
+    .string()
+    .email('Invalid email address')
+    .max(255, 'The email address can have at most 255 letters')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
   // Optional, as in the backend; '' (not specified) is sent as null.
   source: z.union([leadSourceSchema, z.literal('')]).nullable(),
   stage: leadStageSchema,
   assigned_to: z.string().nullable().optional(),
-  notes: z.string(),
+  notes: z.string().max(2000, 'Notes can have at most 2000 characters'),
 });
 export type LeadFormValues = z.infer<typeof leadFormSchema>;
 
@@ -117,7 +125,12 @@ export const appointmentFormSchema = z.object({
   therapist_id: z.string().min(1, 'Therapist selection is required'),
   appointment_type: z.string(),
   scheduled_at: z.string().min(1, 'Schedule date/time is required'),
-  duration_minutes: z.number().min(15),
+  // The same limit as the server (backend/app/schemas/appointment.py).
+  duration_minutes: z
+    .number({ error: 'Enter the length in minutes' })
+    .int('Use whole minutes')
+    .min(15, 'Minimum 15 minutes')
+    .max(480, 'Maximum 480 minutes (8 hours)'),
   status: appointmentStatusSchema,
   source: appointmentSourceSchema,
 });
@@ -130,7 +143,7 @@ export const treatmentSessionFormSchema = z.object({
   therapist_id: z.string().min(1, 'Therapist ID is required'),
   treatment_date: z.string().min(1, 'Treatment date is required'),
   pain_score: z.number().min(0).max(10).nullable().optional(),
-  treatment: z.string().min(1, 'Treatment description is required'),
+  treatment: z.string().trim().min(1, 'Write what was done in this session.'),
   home_advice: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
@@ -149,13 +162,19 @@ export const soapAssessmentFormSchema = z.object({
 export type SoapAssessmentFormValues = z.infer<typeof soapAssessmentFormSchema>;
 
 // Invoice Item Schema
+//
+// The limits are those of the server (backend app/schemas/billing.py).
+const MAX_AMOUNT = 99999999.99;
+const AMOUNT_TOO_LARGE = 'The amount is too large';
 export const invoiceItemSchema = z.object({
-  description: z.string().min(1, 'Description is required'),
-  quantity: z.number().min(1),
-  unit_price: z.number().min(0, 'Unit price must be >= 0'),
+  description: z.string().trim().min(1, 'Add a description').max(255, 'The description is too long. Use at most 255 characters'),
+  quantity: z.number('Enter a quantity').int('Quantity must be a whole number').min(1, 'Quantity must be at least 1').max(2147483647, 'The quantity is too large'),
+  unit_price: z.number('Enter a price').min(0, 'The price cannot be below 0').max(MAX_AMOUNT, AMOUNT_TOO_LARGE),
   total_price: z.number().min(0),
   /** UI only: line came from a fee item whose price is fixed (CRM-2). Not sent. */
   fixed_price: z.boolean().optional(),
+  /** Fee list entry the line came from; the server checks a fixed price with it. */
+  fee_item_id: z.string().optional(),
 });
 export type InvoiceItemValues = z.infer<typeof invoiceItemSchema>;
 
@@ -178,10 +197,14 @@ export type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
 export const paymentFormSchema = z.object({
   invoice_id: z.string().min(1, 'Invoice ID is required'),
   patient_id: z.string().min(1, 'Patient ID is required'),
-  amount: z.number().min(1, 'Amount must be greater than 0'),
+  amount: z
+    .number('Enter an amount')
+    .min(0.01, 'Enter an amount above 0')
+    .max(MAX_AMOUNT, AMOUNT_TOO_LARGE)
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-4, { message: 'Use at most 2 decimals, e.g. 799.50' }),
   payment_method: paymentMethodSchema,
   payment_date: z.string().min(1, 'Payment date is required'),
-  transaction_reference: z.string().nullable().optional(),
+  transaction_reference: z.string().max(255, 'The reference is too long. Use at most 255 characters').nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 export type PaymentFormValues = z.infer<typeof paymentFormSchema>;
@@ -191,7 +214,7 @@ export const patientDocumentFormSchema = z.object({
   patient_id: z.string().min(1, 'Patient ID is required'),
   uploaded_by: z.string().nullable().optional(),
   treatment_id: z.string().nullable().optional(),
-  label: z.string().min(1, 'Document label is required'),
+  label: z.string().trim().min(1, 'Document label is required').max(255, 'Use at most 255 characters for the label'),
   category: documentCategorySchema,
   notes: z.string(),
 });

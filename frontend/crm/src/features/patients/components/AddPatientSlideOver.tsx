@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
@@ -14,6 +14,7 @@ import { nameWithoutExtension } from '../documents';
 import { DocumentPicker, DocumentResults, type PendingDocument } from './NewPatientDocuments';
 import { PatientFormFields } from './PatientFormFields';
 import { PreferredLanguageField } from './PreferredLanguageField';
+import { SamePhoneHint, useSamePhone } from './SamePhoneHint';
 
 interface AddPatientSlideOverProps {
   isOpen: boolean;
@@ -54,6 +55,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
     resolver: zodResolver(patientFormSchema),
     defaultValues: EMPTY,
   });
+  const samePhone = useSamePhone(useWatch({ control, name: 'phone' }), { enabled: isOpen && !saved });
 
   React.useEffect(() => {
     if (isOpen) {
@@ -84,6 +86,8 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
   };
 
   const onSubmit = async (values: PatientFormValues) => {
+    // Found only now: show it first. The button then says "Save anyway".
+    if (await samePhone.isNews()) return;
     let patient: { id?: string } | undefined;
     try {
       patient = await createPatient.mutateAsync(toPatientPayload(values) as PatientFormValues);
@@ -145,13 +149,14 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
             genderRowExtra={<PreferredLanguageField control={control} idPrefix="add-patient" />}
           />
           {canUpload && <DocumentPicker value={documents} onChange={setDocuments} />}
+          <SamePhoneHint found={samePhone.found} />
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={createPatient.isPending || isSubmitting}>
-              {createPatient.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Save Patient</span>
+              {(createPatient.isPending || isSubmitting) && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{samePhone.found.length ? 'Save anyway' : 'Save Patient'}</span>
             </Button>
           </div>
         </form>
