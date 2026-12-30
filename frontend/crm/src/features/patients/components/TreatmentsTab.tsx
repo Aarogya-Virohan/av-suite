@@ -14,14 +14,9 @@ import { Badge, Button, Card, FieldLabel, inputClass } from '../../../components
 import { cn } from '../../../lib/cn';
 
 import { useTreatments, useCreateTreatmentSession } from '../../treatments/api';
+import { LoadError } from '../../treatments/LoadError';
+import { dayTimeText } from '../../treatments/when';
 
-const sessionDate = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
 const errorText = 'mt-1.5 text-xs font-medium text-danger';
 
 /*
@@ -35,7 +30,7 @@ const errorText = 'mt-1.5 text-xs font-medium text-danger';
 export function TreatmentsTab({ patientId }: { patientId: string }) {
   usePermissionSubscription(); // Decisions.md D-013
   const canCreate = hasCapability('treatments.create');
-  const { data: response, isLoading } = useTreatments(patientId);
+  const { data: response, isLoading, isError, isFetching, refetch } = useTreatments(patientId);
   const sessions = [...((response?.data || []) as any[])].sort(
     (a, b) =>
       String(b.treatment_date ?? '').localeCompare(String(a.treatment_date ?? '')) ||
@@ -101,13 +96,13 @@ export function TreatmentsTab({ patientId }: { patientId: string }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-base font-bold text-ink">Treatment Sessions</h3>
           <p className="text-xs text-muted">Physical therapy & rehabilitation logs</p>
         </div>
         {canCreate && (
-          <Button onClick={openNew}>
+          <Button onClick={openNew} className="shrink-0 whitespace-nowrap">
             <Plus className="h-4 w-4" />
             <span>New Session</span>
           </Button>
@@ -118,6 +113,8 @@ export function TreatmentsTab({ patientId }: { patientId: string }) {
         <Card className="flex items-center justify-center gap-2 p-8 text-sm text-muted">
           <Loader2 className="h-4 w-4 animate-spin text-grove" /> Loading sessions...
         </Card>
+      ) : isError && !response ? (
+        <LoadError what="treatment sessions" onRetry={() => void refetch()} busy={isFetching} />
       ) : sessions.length === 0 ? (
         <Card className="p-8 text-center text-sm text-muted">No treatment sessions logged yet for this patient.</Card>
       ) : (
@@ -127,7 +124,7 @@ export function TreatmentsTab({ patientId }: { patientId: string }) {
               <div className="flex items-center justify-between gap-3 border-b border-line-soft pb-2.5">
                 <span className="flex items-center gap-2 text-xs font-semibold text-muted">
                   <Calendar className="h-4 w-4 text-logo-teal" />
-                  {session.treatment_date ? sessionDate.format(new Date(session.treatment_date)) : 'Date not set'}
+                  {session.treatment_date ? dayTimeText(session.treatment_date) : 'Date not set'}
                 </span>
                 {session.pain_score != null && (
                   <Badge tone={session.pain_score >= 7 ? 'danger' : session.pain_score >= 4 ? 'warn' : 'ok'}>

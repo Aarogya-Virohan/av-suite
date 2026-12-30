@@ -131,7 +131,7 @@ export const treatmentSessionFormSchema = z.object({
   therapist_id: z.string().min(1, 'Therapist ID is required'),
   treatment_date: z.string().min(1, 'Treatment date is required'),
   pain_score: z.number().min(0).max(10).nullable().optional(),
-  treatment: z.string().min(1, 'Treatment description is required'),
+  treatment: z.string().trim().min(1, 'Write what was done in this session.'),
   home_advice: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
