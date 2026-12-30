@@ -101,14 +101,21 @@ export function toPatientPayload(values: PatientFormValues) {
 
 // Lead Form Schema
 export const leadFormSchema = z.object({
-  name: z.string().min(1, 'Lead name is required'),
+  // Any name is fine for a lead (Hindi too); the patient rule applies when it is converted.
+  name: z.string().trim().min(1, 'Enter a name').max(255, 'The name can have at most 255 letters'),
   phone: phoneRequired,
-  email: z.string().email('Invalid email address').nullable().optional().or(z.literal('')),
+  email: z
+    .string()
+    .email('Invalid email address')
+    .max(255, 'The email address can have at most 255 letters')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
   // Optional, as in the backend; '' (not specified) is sent as null.
   source: z.union([leadSourceSchema, z.literal('')]).nullable(),
   stage: leadStageSchema,
   assigned_to: z.string().nullable().optional(),
-  notes: z.string(),
+  notes: z.string().max(2000, 'Notes can have at most 2000 characters'),
 });
 export type LeadFormValues = z.infer<typeof leadFormSchema>;
 

@@ -82,16 +82,23 @@ class AnalyticsRepository:
         this_week: DateRange,
         period: DateRange,
     ) -> AppointmentAnalytics:
+        # Which visits a number counts:
+        # - today, this week: the visits on the plan, so without cancelled ones
+        #   (a no-show stays: the time was kept for the patient);
+        # - in the period: every booking, whatever became of it; completed,
+        #   cancelled and no-show are its parts.
         today_appt_stmt = select(func.count(Appointment.id)).where(
             Appointment.clinic_id == clinic_id,
             Appointment.scheduled_at >= today.start,
             Appointment.scheduled_at < today.end,
+            Appointment.status != AppointmentStatus.CANCELLED,
             Appointment.deleted_at.is_(None),
         )
         week_appt_stmt = select(func.count(Appointment.id)).where(
             Appointment.clinic_id == clinic_id,
             Appointment.scheduled_at >= this_week.start,
             Appointment.scheduled_at < this_week.end,
+            Appointment.status != AppointmentStatus.CANCELLED,
             Appointment.deleted_at.is_(None),
         )
         period_appt_stmt = select(func.count(Appointment.id)).where(
@@ -430,12 +437,14 @@ class AnalyticsRepository:
         Per RBAC Spec §4: Analytics for therapist = 'Own only'.
         """
 
-        # Today's appointments for this therapist
+        # Today's appointments for this therapist, without cancelled ones (the
+        # period number is every booking, as in get_appointment_stats)
         today_appts_stmt = select(func.count(Appointment.id)).where(
             Appointment.clinic_id == clinic_id,
             Appointment.therapist_id == therapist_id,
             Appointment.scheduled_at >= today.start,
             Appointment.scheduled_at < today.end,
+            Appointment.status != AppointmentStatus.CANCELLED,
             Appointment.deleted_at.is_(None),
         )
         period_appts_stmt = select(func.count(Appointment.id)).where(
