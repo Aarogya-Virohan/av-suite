@@ -391,8 +391,7 @@ function SettingsPageContent() {
     <AppShell>
       <div className="space-y-6">
         <PageHeader
-          title="Clinic Settings"
-          subtitle="Manage clinic branding, users and audit logs"
+          {...settingsHeading(visibleTabs.map((t) => t.key))}
           actions={
             activeTab === 'users' && canCreateUser ? (
               <Button onClick={() => setIsAddUserOpen(true)}>
