@@ -63,7 +63,7 @@ export const STAFF_FIELDS_COPY: PatientFieldsCopy = {
   contactSection: 'Contact & Source',
   firstName: 'First Name *',
   firstNamePlaceholder: 'Rajesh',
-  lastName: 'Last Name *',
+  lastName: 'Last Name',
   lastNamePlaceholder: 'Kumar',
   nameHint: '',
   age: 'Age (years)',

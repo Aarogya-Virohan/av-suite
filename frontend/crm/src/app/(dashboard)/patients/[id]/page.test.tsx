@@ -102,3 +102,11 @@ it('shows the stored age, or the date of birth in house format (LIVE-D2, S-dob)'
   expect((await screen.findByText(/^DOB:/)).textContent).toBe('DOB: 21 May 2001');
   expect(screen.getByText(/^Age:/).textContent).toMatch(/^Age: \d+$/);
 });
+
+it('the timeline uses the words of the billing screens for an invoice', async () => {
+  const states = ['issued', 'unpaid', 'overdue', 'partial', 'paid', 'cancelled', 'draft'];
+  answers['/invoices'] = list(...states.map((status, n) => ({ id: `i${n}`, patient_id: 'p1', invoice_number: `INV-${n}`, issue_date: `2026-11-1${9 - n}T05:00:00Z`, total_amount: '5.00', status })));
+  show();
+  await screen.findByText('Invoice INV-0');
+  expect(screen.getAllByText(/^₹5\.00 · /).map((el) => el.textContent!.split(' · ')[1])).toEqual(['Unpaid', 'Unpaid', 'Overdue', 'Partly paid', 'Paid', 'Cancelled', 'Draft']);
+});

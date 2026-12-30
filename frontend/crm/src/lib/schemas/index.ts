@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AGE_DOB_MISMATCH, dobError, dobMatchesAge } from '../../features/patients/ageDob';
+import { clinicToday } from '../datetime';
 import { INVALID_PHONE_MESSAGE, isValidPhone, normalizePhone } from '../phone';
 
 /** One phone rule for every form: a valid number in any format, stored as E.164. */
@@ -182,7 +183,11 @@ export type InvoiceItemValues = z.infer<typeof invoiceItemSchema>;
 export const invoiceFormSchema = z.object({
   patient_id: z.string().min(1, 'Patient selection is required'),
   appointment_id: z.string().nullable().optional(),
-  issue_date: z.string().min(1, 'Issue date is required'),
+  // The server refuses a day after today in India.
+  issue_date: z
+    .string()
+    .min(1, 'Issue date is required')
+    .refine((v) => v <= clinicToday(), { message: 'The issue date cannot be in the future' }),
   due_date: z.string().nullable().optional(),
   subtotal: z.number().min(0),
   discount_amount: z.number().min(0),

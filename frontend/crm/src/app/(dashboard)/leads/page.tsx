@@ -22,7 +22,7 @@ import { LeadDetailSlideOver } from '../../../features/leads/components/LeadDeta
 import { LoadError } from '../../../features/leads/components/LoadError';
 import { LostReasonSlideOver } from '../../../features/leads/components/LostReasonSlideOver';
 import { lostReasonLabel } from '../../../features/leads/lostReasons';
-import { formatCreated, isConverted, isLost } from '../../../features/leads/leadView';
+import { formatCreated, isActiveLead, isConverted, isLost } from '../../../features/leads/leadView';
 import { Lead, LeadStage } from '../../../types/api';
 import { Plus, UserCheck, Phone, Mail, Search, List, LayoutGrid, CalendarClock, Loader2, Download, BarChart3 } from 'lucide-react';
 import { downloadCsv, leadsToCsv, monthlyLeadCounts } from '../../../features/leads/report';
@@ -192,6 +192,11 @@ function LeadsPageContent() {
       setLostLead(lead);
       return;
     }
+    // Only making the patient converts a lead. The list keeps the old stage until then.
+    if (newStage === 'converted') {
+      setConvertTarget(lead);
+      return;
+    }
     try {
       await updateStage.mutateAsync({ id: lead.id, stage: newStage });
       toast.success('Lead stage updated');
@@ -281,6 +286,10 @@ function LeadsPageContent() {
     count: leads.filter((l) => l.stage === stage.key).length,
   }));
 
+  // "Converted" is a choice only where the Convert button is one; a converted lead still shows it.
+  const stageOptions = (lead: Lead) =>
+    STAGES.filter((s) => s.key !== 'converted' || lead.stage === 'converted' || (canConvertLead && isActiveLead(lead)));
+
   const stageSelect = (lead: Lead, compact = false) => (
     <select
       aria-label={`Stage for ${lead.name}`}
@@ -294,7 +303,7 @@ function LeadsPageContent() {
         STAGE_SELECT[lead.stage] ?? STAGE_SELECT.lost,
       )}
     >
-      {STAGES.map((s) => (
+      {stageOptions(lead).map((s) => (
         <option key={s.key} value={s.key}>
           {s.label}
         </option>

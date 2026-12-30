@@ -221,13 +221,15 @@ describe('the same phone number (LIVE-B6)', () => {
 });
 
 describe('only spaces (BT-D10)', () => {
-  it('Add Patient refuses them in the names and the complaint', async () => {
+  it('Add Patient refuses them in the first name and the complaint', async () => {
     render(tree(<AddPatientSlideOver isOpen onClose={() => {}} />));
     for (const f of ['first', 'last', 'complaint']) type(`add-patient-${f}`, '   ');
     type('add-patient-age', '9');
     type('add-patient-phone', '9876501234');
     press('Save Patient');
-    for (const m of ['First name is required', 'Last name is required', 'Chief complaint is required']) expect(await screen.findByText(m)).toBeTruthy();
+    for (const m of ['First name is required', 'Chief complaint is required']) expect(await screen.findByText(m)).toBeTruthy();
+    // The last name is optional for staff.
+    expect(screen.queryByText('Last name is required')).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
 });

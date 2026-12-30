@@ -341,7 +341,8 @@ function SettingsPageContent() {
                     await deleteUser.mutateAsync(u.id);
                     toast.success('User removed successfully');
                   } catch (err: any) {
-                    toast.error(err.response?.data?.detail || 'Failed to remove user');
+                    // The api client has put the server's sentence here, whatever shape the answer had.
+                    toast.error(err?.message || 'Could not remove this user');
                   }
                 }
               }}

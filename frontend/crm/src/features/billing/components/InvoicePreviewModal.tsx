@@ -5,17 +5,18 @@ import { Invoice } from '../../../types/api';
 import { usePatient, usePatientCaseId } from '../../patients/api';
 import { useClinicSettings } from '../../settings/api';
 import { downloadInvoicePdf, useInvoicePayments } from '../api';
-import { formatDay, invoiceStatusLabel } from '../labels';
+import { formatDay, invoiceStatusLabel, invoiceStatusTone } from '../labels';
 import { loadFailed } from './LoadError';
 import { documentFileStem } from '../../../lib/download-name';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
 import { formatMoney } from '../../../lib/money';
 import { displayPhone } from '../../../lib/phone';
+import { formatPersonName } from '../../../lib/person-name';
 import { Download, Loader2, MessageSquare, Printer, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { openWhatsApp } from '../../../components/ui/WhatsAppButton';
-import { Badge, type BadgeTone, Button } from '../../../components/ui/brand';
+import { Badge, Button } from '../../../components/ui/brand';
 
 interface InvoicePreviewModalProps {
   isOpen: boolean;
@@ -25,16 +26,6 @@ interface InvoicePreviewModalProps {
 }
 
 const money = (value: number | string | null | undefined) => formatMoney(value == null ? '0' : String(value));
-
-const STATUS_TONE: Record<string, BadgeTone> = {
-  paid: 'ok',
-  partial: 'warn',
-  unpaid: 'danger',
-  overdue: 'danger',
-  issued: 'info',
-  draft: 'neutral',
-  cancelled: 'neutral',
-};
 
 const METHOD_LABEL: Record<string, string> = {
   cash: 'Cash',
@@ -94,7 +85,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
 
   const patientName =
     invoice.patient_name?.trim() ||
-    (patient ? `${patient.first_name} ${patient.last_name}` : 'Unnamed patient');
+    (patient ? formatPersonName(null, patient.first_name, patient.last_name) : 'Unnamed patient');
   const clinicName = clinic?.name || 'Clinic';
   // "ADP-000003"; empty until the patient has loaded (then the line is left out).
   const patientIdText = patient ? caseId(patient.display_number) : '';
@@ -289,7 +280,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
               )}
               <p>
                 <span className="text-[#5d6380]">Status: </span>
-                <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'} className="whitespace-nowrap">
+                <Badge tone={invoiceStatusTone(invoice.status)} className="whitespace-nowrap">
                   {invoiceStatusLabel(invoice.status)}
                 </Badge>
               </p>

@@ -11,6 +11,7 @@ import { formatMoney } from '../../../../lib/money';
 import { APPOINTMENTS_QUERY_KEY } from '../../../../features/appointments/api';
 import { useAssessments } from '../../../../features/assessments/api';
 import { useInvoices } from '../../../../features/billing/api';
+import { invoiceStatusLabel } from '../../../../features/billing/labels';
 import { usePatientDocuments } from '../../../../features/patients/api';
 import { usePrescriptions } from '../../../../features/prescriptions/api';
 import { useTreatments } from '../../../../features/treatments/api';
@@ -34,9 +35,6 @@ interface Entry {
 }
 
 const VISIT: Record<string, string> = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'Did not come' };
-const INVOICE: Record<string, string> = {
-  paid: 'Paid', partial: 'Partly paid', unpaid: 'Unpaid', issued: 'Unpaid', overdue: 'Unpaid', cancelled: 'Cancelled', draft: 'Not issued',
-};
 const STEP = 30;
 const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
 const LINK = 'cursor-pointer text-left font-semibold text-ink underline-offset-2 [overflow-wrap:anywhere] hover:text-grove hover:underline';
@@ -124,7 +122,7 @@ export function Timeline({
       at: i.issue_date,
       dateOnly: true,
       title: `Invoice ${i.invoice_number}`,
-      detail: line(formatMoney(String(i.total_amount)), INVOICE[i.status]),
+      detail: line(formatMoney(String(i.total_amount)), invoiceStatusLabel(i.status)),
       tab: 'billing',
     })),
     ...((documents.data?.items ?? []) as { id: string; created_at: string; label: string; uploaded_by_name?: string | null }[]).map(

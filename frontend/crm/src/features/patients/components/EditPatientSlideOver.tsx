@@ -2,16 +2,17 @@
 
 import React, { useState } from 'react';
 import { useForm, useWatch, type Resolver } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { patientFormSchema, PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { formatPersonName } from '../../../lib/person-name';
 import { useReloadPatient, useUpdatePatient } from '../api';
 import { apiErrorCode } from '../../../lib/api-client';
 import { normalizePhone } from '../../../lib/phone';
 import { Patient } from '../../../types/api';
 import { Button } from '../../../components/ui/brand';
+import { staffPatientResolver } from '../staffPatientForm';
 import { PatientFormFields } from './PatientFormFields';
 import { PreferredLanguageField } from './PreferredLanguageField';
 import { SamePhoneHint, useSamePhone } from './SamePhoneHint';
@@ -54,15 +55,14 @@ function changedFields(before: PatientFormValues, after: PatientFormValues): Par
 
 /*
  * Rules for new input do not lock an old record: a patient saved without a
- * complaint or last name (for example from a lead), or with a name in other
+ * complaint (for example from a lead), or with a name in other
  * letters, can still get a new phone number. Whatever is changed is checked.
  */
 const MAY_STAY_AS_IT_IS = ['first_name', 'last_name', 'chief_complaint'] as const;
-const checkAll = zodResolver(patientFormSchema);
 const checkChanged =
   (before: PatientFormValues): Resolver<PatientFormValues> =>
   async (values, context, options) => {
-    const result = await checkAll(values, context, options);
+    const result = await staffPatientResolver(values, context, options);
     const errors = { ...result.errors };
     for (const key of MAY_STAY_AS_IT_IS) if (values[key].trim() === before[key].trim()) delete errors[key];
     return Object.keys(errors).length ? { values: {}, errors } : { values, errors: {} };
@@ -136,7 +136,7 @@ export function EditPatientSlideOver({ isOpen, onClose, patient }: EditPatientSl
       });
       setStart({ values, updatedAt: saved?.updated_at ?? start.updatedAt });
       setChangedElsewhere(false);
-      toast.success(`Patient ${values.first_name} ${values.last_name} updated successfully`);
+      toast.success(`Patient ${formatPersonName(null, values.first_name, values.last_name)} updated successfully`);
       onClose();
     } catch (err: any) {
       if (apiErrorCode(err) === 'CHANGED_ELSEWHERE') {

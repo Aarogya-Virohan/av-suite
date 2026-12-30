@@ -98,6 +98,8 @@ CurrentClinicDep = Annotated[Clinic, Depends(get_current_clinic)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 # --- Package Catalog Endpoints ---
 
+_PACKAGE_FIELDS = ("name", "total_sessions", "price", "validity_days", "status")
+
 
 @router.post(
     "/packages", response_model=PackageResponse, status_code=status.HTTP_201_CREATED
@@ -105,6 +107,7 @@ CurrentUserDep = Annotated[User, Depends(get_current_user)]
 async def create_package(
     payload: PackageCreate,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.create")),
 ) -> PackageResponse:
@@ -112,6 +115,10 @@ async def create_package(
 
     try:
         package = await service.create_package(clinic.id, payload)
+        await log_event_safely(
+            service.package_repository.session, clinic.id, user.id, "create", "package", package.id,
+            {key: getattr(package, key) for key in _PACKAGE_FIELDS},
+        )
         return PackageResponse.model_validate(package)
     except BillingValidationError as exc:
         raise HTTPException(
@@ -171,13 +178,23 @@ async def update_package(
     id: UUID,
     payload: PackageUpdate,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.edit")),
 ) -> PackageResponse:
     """Update a package catalogue item for the authenticated clinic."""
 
     try:
+        # Locked before "before" is read, so the audit row shows what this change replaced.
+        previous = await service.get_package(clinic.id, id, for_update=True)
+        before = {key: getattr(previous, key) for key in _PACKAGE_FIELDS}
         package = await service.update_package(clinic.id, id, payload)
+        changes = changed_fields(before, {key: getattr(package, key) for key in before})
+        if changes:
+            await log_event_safely(
+                service.package_repository.session, clinic.id, user.id, "update", "package", id,
+                {"name": package.name, "changes": changes},
+            )
         return PackageResponse.model_validate(package)
     except BillingChangedElsewhereError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED_ELSEWHERE) from exc
@@ -197,13 +214,20 @@ async def update_package(
 async def delete_package(
     id: UUID,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.delete")),
 ) -> None:
     """Delete a package catalogue item for the authenticated clinic."""
 
     try:
+        # The row is gone afterwards, so its last values are kept in the audit log.
+        package = await service.get_package(clinic.id, id, for_update=True)
+        details = {key: getattr(package, key) for key in _PACKAGE_FIELDS}
         await service.delete_package(clinic.id, id)
+        await log_event_safely(
+            service.package_repository.session, clinic.id, user.id, "delete", "package", id, details
+        )
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)

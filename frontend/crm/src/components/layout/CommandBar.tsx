@@ -9,6 +9,7 @@ import { invoiceSearchTerm } from './invoice-search';
 import { canAccessModule, hasCapability, type ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
 import { Avatar, Badge, type BadgeTone } from '../ui/brand';
 import { displayPhone } from '../../lib/phone';
+import { formatPersonName } from '../../lib/person-name';
 
 const STATUS_TONE: Record<string, BadgeTone> = { active: 'ok', inactive: 'neutral', discharged: 'info' };
 
@@ -32,7 +33,10 @@ export function CommandBar() {
   // Only search while the palette is open, and only for roles that can view
   // patients. It used to call /patients on every page load (403 for staff
   // without patients.view, L-29).
-  const { data: response, isFetching } = usePatients(search, 1, 5, isOpen && canSearchPatients);
+  const patientQuery = usePatients(search, 1, 5, isOpen && canSearchPatients);
+  const { data: response, isFetching } = patientQuery;
+  // Paused = the device is offline, so the request was not even sent.
+  const patientsFailed = !response && !isFetching && (patientQuery.isError || patientQuery.isPaused);
   const filteredPatients = response?.data || [];
   // Invoice numbers, only for people who may see invoices and only when the text looks
   // like one. Asked once the typing pauses, so a number costs one request, not one per key.
@@ -162,9 +166,16 @@ export function CommandBar() {
           {canSearchPatients && (
             <div>
               <p className="mb-1 px-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">
-                Patients ({filteredPatients.length})
+                Patients{patientsFailed ? '' : ` (${filteredPatients.length})`}
               </p>
-              {filteredPatients.length === 0 ? (
+              {patientsFailed ? (
+                <p role="alert" className="px-3 py-2 text-xs text-muted">
+                  Could not load patients.{' '}
+                  <button type="button" onClick={() => patientQuery.refetch()} className="min-h-10 cursor-pointer font-semibold text-grove">
+                    Try again
+                  </button>
+                </p>
+              ) : filteredPatients.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-muted">
                   {isFetching ? 'Searching...' : search ? 'No patients match this search.' : 'Start typing to search patients.'}
                 </p>
@@ -177,9 +188,9 @@ export function CommandBar() {
                       className={`${rowClass} justify-between`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <Avatar name={`${patient.first_name} ${patient.last_name}`} size={28} />
+                        <Avatar name={formatPersonName(null, patient.first_name, patient.last_name)} size={28} />
                         <span className="truncate font-semibold text-ink">
-                          {patient.first_name} {patient.last_name}
+                          {formatPersonName(null, patient.first_name, patient.last_name)}
                         </span>
                         <span className="text-xs text-muted tabular-nums">{displayPhone(patient.phone)}</span>
                       </span>
