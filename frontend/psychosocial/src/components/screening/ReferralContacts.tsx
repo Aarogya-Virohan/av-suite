@@ -7,6 +7,7 @@ import { Archive, Loader2, Pencil, Plus, RotateCcw, UserRound } from 'lucide-rea
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { contactProblem, contactReach, toContactInput } from '@/lib/contacts';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { ReferralContact } from '@/lib/types';
 import { Badge, Button, Card, CardHeader, FieldLabel, inputClass } from '@/components/ui/brand';
 import { PhoneInput } from '@/components/ui/PhoneInput';
@@ -135,6 +136,7 @@ function ContactForm({ contact, onSaved }: { contact: ReferralContact | null; on
     },
     onError: (e: Error) => setProblem(e.message),
   });
+  const saveOnce = useSubmitOnce<void>(save.mutate);
 
   const fields: { key: keyof FormState; label: string; type?: string; hint?: string; max: number }[] = [
     { key: 'name', label: 'Name', max: 120 },
@@ -151,7 +153,7 @@ function ContactForm({ contact, onSaved }: { contact: ReferralContact | null; on
         e.preventDefault();
         const issue = contactProblem(toContactInput(form));
         setProblem(issue);
-        if (!issue) save.mutate();
+        if (!issue) saveOnce();
       }}
     >
       {problem ? (

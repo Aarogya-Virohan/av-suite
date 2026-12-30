@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
 import { dateText, t } from '@/lib/i18n';
 import { useMessageLanguage } from '@/lib/i18n/use-message-language';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { Patient, ShareOptions, SharedReport, SharedReportCreated, ShareState } from '@/lib/types';
 import { reportMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, Card, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -58,6 +59,7 @@ function ShareForm({
     },
     onError: (e: Error) => setError(e.message),
   });
+  const createOnce = useSubmitOnce<void>(create.mutate);
 
   if (options.isPending) {
     return (
@@ -78,7 +80,7 @@ function ShareForm({
         e.preventDefault();
         if (!explained) return;
         setError(null);
-        create.mutate();
+        createOnce();
       }}
     >
       <InfoNote>

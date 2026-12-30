@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { deltaWords, REFERRAL_LABELS, scoreDelta } from '@/lib/severity';
 import { contactLabel, contactReach } from '@/lib/contacts';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { ReferralAction, ReferralActionKey, ReferralContact, Scale, SessionDetail } from '@/lib/types';
 import { Button, Card, CardHeader, FieldLabel, inputClass } from '@/components/ui/brand';
 import { useCan, useMe } from '@/components/staff/session-context';
@@ -111,6 +112,7 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const saveOnce = useSubmitOnce<void>(save.mutate);
 
   return (
     <Card className="p-5">
@@ -139,7 +141,7 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
           className="mt-5 space-y-3 border-t border-line-soft pt-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (action) save.mutate();
+            if (action) saveOnce();
           }}
         >
           <div>
