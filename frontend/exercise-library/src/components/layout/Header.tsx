@@ -38,7 +38,7 @@ export function Header() {
     : "";
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 [@media(max-height:500px)]:static z-30 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
       <div className="flex min-w-0 items-center gap-3 sm:gap-4">
       <BackToCrm />
       <Link href="/" className="flex min-w-0 items-center gap-3">
@@ -50,7 +50,7 @@ export function Header() {
           <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-logo-teal-ink">
             AV Suite
           </span>
-          <span className="block truncate font-display text-[15px] font-bold text-ink">{TOOL_NAMES.exercises}</span>
+          <span className="block font-display text-[15px] font-bold leading-tight text-ink">{TOOL_NAMES.exercises}</span>
         </span>
       </Link>
       </div>

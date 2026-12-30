@@ -584,14 +584,14 @@ export function PrescriptionBuilder({
             disabled={busy !== null || prescription.length === 0 || (saveAsNew ? !canCreateRx : isSaved)}
             className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-2 py-1 leading-tight border border-line bg-card text-sm font-semibold text-ink transition-colors hover:border-grove/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {isSaved ? "Saved" : editingRxId ? "Save changes" : "Save"}
+            {busy === "save" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Save className="h-4 w-4 shrink-0" />}
+            {saveAsNew ? "Save as new" : isSaved ? "Saved" : editingRxId ? "Save changes" : "Save"}
           </button>
           <button
             type="button"
             onClick={handlePdf}
-            disabled={busy !== null || prescription.length === 0}
-            className="flex h-11 flex-[1.6] cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-grove text-sm font-semibold text-white shadow-primary transition-colors hover:bg-grove-hover disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={busy !== null || prescription.length === 0 || (saveAsNew && !isSaved && !canCreateRx)}
+            className="flex min-h-11 flex-[1.6] cursor-pointer items-center justify-center gap-2 rounded-[10px] px-2 py-1 leading-tight bg-grove text-sm font-semibold text-white shadow-primary transition-colors hover:bg-grove-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy === "pdf" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Download className="h-4 w-4 shrink-0" />}
             {busy === "pdf" ? "Preparing PDF..." : isSaved ? "Download PDF" : "Save & download PDF"}
