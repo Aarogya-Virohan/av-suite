@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowLeft, ChevronDown, ChevronRight, ClipboardList, Download, Link2, Loader2, Lock, Phone, Send, XCircle } from 'lucide-react';
 import { api, ApiError, downloadFile } from '@/lib/api';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import { documentFileName } from '@/lib/download-name';
 import { cn } from '@/lib/cn';
 import { contactLabel } from '@/lib/contacts';
@@ -15,6 +16,7 @@ import { REFERRAL_LABELS } from '@/lib/severity';
 import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction, SentLink } from '@/lib/types';
 import { statusInfo } from '@/lib/status-labels';
 import { Avatar, Badge, Button, buttonVariants, Card, CardHeader } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan, useMe } from '@/components/staff/session-context';
 import { ANSWERS_TITLE, answersMessage } from '@/lib/answers-access';
@@ -98,6 +100,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
   const canAssign = useCan('screening.assign');
   const qc = useQueryClient();
   const [reissued, setReissued] = useState<AssignmentCreated | null>(null);
+  const [asking, setAsking] = useState(false);
   const started = a.sessions.some((s) => s.status !== 'pending' || s.answered_count > 0);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['assignments', a.patient_id] });
@@ -112,10 +115,13 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
     mutationFn: () => api.post<Assignment>(`/psychosocial/assignments/${a.id}/cancel`),
     onSuccess: () => {
       toast.success('Screener cancelled. The link no longer works.');
+      setAsking(false);
       refresh();
     },
-    onError: (e: Error) => toast.error(e.message),
+    // The dialog stays open with the message; the card may be out of date.
+    onError: refresh,
   });
+  const cancelOnce = useSubmitOnce<void>(cancel.mutate);
   const reissue = useMutation({
     mutationFn: () => api.post<AssignmentCreated>(`/psychosocial/assignments/${a.id}/link`),
     onSuccess: (data) => {
@@ -172,12 +178,30 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
             New link
           </Button>
           {!started ? (
-            <Button variant="ghost" className="h-9 text-danger hover:bg-danger-wash" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-              {cancel.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+            <Button variant="ghost" className="h-9 text-danger hover:bg-danger-wash" onClick={() => setAsking(true)}>
+              <XCircle className="h-4 w-4" />
               Cancel screener
             </Button>
           ) : null}
         </div>
+      ) : null}
+
+      {asking ? (
+        <ConfirmDialog
+          title="Cancel this screener?"
+          keepLabel="Keep screener"
+          confirmLabel="Cancel screener"
+          busy={cancel.isPending}
+          error={cancel.error?.message}
+          onConfirm={() => cancelOnce()}
+          onClose={() => {
+            setAsking(false);
+            cancel.reset();
+          }}
+        >
+          The {a.sessions.map((s) => s.short_name).join(' and ')} link sent to {fullName(patient)} will stop working. You can
+          send a new screener later.
+        </ConfirmDialog>
       ) : null}
 
       <SlideOver isOpen={reissued !== null} onClose={() => setReissued(null)} title="New link" subtitle="The previous link has stopped working.">

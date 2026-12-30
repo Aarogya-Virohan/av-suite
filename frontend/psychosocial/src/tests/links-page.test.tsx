@@ -91,6 +91,7 @@ describe('Links page', () => {
     expect(within(rowFor('Can Cancel')).getByRole('button', { name: /Cancel link/ })).toBeInTheDocument();
     expect(within(rowFor('No Cancel')).queryByRole('button', { name: /Cancel link/ })).toBeNull();
     await userEvent.click(within(rowFor('Can Cancel')).getByRole('button', { name: /Cancel link/ }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel link' }));
     await waitFor(() => expect(called('POST', '/psychosocial/assignments/a1/cancel')).toBe(true));
   });
 

@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import type { SentLink, SentLinkStatus } from '@/lib/types';
 import { Badge, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useCan, useMe } from '@/components/staff/session-context';
 import { answersMessage } from '@/lib/answers-access';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
@@ -16,6 +17,7 @@ import { LinkRequests, useLinkRequests } from '@/components/screening/LinkReques
 import { DueList } from '@/components/screening/Schedules';
 import { SendNewLink } from '@/components/screening/SendNewLink';
 import { canSendNewLink } from '@/lib/link-actions';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import { statusInfo } from '@/lib/status-labels';
 
 type Filter = 'all' | SentLinkStatus;
@@ -72,17 +74,18 @@ export default function SentLinksPage() {
     },
   });
 
+  const [asking, setAsking] = useState<SentLink | null>(null);
   const cancel = useMutation({
     mutationFn: (id: string) => api.post(`/psychosocial/assignments/${id}/cancel`),
     onSuccess: () => {
       toast.success('Link cancelled. The patient can no longer open it.');
+      setAsking(null);
       qc.invalidateQueries({ queryKey: ['sent-links'] });
     },
-    onError: (e: Error) => {
-      toast.error(e.message);
-      qc.invalidateQueries({ queryKey: ['sent-links'] });
-    },
+    // The dialog stays open with the message; the list may be out of date.
+    onError: () => qc.invalidateQueries({ queryKey: ['sent-links'] }),
   });
+  const cancelOnce = useSubmitOnce<string>(cancel.mutate);
 
   if (!canAssign) return <NoAccess what="sent links" />;
 
@@ -107,11 +110,9 @@ export default function SentLinksPage() {
           key="cancel"
           variant="secondary"
           className="h-9"
-          onClick={() => cancel.mutate(r.id)}
-          disabled={cancel.isPending}
+          onClick={() => setAsking(r)}
           aria-label={`Cancel link for ${r.patient_name}`}
         >
-          {cancel.isPending && cancel.variables === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Cancel link
         </Button>
       ) : null,
@@ -257,6 +258,24 @@ export default function SentLinksPage() {
         </div>
       )}
       </section>
+
+      {asking ? (
+        <ConfirmDialog
+          title="Cancel this link?"
+          keepLabel="Keep link"
+          confirmLabel="Cancel link"
+          busy={cancel.isPending}
+          error={cancel.error?.message}
+          onConfirm={() => cancelOnce(asking.id)}
+          onClose={() => {
+            setAsking(null);
+            cancel.reset();
+          }}
+        >
+          The {asking.screeners.join(' and ')} link sent to {asking.patient_name} will stop working. You can send a new
+          screener later.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

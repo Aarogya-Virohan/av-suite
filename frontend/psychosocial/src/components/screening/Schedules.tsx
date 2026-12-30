@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -7,8 +8,10 @@ import { BellRing, ChevronRight, Loader2, Repeat, Send } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { intervalWords, scheduleStatus } from '@/lib/schedule';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { DueItem, InstrumentId, Schedule } from '@/lib/types';
 import { Badge, Button, Card, CardHeader } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from './indicators';
 
 function StateBadge({ s }: { s: Schedule }) {
@@ -32,15 +35,17 @@ export function PatientSchedules({
     queryKey: ['schedules', patientId],
     queryFn: () => api.get<Schedule[]>(`/patients/${patientId}/psychosocial/schedules`),
   });
+  const [asking, setAsking] = useState<Schedule | null>(null);
   const stop = useMutation({
     mutationFn: (id: string) => api.post(`/psychosocial/schedules/${id}/stop`),
     onSuccess: () => {
       toast.success('Repeat stopped.');
+      setAsking(null);
       qc.invalidateQueries({ queryKey: ['schedules', patientId] });
       qc.invalidateQueries({ queryKey: ['due'] });
     },
-    onError: (e: Error) => toast.error(e.message),
   });
+  const stopOnce = useSubmitOnce<string>(stop.mutate);
 
   if (schedules.isPending) return null;
   if (schedules.isError) return <p className="text-sm text-danger">{schedules.error.message}</p>;
@@ -84,17 +89,31 @@ export function PatientSchedules({
               <Button
                 variant="ghost"
                 className="h-9"
-                onClick={() => stop.mutate(s.id)}
-                disabled={stop.isPending}
+                onClick={() => setAsking(s)}
                 aria-label={`Stop repeating ${s.short_name}`}
               >
-                {stop.isPending && stop.variables === s.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Stop repeating
               </Button>
             </li>
           ))}
         </ul>
       </Card>
+      {asking ? (
+        <ConfirmDialog
+          title={`Stop repeating ${asking.short_name}?`}
+          keepLabel="Keep repeating"
+          confirmLabel="Stop repeating"
+          busy={stop.isPending}
+          error={stop.error?.message}
+          onConfirm={() => stopOnce(asking.id)}
+          onClose={() => {
+            setAsking(null);
+            stop.reset();
+          }}
+        >
+          It will no longer come up in the Due list for this patient. Past results stay on record.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }
