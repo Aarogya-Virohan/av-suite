@@ -94,7 +94,7 @@ export default function PatientPicker({
                   data-testid="patient-option"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-[15px] font-medium text-[#141A33]">{p.name}</span>
+                    <span className="block text-[15px] [overflow-wrap:anywhere] font-medium text-[#141A33]">{p.name}</span>
                     <span className="block text-[12.5px] text-[#5D6380]">{ageSex(p)}</span>
                   </span>
                   <span className="flex-none font-mono text-[12px] font-semibold text-[#454B66]">{p.caseId}</span>

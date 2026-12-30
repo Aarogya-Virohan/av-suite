@@ -519,7 +519,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
           ) : patient ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3DCCB] bg-[#F8F4EA] px-4 py-3" data-testid="patient-card">
               <div className="min-w-0">
-                <p className="truncate text-[16px] font-semibold text-[#141A33]" data-testid="patient-name">{patient.name}</p>
+                <p className="text-[16px] [overflow-wrap:anywhere] font-semibold text-[#141A33]" data-testid="patient-name">{patient.name}</p>
                 <p className="mt-0.5 text-[13px] text-[#5D6380]">
                   Patient ID <span className="font-mono font-semibold text-[#141A33]" data-testid="patient-case-id">{patient.caseId}</span>
                   {" · "}
