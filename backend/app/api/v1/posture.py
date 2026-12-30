@@ -1398,7 +1398,7 @@ async def pick_patients(
 ):
     """Patients of the signed-in clinic for the picker: name, age, sex and CRM ID only."""
     clinic = perm_ctx.clinic
-    rows = await store.search_clinic_patients(db, clinic.id, search)
+    rows = await store.search_clinic_patients(db, clinic.id, search, code=clinic.code)
     today = datetime.now(IST).date()
     return {"patients": [store.patient_summary(p, clinic, today) for p in rows]}
 
