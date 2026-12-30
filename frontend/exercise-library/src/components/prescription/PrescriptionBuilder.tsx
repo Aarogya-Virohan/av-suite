@@ -403,6 +403,12 @@ export function PrescriptionBuilder({
               setShowAddPatient(false);
               toast(`${patientName(p)} added.`);
             }}
+            onUseExisting={(p) => {
+              selectPatient(p);
+              setShowAddPatient(false);
+            }}
+            canView={canViewPatients !== false}
+            caseId={caseId}
           />
         ) : (
           <PatientPicker
