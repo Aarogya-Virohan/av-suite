@@ -27,7 +27,7 @@ from app.services.document_numbers import POS, next_clinical_number
 from app.services.patient_number import format_patient_id
 from app.utils.phone import looks_like_phone_query, phone_match
 
-PATIENT_NOT_FOUND = "Patient not found or not in caller's clinic"
+PATIENT_NOT_FOUND = "This patient was not found in your clinic."
 REPORT_NOT_FOUND = "Report not found"
 
 def clinic_code(code: str | None, clinic_name: str | None = None) -> str:
@@ -200,11 +200,16 @@ async def save_report(
 
 
 async def get_saved_report(db: AsyncSession, clinic_id: uuid.UUID, report_id: str) -> PostureSession:
+    # A removed patient's reports are not found, like the patient; they are kept
+    # and open again after a restore (BT-D12).
     row = (
         await db.execute(
-            select(PostureSession).where(
+            select(PostureSession)
+            .join(Patient, Patient.id == PostureSession.patient_id)
+            .where(
                 PostureSession.clinic_id == clinic_id,
                 PostureSession.report_id == report_id,
+                Patient.deleted_at.is_(None),
                 PostureSession.report_json.is_not(None),
             )
         )
