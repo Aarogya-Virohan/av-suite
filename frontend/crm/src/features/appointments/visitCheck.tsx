@@ -64,6 +64,26 @@ export async function clashQuestions(plan: VisitPlan): Promise<string[]> {
   }
 }
 
+/** A visit on an earlier day than today in India. Earlier today is normal: the patient has just been here. */
+export function pastLines(startISO: string): string[] {
+  const start = new Date(startISO);
+  if (Number.isNaN(start.getTime()) || clinicToday(start) >= clinicToday()) return [];
+  return [`This is in the past: ${appointmentDayLabel(startISO)}, ${clinicTime(startISO)}.`];
+}
+
+export interface VisitQuestion {
+  lines: string[];
+  confirmLabel: string;
+}
+
+/** Everything to ask about a visit, or null when there is nothing to ask. */
+export async function visitQuestion(plan: VisitPlan & { timeChanged?: boolean }): Promise<VisitQuestion | null> {
+  const past = plan.timeChanged === false ? [] : pastLines(plan.startISO);
+  const clashes = await clashQuestions(plan);
+  if (past.length + clashes.length === 0) return null;
+  return { lines: [...past, ...clashes], confirmLabel: clashes.length > 0 ? 'Book anyway' : 'Save anyway' };
+}
+
 /** The question itself. The safe button has the focus. */
 export function AskBeforeSaving({
   lines,

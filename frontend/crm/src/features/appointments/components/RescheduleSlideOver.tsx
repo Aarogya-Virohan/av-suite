@@ -9,7 +9,7 @@ import { Loader2 } from 'lucide-react';
 import { Appointment } from '../../../types/api';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { localDateTimeInputToISO, toLocalDateTimeInput } from '../../../lib/datetime';
-import { AskBeforeSaving, clashQuestions } from '../visitCheck';
+import { AskBeforeSaving, visitQuestion, type VisitQuestion } from '../visitCheck';
 
 interface RescheduleSlideOverProps {
   isOpen: boolean;
@@ -41,7 +41,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
   });
 
   // What to ask before saving, for exactly the values it was checked with.
-  const [question, setQuestion] = React.useState<{ key: string; lines: string[] } | null>(null);
+  const [question, setQuestion] = React.useState<(VisitQuestion & { key: string }) | null>(null);
   const [checking, setChecking] = React.useState(false);
   // Closing the drawer while the check runs must not move the visit.
   const session = React.useRef(0);
@@ -75,16 +75,17 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     }
     const current = session.current;
     setChecking(true);
-    const lines = await clashQuestions({
+    const found = await visitQuestion({
       therapistId: appointment.therapist_id,
       startISO: localDateTimeInputToISO(values.scheduled_at),
       minutes: values.duration_minutes,
       exceptId: appointment.id,
+      timeChanged: values.scheduled_at !== getDefaultDateTime(),
     });
     if (session.current !== current) return;
     setChecking(false);
-    if (lines.length > 0) {
-      setQuestion({ key: keyOf(values), lines });
+    if (found) {
+      setQuestion({ key: keyOf(values), ...found });
       return;
     }
     await save(values);
@@ -137,7 +138,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
         {asked ? (
           <AskBeforeSaving
             lines={asked.lines}
-            confirmLabel="Book anyway"
+            confirmLabel={asked.confirmLabel}
             busy={busy}
             onConfirm={handleSubmit(save)}
             onBack={() => setQuestion(null)}

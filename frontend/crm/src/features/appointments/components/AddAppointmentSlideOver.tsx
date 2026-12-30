@@ -8,7 +8,7 @@ import { SlideOver } from '../../../components/ui/SlideOver';
 import { appointmentFormSchema, AppointmentFormValues } from '../../../lib/schemas';
 import { useAppointmentList, useAssignableTherapists, useCreateAppointment } from '../api';
 import { addDays, APPOINTMENTS_DAY_LIMIT, overlapping } from '../listing';
-import { AskBeforeSaving, clashLines, clashQuestions } from '../visitCheck';
+import { AskBeforeSaving, clashLines, pastLines, visitQuestion, type VisitQuestion } from '../visitCheck';
 import { PatientSearchField } from '../../patients/components/PatientSearchField';
 import { hasCapability } from '../../../config/permissions';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -82,7 +82,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
 
   // What to ask before saving, for exactly the values it was checked with: a
   // change in the form withdraws the question.
-  const [question, setQuestion] = React.useState<{ key: string; lines: string[] } | null>(null);
+  const [question, setQuestion] = React.useState<(VisitQuestion & { key: string }) | null>(null);
   const [checking, setChecking] = React.useState(false);
   // Closing the drawer while the check runs must not book the visit.
   const session = React.useRef(0);
@@ -140,6 +140,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
           Number(selectedDuration) || 30,
         )
       : [];
+  const hints = [...(selectedDay ? pastLines(localDateTimeInputToISO(selectedTime)) : []), ...clashLines(clashes)];
 
   const keyOf = (therapist: string, time: string, minutes: number) => `${therapist}|${time}|${minutes}`;
   const asked = question?.key === keyOf(selectedTherapist, selectedTime, selectedDuration) ? question : null;
@@ -148,15 +149,15 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
   const onSubmit = async (values: AppointmentFormValues) => {
     const current = session.current;
     setChecking(true);
-    const lines = await clashQuestions({
+    const found = await visitQuestion({
       therapistId: values.therapist_id,
       startISO: localDateTimeInputToISO(values.scheduled_at),
       minutes: values.duration_minutes,
     });
     if (session.current !== current) return;
     setChecking(false);
-    if (lines.length > 0) {
-      setQuestion({ key: keyOf(values.therapist_id, values.scheduled_at, values.duration_minutes), lines });
+    if (found) {
+      setQuestion({ key: keyOf(values.therapist_id, values.scheduled_at, values.duration_minutes), ...found });
       return;
     }
     await save(values);
@@ -176,10 +177,10 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
   return (
     <SlideOver isOpen={isOpen} onClose={onClose} title="Book Appointment" subtitle="Schedule patient visit & provider slot">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-        {clashes.length > 0 && !asked && (
+        {hints.length > 0 && !asked && (
           <div className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn-wash p-3 text-xs font-medium text-warn">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{clashLines(clashes).join(' ')}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{hints.join(' ')}</span>
           </div>
         )}
 
@@ -236,7 +237,7 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
         {asked ? (
           <AskBeforeSaving
             lines={asked.lines}
-            confirmLabel="Book anyway"
+            confirmLabel={asked.confirmLabel}
             busy={busy}
             onConfirm={handleSubmit(save)}
             onBack={() => setQuestion(null)}

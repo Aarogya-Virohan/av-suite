@@ -15,7 +15,7 @@ import { categoryLabel, downloadName, formatFileSize } from '../../patients/docu
 import { FilePreview } from '../../patients/components/FilePreview';
 import { ageDobBody, ageDobError, ageFieldFor, currentAge, MAX_AGE } from '../../patients/ageDob';
 import { useAssignableTherapists } from '../api';
-import { AskBeforeSaving, clashQuestions } from '../visitCheck';
+import { AskBeforeSaving, visitQuestion, type VisitQuestion } from '../visitCheck';
 import {
   CHOOSE_PATIENT,
   NEW_PATIENT,
@@ -66,7 +66,7 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState<'book' | 'add' | 'decline' | null>(null);
   // What to ask before booking, for exactly this therapist, date and time.
-  const [question, setQuestion] = useState<{ key: string; lines: string[] } | null>(null);
+  const [question, setQuestion] = useState<(VisitQuestion & { key: string }) | null>(null);
   const visitKey = `${therapist}|${date}|${time}`;
   const asked = question?.key === visitKey ? question : null;
   // Closing the panel while the check runs must not book the visit.
@@ -127,14 +127,14 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
     setProblem(null);
     setSaving(book ? 'book' : 'add');
     if (book && !confirmed) {
-      const lines = await clashQuestions({
+      const found = await visitQuestion({
         therapistId: therapist,
         startISO: localDateTimeInputToISO(`${date}T${time.slice(0, 5)}`),
         minutes: REQUEST_VISIT_MINUTES,
       });
       if (!open.current) return;
-      if (lines.length > 0) {
-        setQuestion({ key: visitKey, lines });
+      if (found) {
+        setQuestion({ key: visitKey, ...found });
         setSaving(null);
         return;
       }
@@ -294,7 +294,7 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
             {asked ? (
               <AskBeforeSaving
                 lines={asked.lines}
-                confirmLabel="Book anyway"
+                confirmLabel={asked.confirmLabel}
                 busy={!!saving}
                 onConfirm={() => accept(true, true)}
                 onBack={() => setQuestion(null)}

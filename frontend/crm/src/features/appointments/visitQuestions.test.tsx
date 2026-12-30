@@ -7,7 +7,7 @@ import type { Appointment } from '../../types/api';
 import { AddAppointmentSlideOver } from './components/AddAppointmentSlideOver';
 import { RescheduleSlideOver } from './components/RescheduleSlideOver';
 import { RequestReviewSlideOver } from './components/RequestReviewSlideOver';
-import { clashLines } from './visitCheck';
+import { clashLines, pastLines } from './visitCheck';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
@@ -193,5 +193,51 @@ describe('another visit at the same time (LIVE-B5)', () => {
   it('names at most three visits', () => {
     expect(clashLines([1, 2, 3, 4, 5].map((n) => visit({ id: `${n}` })))).toHaveLength(4);
     expect(clashLines([1, 2, 3, 4, 5].map((n) => visit({ id: `${n}` })))[3]).toBe('And 2 more visits at this time.');
+  });
+});
+
+describe('a visit in the past (LIVE-B7, BT-D9)', () => {
+  it('Book Visit asks and then saves', async () => {
+    await openBooking('2018-01-14T10:00');
+    expect(screen.getByText(/This is in the past: 14 Jan 2018, 10:00 AM/)).toBeTruthy();
+    fireEvent.click(button('Book Appointment'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('This is in the past: 14 Jan 2018, 10:00 AM.');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(button('Save anyway'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  });
+
+  it('Reschedule asks, and "Go back" keeps what was typed', async () => {
+    openReschedule();
+    set('New Date & Time *', '2020-01-01T10:00');
+    fireEvent.click(button('Confirm Reschedule'));
+    await screen.findByRole('alertdialog');
+    fireEvent.click(button('Go back'));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('New Date & Time *') as HTMLInputElement).value).toBe('2020-01-01T10:00');
+  });
+
+  it('changing only the length of a past visit asks nothing', async () => {
+    openReschedule({ scheduled_at: '2020-01-01T04:30:00Z' });
+    set('Duration (Minutes) *', '45');
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { duration_minutes: 45 }));
+  });
+
+  it('a booking request asks too', async () => {
+    await openRequest();
+    set('Date', '2020-01-01');
+    fireEvent.click(button('Add patient and book'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('This is in the past: 1 Jan 2020');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('counts days in India: earlier today is not the past', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-30T12:00:00Z'));
+    expect(pastLines('2026-12-29T18:30:00Z')).toEqual([]); // 00:00 today in India
+    expect(pastLines('2026-12-29T18:29:00Z')).toHaveLength(1);
+    expect(pastLines('not a date')).toEqual([]);
+    vi.useRealTimers();
   });
 });
