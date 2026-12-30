@@ -174,7 +174,7 @@ async def test_login_workspace_selection_and_authentication_disclosure(client, d
 
 
 async def test_specialty_values_validate_persist_and_are_accepted_by_api(db_session, client):
-    clinic = await db_session.scalar(select(Clinic).limit(1))
+    clinic = await db_session.scalar(select(Clinic).join(User, User.clinic_id == Clinic.id).limit(1))
     patient = await _patient(db_session, clinic.id, "Specialty Patient")
     canonical = [value.value for value in Specialty]
     assert len(canonical) == 12
@@ -342,7 +342,7 @@ async def test_invoice_number_retry_advances_past_number_created_after_allocatio
 
 
 async def test_auth_me_includes_clinic_slug(client, db_session):
-    clinic = await db_session.scalar(select(Clinic).limit(1))
+    clinic = await db_session.scalar(select(Clinic).join(User, User.clinic_id == Clinic.id).limit(1))
     clinic.slug = f"auth-slug-{uuid.uuid4().hex[:8]}"
     user = await db_session.scalar(select(User).where(User.clinic_id == clinic.id))
     await db_session.commit()
