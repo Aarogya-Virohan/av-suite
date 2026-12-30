@@ -281,7 +281,7 @@ function PatientsList() {
               <Link href={`/patients/${p.id}`} onNavigate={dropPendingSearch} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-canvas/70 sm:px-5">
                 <Avatar name={fullName(p)} size={38} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-ink">{fullName(p)}</span>
+                  <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{fullName(p)}</span>
                   <span className="block truncate text-xs text-muted">
                     {[displayPhone(p.phone), p.age ? `${p.age} yrs` : null].filter(Boolean).join(' · ') || 'No phone on file'}
                   </span>

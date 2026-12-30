@@ -35,7 +35,7 @@ function ResultCell({ row }: { row: WorklistRow }) {
   const s = row.session;
   if (s.status !== 'completed') {
     return (
-      <span className="text-[13px] text-muted">
+      <span className="block text-[13px] text-muted">
         {s.answered_count} of {s.total_items} answered
       </span>
     );
@@ -55,8 +55,9 @@ function ResultCell({ row }: { row: WorklistRow }) {
 /** Rows of screenings: a table on wide screens, a list on phones. */
 function WorklistTable({ rows, caption }: { rows: WorklistRow[]; caption: string }) {
   return (
+    // The table needs about 900 px beside the menu, so tablets and small laptops get the list.
     <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-card">
-      <table className="hidden w-full text-left text-sm md:table">
+      <table className="hidden w-full text-left text-sm xl:table">
         <caption className="sr-only">{caption}</caption>
         <thead className="border-b border-line bg-canvas/60 text-xs font-semibold text-muted">
           <tr>
@@ -75,7 +76,7 @@ function WorklistTable({ rows, caption }: { rows: WorklistRow[]; caption: string
             return (
               <tr key={s.id} className={cn('group relative transition-colors hover:bg-canvas/70', risky && 'bg-danger-wash/40')}>
                 <td className={cn('px-5 py-3.5', risky && 'border-l-4 border-danger')}>
-                  <Link href={`/sessions/${s.id}`} className="font-semibold text-ink after:absolute after:inset-0 focus:outline-none">
+                  <Link href={`/sessions/${s.id}`} className="[overflow-wrap:anywhere] font-semibold text-ink after:absolute after:inset-0 focus:outline-none">
                     {row.patient_name}
                   </Link>
                 </td>
@@ -98,7 +99,7 @@ function WorklistTable({ rows, caption }: { rows: WorklistRow[]; caption: string
         </tbody>
       </table>
 
-      <ul className="divide-y divide-line-soft md:hidden">
+      <ul className="divide-y divide-line-soft xl:hidden">
         {rows.map((row) => {
           const s = row.session;
           const risky = s.risk_item_flag || s.partial_risk;
@@ -106,13 +107,15 @@ function WorklistTable({ rows, caption }: { rows: WorklistRow[]; caption: string
             <li key={s.id} className={cn(risky && 'border-l-4 border-danger bg-danger-wash/40')}>
               <Link href={`/sessions/${s.id}`} className="block space-y-2 px-4 py-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-ink">{row.patient_name}</p>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink [overflow-wrap:anywhere]">{row.patient_name}</p>
                     <p className="text-xs text-muted">
                       {s.short_name} · {formatDate(s.completed_at ?? s.started_at ?? s.created_at)}
                     </p>
                   </div>
-                  <SessionStatusBadge status={s.status} linkStatus={row.assignment_effective_status} />
+                  <span className="shrink-0">
+                    <SessionStatusBadge status={s.status} linkStatus={row.assignment_effective_status} />
+                  </span>
                 </div>
                 <ResultCell row={row} />
                 <FlagChips referral={s.referral_flag} risk={s.risk_item_flag} partialRisk={s.partial_risk} />

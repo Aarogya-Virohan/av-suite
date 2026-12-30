@@ -249,13 +249,13 @@ export default function SessionDetailPage() {
   return (
     <div className="space-y-6">
       <Link href={`/patients/${s.patient_id}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-grove hover:text-grove-hover">
-        <ArrowLeft className="h-4 w-4" />
-        {d.patient_name}
+        <ArrowLeft className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{d.patient_name}</span>
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">
+        <div className="min-w-0 max-w-full">
+          <h1 className="[overflow-wrap:anywhere] font-display text-[26px] font-bold tracking-tight text-ink">
             {s.short_name} <span className="font-semibold text-muted">· {d.patient_name}</span>
           </h1>
           <p className="mt-1 text-sm text-muted">

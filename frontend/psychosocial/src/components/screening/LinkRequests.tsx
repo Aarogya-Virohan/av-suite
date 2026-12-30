@@ -121,11 +121,11 @@ export function LinkRequests({ patientId }: { patientId?: string }) {
                 <li key={r.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div className="min-w-0">
                     {canSeePatients && !patientId ? (
-                      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline">
+                      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline [overflow-wrap:anywhere]">
                         {r.patient_name}
                       </Link>
                     ) : (
-                      <p className="font-semibold text-ink">{r.patient_name}</p>
+                      <p className="font-semibold text-ink [overflow-wrap:anywhere]">{r.patient_name}</p>
                     )}
                     <p className="text-xs text-muted">
                       {r.screeners.join(', ')} · sent {formatDateTime(r.sent_at)} · asked {formatDateTime(r.requested_at)}

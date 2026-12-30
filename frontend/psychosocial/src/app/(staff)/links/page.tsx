@@ -95,11 +95,11 @@ export default function SentLinksPage() {
 
   function patientCell(r: SentLink) {
     return canSeePatients ? (
-      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline">
+      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline [overflow-wrap:anywhere]">
         {r.patient_name}
       </Link>
     ) : (
-      <span className="font-semibold text-ink">{r.patient_name}</span>
+      <span className="font-semibold text-ink [overflow-wrap:anywhere]">{r.patient_name}</span>
     );
   }
 
@@ -183,8 +183,9 @@ export default function SentLinksPage() {
           Links sent from a patient&apos;s page show here with their status.
         </EmptyState>
       ) : (
+        // The table needs about 900 px beside the menu, so tablets and small laptops get the list.
         <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-card">
-          <table className="hidden w-full text-left text-sm md:table">
+          <table className="hidden w-full text-left text-sm xl:table">
             <caption className="sr-only">Sent links</caption>
             <thead className="border-b border-line bg-canvas/60 text-xs font-semibold text-muted">
               <tr>
@@ -221,7 +222,7 @@ export default function SentLinksPage() {
             </tbody>
           </table>
 
-          <ul className="divide-y divide-line-soft md:hidden">
+          <ul className="divide-y divide-line-soft xl:hidden">
             {rows.map((r) => (
               <li key={r.id} className="space-y-2 px-4 py-4">
                 <div className="flex items-start justify-between gap-3">
@@ -232,7 +233,9 @@ export default function SentLinksPage() {
                       {r.sent_by_name ? ` by ${r.sent_by_name}` : ''}
                     </p>
                   </div>
-                  <StatusBadge status={r.status} />
+                  <span className="max-w-[6.75rem] shrink-0 md:max-w-none">
+                    <StatusBadge status={r.status} />
+                  </span>
                 </div>
                 {asked.has(r.id) ? <Badge tone="active">New link requested</Badge> : null}
                 {action(r)}

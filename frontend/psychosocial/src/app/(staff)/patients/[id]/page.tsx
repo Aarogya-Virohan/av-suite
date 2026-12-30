@@ -151,7 +151,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
               <span className="shrink-0">
                 <SessionStatusBadge status={s.status} linkStatus={a.effective_status} />
               </span>
-              <span className="min-w-0 flex-1">
+              <span className={cn('flex-1', s.status === 'completed' || s.status === 'cancelled' ? 'min-w-0' : 'min-w-[8.5rem] sm:min-w-0')}>
                 {s.status === 'completed' ? (
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
                     {s.scales.map((scale) => (
@@ -303,11 +303,11 @@ export default function PatientPage() {
       </Link>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 max-w-full items-center gap-4">
           <Avatar name={name} size={52} />
-          <div>
-            <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">{name}</h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-muted">
+          <div className="min-w-0">
+            <h1 className="[overflow-wrap:anywhere] font-display text-[26px] font-bold tracking-tight text-ink">{name}</h1>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted">
               {p.phone ? (
                 <>
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />

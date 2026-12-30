@@ -155,7 +155,7 @@ export function DueList() {
             className="flex items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-canvas"
           >
             <span className="min-w-0">
-              <span className="block font-semibold text-ink">{d.patient_name}</span>
+              <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{d.patient_name}</span>
               <span className="block text-xs text-muted">
                 {d.short_name} {intervalWords(d.interval_days)} · {scheduleStatus(d)}
               </span>
