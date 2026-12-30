@@ -41,7 +41,7 @@ import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/L
 import { PaginationBar } from '../../../components/ui/PaginationBar';
 import { LoadProblem } from '../../../features/appointments/components/LoadProblem';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { localToday } from '../../../lib/datetime';
+import { clinicTime, localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
 
 const dayTitle = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -53,10 +53,6 @@ const STATUS_STYLE: Record<string, string> = {
   cancelled: 'bg-danger-wash text-danger border-danger/20',
   no_show: 'bg-warn-wash text-warn border-warn/20',
 };
-
-function apptTime(iso: string): string {
-  return new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date(iso));
-}
 
 const APPOINTMENT_SORT_OPTIONS = [
   { value: 'scheduled_at', label: 'Appointment time' },
@@ -318,9 +314,9 @@ function AppointmentsPageContent() {
                     className="flex flex-col items-start justify-between gap-4 px-5 py-4 md:flex-row md:items-center"
                   >
                     <div className="flex min-w-0 items-center gap-4">
-                      <div className="w-[76px] shrink-0 rounded-xl bg-canvas px-2 py-2 text-center">
-                        <p className="font-display text-lg font-bold leading-none tabular-nums text-ink">
-                          {apptTime(apt.scheduled_at)}
+                      <div className="w-[5.75rem] shrink-0 rounded-xl bg-canvas px-1.5 py-2 text-center">
+                        <p className="whitespace-nowrap font-display text-base font-bold leading-none tabular-nums text-ink">
+                          {clinicTime(apt.scheduled_at)}
                         </p>
                         <p className="mt-1 text-[11px] font-medium text-muted">{appointmentDayLabel(apt.scheduled_at)}</p>
                       </div>

@@ -149,4 +149,13 @@ describe('list of visits', () => {
     await screen.findByText('Patient a');
     expect(screen.queryByRole('link', { name: 'Patient a' })).toBeNull();
   });
+
+  it('shows 06:00 PM and keeps the order of the server (LIVE-E6)', async () => {
+    visits = async () => ({
+      data: { items: [visit('m', { scheduled_at: '2099-01-05T03:30:00Z' }), visit('n', { scheduled_at: '2099-01-05T06:30:00Z' }), visit('e')], total: 3 },
+    });
+    show();
+    await screen.findByText('Patient m');
+    expect(screen.getAllByTestId('visit').map((r) => r.textContent!.match(/\d\d:\d\d [AP]M/)![0])).toEqual(['09:00 AM', '12:00 PM', '06:00 PM']);
+  });
 });
