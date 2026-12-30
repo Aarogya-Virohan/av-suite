@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { CloudOff, Loader2 } from "lucide-react";
+import { CloudOff, Info, Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { SplitLayout } from "@/components/layout/SplitLayout";
 import { SearchBar } from "@/components/library/SearchBar";
@@ -12,7 +12,8 @@ import { PhotoDialog } from "@/components/library/PhotoDialog";
 import { CategoryEditDialog } from "@/components/library/CategoryEditDialog";
 import { PrescriptionBuilder } from "@/components/prescription/PrescriptionBuilder";
 import { Exercise, ExercisePhoto, PrescriptionItem, PatientGender } from "@/types/exercise";
-import { can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup, type Me } from "@/lib/api";
+import { ApiError, can, fetchCategories, fetchExercises, fetchMe, getToken, type CategoryGroup, type Me } from "@/lib/api";
+import { noAccess, type NoAccess } from "@/lib/no-access";
 import { BASE_PATH, currentPath, redirectToHubLogin } from "@/lib/hub";
 import { loginPathFor, resolveLockedPatient } from "@/lib/patient-link";
 
@@ -40,6 +41,8 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefetching, setIsRefetching] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Not allowed (LIVE-D19): trying again cannot help.
+  const [refused, setRefused] = useState<NoAccess | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const firstLoad = useRef(true);
   // Bumped on every new search/filter; a page that arrives for an older
@@ -121,10 +124,12 @@ export default function Home() {
         setPage(1);
         setLoadMoreError(null);
         setLoadError(null);
+        setRefused(null);
         firstLoad.current = false;
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
+        setRefused(err instanceof ApiError ? noAccess(err) : null);
         setLoadError(err instanceof Error ? err.message : "Could not load exercises.");
       })
       .finally(() => {
@@ -218,6 +223,16 @@ export default function Home() {
         <div className="flex flex-1 items-center justify-center gap-2 text-sm font-medium text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin text-grove" />
           Loading exercises...
+        </div>
+      ) : refused && exercises.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-full bg-info-wash text-info">
+            <Info className="h-5 w-5" />
+          </span>
+          <div role="status">
+            <p className="font-display text-lg font-bold text-ink">{refused.title}</p>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">{refused.text}</p>
+          </div>
         </div>
       ) : loadError && exercises.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
