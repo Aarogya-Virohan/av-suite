@@ -117,7 +117,12 @@ export const appointmentFormSchema = z.object({
   therapist_id: z.string().min(1, 'Therapist selection is required'),
   appointment_type: z.string(),
   scheduled_at: z.string().min(1, 'Schedule date/time is required'),
-  duration_minutes: z.number().min(15),
+  // The same limit as the server (backend/app/schemas/appointment.py).
+  duration_minutes: z
+    .number({ error: 'Enter the length in minutes' })
+    .int('Use whole minutes')
+    .min(15, 'Minimum 15 minutes')
+    .max(480, 'Maximum 480 minutes (8 hours)'),
   status: appointmentStatusSchema,
   source: appointmentSourceSchema,
 });

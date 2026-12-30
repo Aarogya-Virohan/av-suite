@@ -271,3 +271,41 @@ describe('Reschedule can change the therapist (LIVE-D5)', () => {
     expect(screen.queryByLabelText('Therapist')).toBeNull();
   });
 });
+
+describe('visit length (BT-D7)', () => {
+  it.each([
+    ['481', 'Maximum 480 minutes (8 hours)'],
+    ['5000000000', 'Maximum 480 minutes (8 hours)'],
+    ['10', 'Minimum 15 minutes'],
+    ['', 'Enter the length in minutes'],
+    ['30.5', 'Use whole minutes'],
+  ])('%s is refused in both forms', async (typed, message) => {
+    await openBooking('2099-01-07T10:00');
+    set('Duration (mins)', typed);
+    fireEvent.click(button('Book Appointment'));
+    expect(await screen.findByText(message)).toBeTruthy();
+    cleanup();
+    openReschedule();
+    set('Duration (Minutes) *', typed);
+    fireEvent.click(button('Confirm Reschedule'));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it('an old visit with another length can still be moved', async () => {
+    openReschedule({ duration_minutes: 600 });
+    set('New Date & Time *', '2099-02-01T10:00');
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { scheduled_at: '2099-02-01T04:30:00.000Z' }));
+  });
+
+  it('shows the reason the server gives and keeps the form', async () => {
+    api.patch.mockRejectedValue(new Error('This visit could not be found.'));
+    openReschedule();
+    set('New Date & Time *', '2099-02-01T10:00');
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This visit could not be found.'));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

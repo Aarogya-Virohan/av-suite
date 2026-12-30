@@ -49,13 +49,13 @@ class AppointmentService:
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
             raise AppointmentValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient is no longer in your patient list."
             )
 
         therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
         if therapist is None:
             raise AppointmentValidationError(
-                f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This therapist is no longer part of your clinic."
             )
 
         obj_in = payload.model_dump()
@@ -75,7 +75,7 @@ class AppointmentService:
         appointment = await self.appointment_repository.get_by_id(appointment_id, clinic_id=clinic_id)
         if appointment is None:
             raise AppointmentNotFoundError(
-                f"Appointment '{appointment_id}' not found for clinic '{clinic_id}'."
+                "This visit could not be found."
             )
 
         return appointment
@@ -131,7 +131,7 @@ class AppointmentService:
             )
             if patient is None:
                 raise AppointmentValidationError(
-                    f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This patient is no longer in your patient list."
                 )
 
         if payload.therapist_id is not None:
@@ -140,7 +140,7 @@ class AppointmentService:
             )
             if therapist is None:
                 raise AppointmentValidationError(
-                    f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This therapist is no longer part of your clinic."
                 )
 
 

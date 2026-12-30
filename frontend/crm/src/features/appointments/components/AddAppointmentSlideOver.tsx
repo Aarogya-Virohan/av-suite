@@ -168,9 +168,9 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
       await createAppointment.mutateAsync({ ...values, scheduled_at: localDateTimeInputToISO(values.scheduled_at) });
       toast.success('Appointment scheduled successfully');
       onClose();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error('Failed to schedule appointment');
+      toast.error(err?.message || 'Could not book the visit. Please try again.');
     }
   };
 
@@ -227,10 +227,11 @@ export function AddAppointmentSlideOver({ isOpen, onClose, defaultDate }: AddApp
               {...register('duration_minutes', { valueAsNumber: true })}
               type="number"
               min={15}
+              max={480}
               step={15}
               className={cn(inputClass, errors.duration_minutes && 'border-danger')}
             />
-            {errors.duration_minutes && <p className={errorText}>Minimum 15 minutes</p>}
+            {errors.duration_minutes && <p className={errorText}>{errors.duration_minutes.message}</p>}
           </div>
         </div>
 

@@ -3,6 +3,7 @@
 import React from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
+import { appointmentFormSchema } from '../../../lib/schemas';
 import { SlideOver } from '../../../components/ui/SlideOver';
 import { useAssignableTherapists, useUpdateAppointment } from '../api';
 import { canPerformAction, getCapabilityScope, usePermissionSubscription } from '../../../config/permissions';
@@ -114,9 +115,9 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
       toast.success('Appointment rescheduled successfully');
       reset();
       onClose();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error('Failed to reschedule appointment');
+      toast.error(err?.message || 'Could not reschedule the visit. Please try again.');
     }
   };
 
@@ -124,7 +125,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
 
   return (
     <SlideOver isOpen={isOpen} onClose={onClose} title="Reschedule Appointment" subtitle={`Reschedule for ${appointment.patient_name || 'patient'}`}>
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
         <div className="space-y-4">
           <div>
             <FieldLabel htmlFor="rs-time">New Date & Time *</FieldLabel>
@@ -140,14 +141,23 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
           <div>
             <FieldLabel htmlFor="rs-duration">Duration (Minutes) *</FieldLabel>
             <input
-              {...register('duration_minutes', { valueAsNumber: true, required: 'Duration is required', min: 15 })}
+              {...register('duration_minutes', {
+                valueAsNumber: true,
+                // An old visit may be shorter or longer; only a new length is checked.
+                validate: (value) => {
+                  if (value === appointment.duration_minutes) return true;
+                  const checked = appointmentFormSchema.shape.duration_minutes.safeParse(value);
+                  return checked.success || checked.error.issues[0].message;
+                },
+              })}
               id="rs-duration"
               type="number"
               min={15}
+              max={480}
               step={15}
               className={inputClass}
             />
-            {errors.duration_minutes && <p className="mt-1.5 text-xs font-medium text-danger">{errors.duration_minutes.message || 'Minimum 15 minutes'}</p>}
+            {errors.duration_minutes && <p className="mt-1.5 text-xs font-medium text-danger">{errors.duration_minutes.message}</p>}
           </div>
 
           {mayReassign && (

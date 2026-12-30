@@ -4,10 +4,20 @@ from datetime import datetime
 from typing import ClassVar, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.enums.appointment import AppointmentSource, AppointmentStatus
 from app.enums.user import UserRole
+
+
+# Checked on new input only: an old visit that is longer must still be listed.
+MAX_VISIT_MINUTES = 480
+
+
+def _check_visit_length(value: int | None) -> int | None:
+    if value is not None and value > MAX_VISIT_MINUTES:
+        raise ValueError(f"A visit can be at most {MAX_VISIT_MINUTES} minutes (8 hours) long.")
+    return value
 
 
 class AppointmentBase(BaseModel):
@@ -29,6 +39,8 @@ class AppointmentCreate(AppointmentBase):
     scheduled_at: datetime
     duration_minutes: int = Field(default=30, gt=0)
 
+    _visit_length = field_validator("duration_minutes")(_check_visit_length)
+
 
 class AppointmentUpdate(BaseModel):
     """Payload for updating an existing appointment."""
@@ -39,6 +51,8 @@ class AppointmentUpdate(BaseModel):
     duration_minutes: int | None = Field(default=None, gt=0)
     status: AppointmentStatus | None = None
     source: AppointmentSource | None = None
+
+    _visit_length = field_validator("duration_minutes")(_check_visit_length)
 
 
 class AppointmentResponse(AppointmentBase):
