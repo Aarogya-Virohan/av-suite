@@ -118,6 +118,8 @@ export function DataTable<T extends { id: string }>({
     ? data 
     : filteredData.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
+  const entryCount = isServerSide ? totalItems : filteredData.length;
+
   return (
     <div className="space-y-4">
       {/* Search Header */}
@@ -136,8 +138,8 @@ export function DataTable<T extends { id: string }>({
               className="h-10 w-full rounded-[10px] border border-line bg-card pl-9 pr-4 text-sm text-ink placeholder:text-slate-400 transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
             />
           </div>
-          <span className="text-xs font-medium text-muted">
-            Showing {isServerSide ? totalItems : filteredData.length} entries
+          <span className="shrink-0 text-xs font-medium text-muted">
+            Showing {entryCount} {entryCount === 1 ? 'entry' : 'entries'}
           </span>
         </div>
       )}
