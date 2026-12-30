@@ -186,11 +186,11 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
             onBack={() => setQuestion(null)}
           />
         ) : (
-          <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" className="whitespace-nowrap" disabled={busy}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>Confirm Reschedule</span>
             </Button>
