@@ -124,8 +124,8 @@ export function DataTable<T extends { id: string }>({
     <div className="space-y-4">
       {/* Search Header */}
       {(searchField || onSearchChange) && (
-        <div className="flex items-center justify-between gap-4">
-          <div className="relative max-w-xs w-full">
+        <div className="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-2">
+          <div className="relative max-w-md w-full max-sm:max-w-none">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -135,8 +135,18 @@ export function DataTable<T extends { id: string }>({
                 handlePageChange(1);
               }}
               placeholder={searchPlaceholder}
-              className="h-10 w-full rounded-[10px] border border-line bg-card pl-9 pr-4 text-sm text-ink placeholder:text-slate-400 transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              className="h-10 w-full rounded-[10px] border border-line bg-card pl-9 pr-4 text-sm text-ink placeholder:text-transparent transition-colors focus:border-grove focus:outline-none focus:ring-2 focus:ring-grove/15 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
             />
+            {/* The hint is drawn here, not by the box: a box cuts a long hint inside a word,
+                this ends it after a whole word with "...". */}
+            {searchTerm === '' && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-9 right-4 top-1/2 line-clamp-1 -translate-y-1/2 text-sm text-slate-400"
+              >
+                {searchPlaceholder}
+              </span>
+            )}
           </div>
           <span className="shrink-0 text-xs font-medium text-muted">
             Showing {entryCount} {entryCount === 1 ? 'entry' : 'entries'}
