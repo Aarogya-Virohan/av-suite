@@ -214,7 +214,7 @@ async def resolve_share(db: AsyncSession, token: str) -> PsychosocialSharedRepor
         raise svc.error(status.HTTP_404_NOT_FOUND, "LINK_NOT_FOUND", "This link is not valid.")
     await svc.ensure_public_link_available(db, report.clinic_id, "This report is not available right now.")
     state = share_state(report)
-    if state == "revoked":
+    if state == "revoked" or await svc.patient_removed(db, report.clinic_id, report.patient_id):
         raise svc.error(
             status.HTTP_410_GONE, "LINK_CANCELLED", "This link is no longer active.",
             clinic_name=await svc.clinic_name(db, report.clinic_id),

@@ -868,7 +868,7 @@ async def resolve_consent_request(db: AsyncSession, token: str) -> PsychosocialC
     if request is None:
         raise error(status.HTTP_404_NOT_FOUND, "LINK_NOT_FOUND", "This link is not valid.")
     await ensure_public_link_available(db, request.clinic_id, "This screening is not available right now.")
-    if request.status == "cancelled":
+    if request.status == "cancelled" or await patient_removed(db, request.clinic_id, request.patient_id):
         raise error(
             status.HTTP_410_GONE, "LINK_CANCELLED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, request.clinic_id),
@@ -1128,6 +1128,17 @@ async def ensure_public_link_available(db: AsyncSession, clinic_id: uuid.UUID, m
 # ---------------------------------------------------------------------------
 # patient side (public, token)
 # ---------------------------------------------------------------------------
+async def patient_removed(db: AsyncSession, clinic_id: uuid.UUID, patient_id: uuid.UUID) -> bool:
+    """The clinic removed this patient (recycle bin). Their links count as stopped:
+    no provider would see new answers. A restored patient's links work again."""
+    active = await db.scalar(
+        select(Patient.id).where(
+            Patient.id == patient_id, Patient.clinic_id == clinic_id, Patient.deleted_at.is_(None)
+        )
+    )
+    return active is None
+
+
 async def resolve_token(
     db: AsyncSession, token: str, *, allow_completed: bool = False, allow_expired: bool = False
 ) -> PsychosocialAssignment:
@@ -1148,7 +1159,11 @@ async def resolve_token(
     # answers, so a risk answer must not be collected (S-D-034, U3). Checked
     # before every other open state so the patient gets one clear message.
     await ensure_public_link_available(db, assignment.clinic_id, "This screening is not available right now.")
-    if assignment.status == "cancelled":
+    # A submitted link of a removed patient keeps its thank-you: it shows and collects nothing.
+    if assignment.status == "cancelled" or (
+        assignment.status != "completed"
+        and await patient_removed(db, assignment.clinic_id, assignment.patient_id)
+    ):
         raise error(
             status.HTTP_410_GONE, "LINK_CANCELLED", LINK_NO_LONGER_ACTIVE,
             clinic_name=await clinic_name(db, assignment.clinic_id),
