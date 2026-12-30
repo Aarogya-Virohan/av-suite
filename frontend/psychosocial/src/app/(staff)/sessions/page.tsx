@@ -174,9 +174,8 @@ export default function SessionsPage() {
   const canLoad = canView && canSeePatients;
   const canAssign = useCan('screening.assign');
   const role = useMe().user.role;
-  const [view, setView] = useState<View>('in_progress');
+  const [picked, setPicked] = useState<View | null>(null);
   const [page, setPage] = useState(1);
-  const active = VIEWS.find((v) => v.key === view)!;
 
   const flagged = useQuery({
     queryKey: ['worklist', 'flagged'],
@@ -190,9 +189,27 @@ export default function SessionsPage() {
     queryFn: async () =>
       (await api.getPage<WorklistRow[]>('/psychosocial/sessions?status=in_progress&page_size=100')).data.filter((r) => r.session.partial_risk),
   });
+  // Which tabs have something, asked once: the page opens on the first one that is
+  // not empty, and later updates never move a person to another tab.
+  const firstView = useQuery({
+    queryKey: ['screenings-first-view'],
+    enabled: canLoad && picked === null,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: async (): Promise<View> => {
+      for (const v of VIEWS) {
+        const res = await api.getPage<WorklistRow[]>(`/psychosocial/sessions?page=1&page_size=1&status=${v.status}`);
+        if ((res.meta?.total ?? 0) > 0) return v.key;
+      }
+      return VIEWS[0].key;
+    },
+  });
+  const view: View | null = picked ?? firstView.data ?? (firstView.isError ? VIEWS[0].key : null);
+  const active = VIEWS.find((v) => v.key === view) ?? VIEWS[0];
   const others = useQuery({
-    queryKey: ['worklist', view, page],
-    enabled: canLoad,
+    queryKey: ['worklist', active.key, page],
+    enabled: canLoad && view !== null,
     queryFn: () => api.getPage<WorklistRow[]>(`/psychosocial/sessions?${new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE), status: active.status })}`),
   });
 
@@ -262,7 +279,7 @@ export default function SessionsPage() {
               active={view === v.key}
               icon={v.icon}
               onClick={() => {
-                setView(v.key);
+                setPicked(v.key);
                 setPage(1);
               }}
             >
