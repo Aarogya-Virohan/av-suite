@@ -327,7 +327,7 @@ async def download_pdf(
     """
     clinic_id = request.state.clinic_id
     rx = await prescription_service.get_prescription_by_id(db, uuid.UUID(clinic_id), id)
-    if not rx or not rx.pdf_key:
+    if not rx or rx.pdf_key is None:
         raise HTTPException(status_code=404, detail="PDF not found")
     if scope == CapabilityScope.OWN and rx.physio_id != user.id:
         raise HTTPException(

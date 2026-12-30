@@ -147,6 +147,10 @@ async def patch_prescription(
             repo = PrescriptionRepository(db)
             await repo.update_prescription_items(prescription_id, patch)
 
+        if rx.pdf_key and (patch.physio_notes is not None or patch.items is not None):
+            # Notes and exercises are printed: the stored file is the old one now.
+            rx.pdf_key = PDF_OUTDATED
+
         await db.commit()
         # Fetch again to ensure all relationships are fresh and loaded. The
         # loaded rx still held the old items in the session, so the response
@@ -161,6 +165,9 @@ async def patch_prescription(
 
 PDF_LOCAL_DIR = os.path.join("static", "prescriptions")
 PDF_STORAGE_PREFIX = "prescriptions"
+# pdf_key after a printed change (BT-B11): a PDF was made before, but it has to be
+# made again on the next download. None still means "never made" (download = 404).
+PDF_OUTDATED = ""
 
 
 def _storage_key(rx: Prescription) -> str:
@@ -399,7 +406,8 @@ async def load_prescription_pdf(
     """
     Bytes of the stored PDF. A key with a "/" lives in the bucket, a bare
     filename on the local disk (older prescriptions). If the file is gone
-    (redeploy, storage outage) it is generated again rather than failing.
+    (redeploy, storage outage) or outdated (PDF_OUTDATED) it is generated again
+    rather than failing.
     """
     key = rx.pdf_key
     if key and "/" in key:
