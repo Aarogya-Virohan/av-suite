@@ -7,6 +7,7 @@ import {
   appointmentDayLabel,
   appointmentListQuery,
   APPOINTMENTS_PAGE_SIZE,
+  countLabel,
   pageInfo,
   type AppointmentListView,
   type AppointmentStatusFilter,
@@ -278,7 +279,7 @@ function AppointmentsPageContent() {
               )}
               </div>
               <span className="text-xs text-muted" data-testid="appointments-count">
-                {total} {total === 1 ? 'appointment' : 'appointments'}
+                {appointmentsResponse ? countLabel(total, appointmentsResponse.meta.cancelled) : null}
               </span>
             </div>
 

@@ -16,7 +16,8 @@ export function useAppointmentList(query: AppointmentListQuery, enabled = true) 
     queryFn: async () => {
       const res = await apiClient.get('/appointments', { params: query });
       const data: Appointment[] = res.data?.items || res.data?.data || [];
-      return { data, meta: { total: Number(res.data?.total ?? data.length) } };
+      // cancelled_total: newer servers only, and only without a status filter.
+      return { data, meta: { total: Number(res.data?.total ?? data.length), cancelled: Number(res.data?.cancelled_total ?? 0) } };
     },
     enabled,
   });

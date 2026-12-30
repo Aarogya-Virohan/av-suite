@@ -93,6 +93,8 @@ class AppointmentListResponse(BaseModel):
     total: int
     offset: int
     limit: int
+    # How many of `total` are cancelled. Only when no status was asked for.
+    cancelled_total: int | None = None
 
 
 class AssignableTherapist(BaseModel):

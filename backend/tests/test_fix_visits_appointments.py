@@ -80,6 +80,17 @@ async def test_old_longer_visit_is_still_listed_and_can_be_closed(clinic, client
     assert (await clinic.patch(old.id, status="completed")).status_code == 200
 
 
+async def test_list_says_how_many_are_cancelled(clinic, client):
+    ids = [(await clinic.book()).json()["id"] for _ in range(3)]
+    await clinic.patch(ids[0], status="cancelled")
+    body = (await client.get(URL, headers=clinic.headers, params={"date": "2027-06-01"})).json()
+    assert (body["total"], body["cancelled_total"]) == (3, 1)  # total stays: paging needs it
+    body = (await client.get(URL, headers=clinic.headers, params={"date": "2027-06-02"})).json()
+    assert (body["total"], body["cancelled_total"]) == (0, 0)
+    body = (await client.get(URL, headers=clinic.headers, params={"status": "cancelled"})).json()
+    assert (body["total"], body["cancelled_total"]) == (1, None)
+
+
 async def test_reschedule_can_change_the_therapist(clinic):
     visit = (await clinic.book()).json()
     res = await clinic.patch(visit["id"], therapist_id=clinic.second_id)

@@ -67,6 +67,13 @@ export function appointmentListQuery(opts: {
   return { start_date: opts.today, status, ...picked, order: opts.order ?? 'asc', offset, limit: pageSize };
 }
 
+/** "5 appointments", cancelled ones named apart: "4 appointments, 1 cancelled". */
+export function countLabel(total: number, cancelled = 0): string {
+  const active = Math.max(0, total - cancelled);
+  const text = `${active} ${active === 1 ? 'appointment' : 'appointments'}`;
+  return cancelled > 0 ? `${text}, ${cancelled} cancelled` : text;
+}
+
 /** "1-50 of 523" text and page count for the pager. */
 export function pageInfo(page: number, pageSize: number, total: number, shown: number) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
