@@ -434,6 +434,7 @@ export function PrescriptionBuilder({
             onChange={selectPatient}
             onAddNew={() => setShowAddPatient(true)}
             canView={canViewPatients}
+            canAdd={me === null || (!!me && can(me, "patients.create"))}
             caseId={caseId}
             locked={locked}
           />
