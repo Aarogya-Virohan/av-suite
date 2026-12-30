@@ -27,9 +27,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import random
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -421,14 +423,61 @@ def _write_with_first_row(session: Session, claim: Claim) -> None:
     claim.release = release
 
 
-# ------------------------------------------------------------------ daily clean-up
+# ------------------------------------------------------------------ clean-up
+
+# Stored answers can hold patient data, so the server itself deletes them; it does
+# not depend on a cron job (app/scripts/daily_jobs.py does the same, if it runs).
+CLEAN_EVERY = 60 * 60.0
+# The first round comes shortly after the start, never as part of it. The random part
+# keeps the workers apart.
+CLEAN_FIRST = (5.0, 30.0)
+CLEAN_BATCH = 500
+# One batch takes milliseconds. Longer means that the database hangs: give the connection back.
+CLEAN_TIMEOUT = 15.0
 
 
 async def delete_old_keys(sessionmaker, *, apply: bool) -> int:
+    """Deletes in small transactions of its own. SKIP LOCKED: two cleaners, or a
+    cleaner and a save, never wait for each other."""
     old = SaveOnceKey.created_at <= datetime.now(timezone.utc) - KEEP_FOR
-    async with sessionmaker() as session:
-        if not apply:
+    if not apply:
+        async with sessionmaker() as session:
             return int(await session.scalar(select(func.count()).select_from(SaveOnceKey).where(old)) or 0)
-        result = await session.execute(delete(SaveOnceKey).where(old).execution_options(synchronize_session=False))
-        await session.commit()
-        return int(result.rowcount or 0)
+    batch = select(SaveOnceKey.id).where(old).limit(CLEAN_BATCH).with_for_update(skip_locked=True).cte("batch")
+    statement = (
+        delete(SaveOnceKey)
+        .where(SaveOnceKey.id.in_(select(batch.c.id)))
+        .execution_options(synchronize_session=False)
+    )
+    total = 0
+    while True:
+        async with asyncio.timeout(CLEAN_TIMEOUT):
+            async with sessionmaker() as session:
+                count = int((await session.execute(statement)).rowcount or 0)
+                await session.commit()
+        total += count
+        if count < CLEAN_BATCH:
+            return total
+
+
+async def _clean_for_ever(sessionmaker) -> None:
+    await asyncio.sleep(random.uniform(*CLEAN_FIRST))
+    while True:
+        try:
+            await delete_old_keys(sessionmaker, apply=True)
+        except Exception as exc:
+            # Table not there yet, database away, pool busy: the next round tries again. Only the
+            # kind of error is logged; the text of a database error can hold data.
+            logger.warning("Old save keys could not be deleted (%s); trying again later", type(exc).__name__)
+        await asyncio.sleep(CLEAN_EVERY)
+
+
+@asynccontextmanager
+async def cleaning_old_keys(sessionmaker) -> AsyncIterator[None]:
+    """Runs the clean-up next to the server, from its start to its shutdown."""
+    task = asyncio.create_task(_clean_for_ever(sessionmaker), name="save-once-clean-up")
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.wait([task])

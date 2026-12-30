@@ -22,16 +22,25 @@ Configuration Sources:
 - API version: settings.API_V1_PREFIX
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.core.observability import init_sentry
 from app.core.rbac import validate_role_templates
 from app.middleware.clinic_gate import ClinicGateMiddleware
 from app.middleware.commit_before_response import CommitBeforeResponseMiddleware
-from app.middleware.save_once import SavedBefore, SaveOnceMiddleware, claim_save, saved_before_handler
+from app.middleware.save_once import (
+    SavedBefore,
+    SaveOnceMiddleware,
+    claim_save,
+    cleaning_old_keys,
+    saved_before_handler,
+)
 from app.middleware.server_error import ServerErrorMiddleware
 from app.api.v1.router import api_router
 import logging
@@ -57,10 +66,19 @@ def api_docs_urls(environment: str | None) -> dict[str, str | None]:
 # Error reporting to Sentry (no-op when SENTRY_DSN is empty; no patient data is sent)
 init_sentry(settings)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """What runs next to the requests, in every worker. Nothing here may stop the start."""
+    async with cleaning_old_keys(AsyncSessionLocal):
+        yield
+
+
 app = FastAPI(
     title="AV Suite Backend Foundation",
     version="0.1.0",
     description="Rehabilitation exercises management backend platform",
+    lifespan=lifespan,
     **api_docs_urls(settings.ENVIRONMENT),
 )
 
