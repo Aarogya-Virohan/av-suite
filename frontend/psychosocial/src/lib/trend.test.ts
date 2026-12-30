@@ -69,6 +69,22 @@ describe('trendLayout', () => {
   });
 });
 
+describe('narrow chart (phone)', () => {
+  it('LIVE-E9: uses the width for the plot, lists the band names below and shows only the first and last date', () => {
+    const pts = Array.from({ length: 6 }, (_, i) => point(new Date(Date.UTC(2026, i, 5)).toISOString(), i));
+    const L = trendLayout({ ...phq, points: pts }, 290);
+    expect(L.narrow).toBe(true);
+    expect(L.plot.left + L.plot.width).toBeGreaterThan(270);
+    expect(L.ticks).toHaveLength(2);
+    expect(L.bands.map((b) => `${b.label} (${b.range})`)).toContain('Moderately severe (15-19)');
+  });
+  it('BT-E1: the number above a point at the highest score is inside the chart', () => {
+    const L = trendLayout({ ...phq, points: [point('2026-01-01T00:00:00Z', 27)] });
+    // Drawn 8 px above the point in 10.5 px type.
+    expect(L.points[0].y - 8 - 10.5 * 0.8).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe('trendSummary', () => {
   it('reads the trend in words', () => {
     const two = { ...phq, points: [{ ...point('2026-01-01T00:00:00Z', 13), band_label: 'Moderate' }, { ...point('2026-02-01T00:00:00Z', 5), band_label: 'Mild' }] };

@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Loader2, Plus, Search, Users } from 'lucide-
 import { api } from '@/lib/api';
 import { AGE_OR_DOB_HELP, MAX_PATIENT_AGE, ageDobBody, ageDobErrors, ageFieldFor, clinicToday, hasAgeDobError } from '@/lib/age-dob';
 import { fullName } from '@/lib/format';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { Patient } from '@/lib/types';
 import { Avatar, Button, FieldLabel, inputClass, PageHeader } from '@/components/ui/brand';
 import { SlideOver } from '@/components/ui/SlideOver';
@@ -66,6 +67,7 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
     },
     onError: (e: Error) => setError(e.message),
   });
+  const createOnce = useSubmitOnce<void>(create.mutate);
   return (
     <SlideOver isOpen={open} onClose={onClose} title="Add patient" subtitle="Name and age or date of birth are needed to send a screener.">
       <form
@@ -79,7 +81,7 @@ function AddPatient({ open, onClose }: { open: boolean; onClose: () => void }) {
             return;
           }
           if (hasAgeDobError(checks)) return;
-          create.mutate();
+          createOnce();
         }}
       >
         {error ? (
@@ -279,7 +281,7 @@ function PatientsList() {
               <Link href={`/patients/${p.id}`} onNavigate={dropPendingSearch} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-canvas/70 sm:px-5">
                 <Avatar name={fullName(p)} size={38} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-ink">{fullName(p)}</span>
+                  <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{fullName(p)}</span>
                   <span className="block truncate text-xs text-muted">
                     {[displayPhone(p.phone), p.age ? `${p.age} yrs` : null].filter(Boolean).join(' · ') || 'No phone on file'}
                   </span>

@@ -1,11 +1,12 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { formatDate } from '@/lib/format';
-import { trendLayout, trendSummary } from '@/lib/trend';
+import { CHART, trendLayout, trendSummary } from '@/lib/trend';
 import type { TrendSeries } from '@/lib/types';
 import { Card } from '@/components/ui/brand';
 
-// Lightest tint for the lowest band. Bands are also named on the right,
+// Lightest tint for the lowest band. Bands are also named beside or below the chart,
 // so colour is never the only cue (SRS 3.6).
 const TINTS = [
   'var(--color-card)',
@@ -15,8 +16,28 @@ const TINTS = [
   'var(--color-danger-wash)',
 ];
 
+const tint = (level: number) => TINTS[Math.min(level, TINTS.length - 1)];
+
+/** The width the chart really has, so its labels keep their size and nothing is cut. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(CHART.width);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const w = Math.floor(entry.contentRect.width);
+      if (w > 0) setWidth(Math.max(w, 220));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
 export function TrendChart({ series }: { series: TrendSeries }) {
-  const L = trendLayout(series);
+  const { ref, width } = useWidth();
+  const L = trendLayout(series, width);
   const n = series.points.length;
   const summary = trendSummary(series);
 
@@ -28,12 +49,10 @@ export function TrendChart({ series }: { series: TrendSeries }) {
           {n} result{n === 1 ? '' : 's'} · score 0 to {series.max_score}
         </p>
       </div>
-      {/* Below about 520 px the labels get too small to read, so the chart
-          keeps a minimum width and scrolls inside its card on phones. */}
-      <div className="-mx-1 overflow-x-auto px-1">
+      <div ref={ref} className="min-w-0 overflow-hidden">
         <svg
           viewBox={`0 0 ${L.width} ${L.height}`}
-          className="h-auto w-full min-w-[520px]"
+          className="h-auto w-full"
           role="img"
           aria-label={summary}
           style={{ fontFamily: 'inherit' }}
@@ -45,13 +64,15 @@ export function TrendChart({ series }: { series: TrendSeries }) {
                 y={b.y}
                 width={L.plot.width}
                 height={b.height}
-                fill={TINTS[Math.min(b.level, TINTS.length - 1)]}
+                fill={tint(b.level)}
                 stroke="var(--color-line)"
                 strokeWidth={0.6}
               />
-              <text x={L.plot.left + L.plot.width + 6} y={b.y + b.height / 2 + 3.5} fontSize={10} fill="var(--color-muted)">
-                {b.label} ({b.range})
-              </text>
+              {L.narrow ? null : (
+                <text x={L.plot.left + L.plot.width + 6} y={b.y + b.height / 2 + 3.5} fontSize={10} fill="var(--color-muted)">
+                  {b.label} ({b.range})
+                </text>
+              )}
             </g>
           ))}
           {[0, series.max_score].map((v) => (
@@ -115,6 +136,16 @@ export function TrendChart({ series }: { series: TrendSeries }) {
           ))}
         </svg>
       </div>
+      {L.narrow ? (
+        <ul aria-label="Score levels" className="mt-2 space-y-1 text-xs text-ink-2">
+          {[...L.bands].reverse().map((b) => (
+            <li key={b.label} className="flex items-center gap-2">
+              <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded border border-slate-300" style={{ background: tint(b.level) }} />
+              {b.label} ({b.range})
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {n === 1 ? <p className="mt-1 text-xs text-muted">One result so far. The trend shows from the second result.</p> : null}
       <table className="sr-only">
         <caption>{series.label} results</caption>

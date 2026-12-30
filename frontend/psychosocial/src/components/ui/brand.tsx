@@ -190,7 +190,7 @@ export function Button({
   variant,
   className,
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>) {
+}: React.ComponentPropsWithRef<'button'> & VariantProps<typeof buttonVariants>) {
   return <button className={cn(buttonVariants({ variant }), className)} {...props} />;
 }
 
@@ -205,7 +205,7 @@ const AVATAR_TONES = [
 
 export function initialsOf(name: string | null | undefined): string {
   if (!name) return '?';
-  const parts = name.replace(/^dr\.?\s+/i, '').trim().split(/\s+/);
+  const parts = name.replace(/^(dr|mr|mrs|ms)\.?\s+/i, '').trim().split(/\s+/);
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
 

@@ -8,6 +8,8 @@ import type { TrendSeries } from './types';
 export interface TrendLayout {
   width: number;
   height: number;
+  /** Band names are listed below the chart instead of beside it. */
+  narrow: boolean;
   plot: { left: number; top: number; width: number; height: number };
   bands: { y: number; height: number; label: string; range: string; level: number }[];
   referralY: number | null;
@@ -16,13 +18,18 @@ export interface TrendLayout {
   showValues: boolean;
 }
 
-export const CHART = { width: 640, height: 200, left: 30, right: 130, top: 10, bottom: 26 };
+// The right margin holds the longest band name, "Moderately severe (15-19)"; the top
+// margin the number above a point at the highest score.
+export const CHART = { width: 640, height: 208, left: 30, right: 142, top: 18, bottom: 26 };
+/** Narrower than this the band names go below the chart, so they never need sideways scrolling. */
+export const NARROW_CHART = 440;
 
 export function trendLayout(series: TrendSeries, width = CHART.width, height = CHART.height): TrendLayout {
+  const narrow = width < NARROW_CHART;
   const plot = {
     left: CHART.left,
     top: CHART.top,
-    width: width - CHART.left - CHART.right,
+    width: width - CHART.left - (narrow ? 12 : CHART.right),
     height: height - CHART.top - CHART.bottom,
   };
   const max = Math.max(series.max_score, 1);
@@ -52,7 +59,8 @@ export function trendLayout(series: TrendSeries, width = CHART.width, height = C
 
   const n = points.length;
   let tickIdx = n > 1 ? [0, n - 1] : [0];
-  if (n > 4) {
+  // Five dates do not fit side by side on a phone.
+  if (n > 4 && !narrow) {
     const step = (n - 1) / 4;
     tickIdx = Array.from(new Set([0, Math.round(step), Math.round(step * 2), Math.round(step * 3), n - 1])).sort(
       (a, b) => a - b,
@@ -67,6 +75,7 @@ export function trendLayout(series: TrendSeries, width = CHART.width, height = C
   return {
     width,
     height,
+    narrow,
     plot,
     bands,
     referralY: series.referral_from === null ? null : y(series.referral_from),

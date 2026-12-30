@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowLeft, ChevronDown, ChevronRight, ClipboardList, Download, Link2, Loader2, Lock, Phone, Send, XCircle } from 'lucide-react';
 import { api, ApiError, downloadFile } from '@/lib/api';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import { documentFileName } from '@/lib/download-name';
 import { cn } from '@/lib/cn';
 import { contactLabel } from '@/lib/contacts';
@@ -15,6 +16,7 @@ import { REFERRAL_LABELS } from '@/lib/severity';
 import type { Assignment, AssignmentCreated, InstrumentId, Patient, PatientConsent, PatientSummary, PatientTrend, ReferralAction, SentLink } from '@/lib/types';
 import { statusInfo } from '@/lib/status-labels';
 import { Avatar, Badge, Button, buttonVariants, Card, CardHeader } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useCan, useMe } from '@/components/staff/session-context';
 import { ANSWERS_TITLE, answersMessage } from '@/lib/answers-access';
@@ -98,6 +100,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
   const canAssign = useCan('screening.assign');
   const qc = useQueryClient();
   const [reissued, setReissued] = useState<AssignmentCreated | null>(null);
+  const [asking, setAsking] = useState(false);
   const started = a.sessions.some((s) => s.status !== 'pending' || s.answered_count > 0);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['assignments', a.patient_id] });
@@ -112,10 +115,13 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
     mutationFn: () => api.post<Assignment>(`/psychosocial/assignments/${a.id}/cancel`),
     onSuccess: () => {
       toast.success('Screener cancelled. The link no longer works.');
+      setAsking(false);
       refresh();
     },
-    onError: (e: Error) => toast.error(e.message),
+    // The dialog stays open with the message; the card may be out of date.
+    onError: refresh,
   });
+  const cancelOnce = useSubmitOnce<void>(cancel.mutate);
   const reissue = useMutation({
     mutationFn: () => api.post<AssignmentCreated>(`/psychosocial/assignments/${a.id}/link`),
     onSuccess: (data) => {
@@ -145,7 +151,7 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
               <span className="shrink-0">
                 <SessionStatusBadge status={s.status} linkStatus={a.effective_status} />
               </span>
-              <span className="min-w-0 flex-1">
+              <span className={cn('flex-1', s.status === 'completed' || s.status === 'cancelled' ? 'min-w-0' : 'min-w-[8.5rem] sm:min-w-0')}>
                 {s.status === 'completed' ? (
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
                     {s.scales.map((scale) => (
@@ -172,12 +178,30 @@ function AssignmentCard({ a, patient }: { a: Assignment; patient: Patient }) {
             New link
           </Button>
           {!started ? (
-            <Button variant="ghost" className="h-9 text-danger hover:bg-danger-wash" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-              {cancel.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+            <Button variant="ghost" className="h-9 text-danger hover:bg-danger-wash" onClick={() => setAsking(true)}>
+              <XCircle className="h-4 w-4" />
               Cancel screener
             </Button>
           ) : null}
         </div>
+      ) : null}
+
+      {asking ? (
+        <ConfirmDialog
+          title="Cancel this screener?"
+          keepLabel="Keep screener"
+          confirmLabel="Cancel screener"
+          busy={cancel.isPending}
+          error={cancel.error?.message}
+          onConfirm={() => cancelOnce()}
+          onClose={() => {
+            setAsking(false);
+            cancel.reset();
+          }}
+        >
+          The {a.sessions.map((s) => s.short_name).join(' and ')} link sent to {fullName(patient)} will stop working. You can
+          send a new screener later.
+        </ConfirmDialog>
       ) : null}
 
       <SlideOver isOpen={reissued !== null} onClose={() => setReissued(null)} title="New link" subtitle="The previous link has stopped working.">
@@ -256,6 +280,9 @@ export default function PatientPage() {
   const p = patient.data;
   const name = fullName(p);
 
+  // Only after a successful answer: with nothing to print the PDF would be empty.
+  const nothingToPrint = summary.isSuccess && summary.data.latest.length === 0;
+
   const downloadReport = async () => {
     setDownloading(true);
     try {
@@ -276,11 +303,11 @@ export default function PatientPage() {
       </Link>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 max-w-full items-center gap-4">
           <Avatar name={name} size={52} />
-          <div>
-            <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">{name}</h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-muted">
+          <div className="min-w-0">
+            <h1 className="[overflow-wrap:anywhere] font-display text-[26px] font-bold tracking-tight text-ink">{name}</h1>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted">
               {p.phone ? (
                 <>
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
@@ -295,7 +322,12 @@ export default function PatientPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canViewResults ? (
-            <Button variant="secondary" onClick={downloadReport} disabled={downloading}>
+            <Button
+              variant="secondary"
+              onClick={downloadReport}
+              disabled={downloading || nothingToPrint}
+              aria-describedby={nothingToPrint ? 'no-pdf-yet' : undefined}
+            >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               PDF summary
             </Button>
@@ -305,6 +337,11 @@ export default function PatientPage() {
               <Send className="h-4 w-4" />
               Send screener
             </Button>
+          ) : null}
+          {canViewResults && nothingToPrint ? (
+            <p id="no-pdf-yet" className="w-full text-xs text-muted">
+              The PDF summary is ready after the first completed screening.
+            </p>
           ) : null}
         </div>
       </div>
@@ -337,6 +374,8 @@ export default function PatientPage() {
           </h2>
           {summary.isPending ? (
             <Loader2 className="h-5 w-5 animate-spin text-grove" aria-label="Loading" />
+          ) : summary.isError && !summary.data ? (
+            <EmptyState icon={ClipboardList} title="Could not load results." action={<Button onClick={() => summary.refetch()}>Try again</Button>} />
           ) : summary.data && summary.data.latest.length > 0 ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {summary.data.latest.map((s) => (
