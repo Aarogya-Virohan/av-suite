@@ -253,7 +253,8 @@ export async function login(email: string, password: string, clinicId?: string):
 
 export interface Me {
   user: { first_name?: string | null; last_name?: string | null; email: string; role?: string }
-  clinic: { id: string; name: string } | null
+  /** code: the clinic code in front of a Patient ID, for example "ASC". */
+  clinic: { id: string; name: string; code?: string | null } | null
   capabilities?: Record<string, string>
 }
 

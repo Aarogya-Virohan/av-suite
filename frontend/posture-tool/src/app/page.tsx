@@ -219,6 +219,7 @@ useState<CaptureLevel | null>(null)
 // The CRM patient (POS-2). Opened from the CRM patient page (?patient_id=...)
 // the patient is loaded and locked; opened directly, one is picked from the
 // clinic's patients. There is no free-text patient.
+const { me } = useSession()
 const searchParams = useSearchParams()
 const crmPatientId = searchParams.get("patient_id")
 
@@ -557,7 +558,7 @@ return ( <div className="min-h-screen bg-[#F8F4EA]">
                   {patientError}
                 </p>
               )}
-              <PatientPicker onSelect={(p) => { setPatient(p); setPatientError(null) }} error={patientFieldError} />
+              <PatientPicker onSelect={(p) => { setPatient(p); setPatientError(null) }} error={patientFieldError} clinicCode={me.clinic?.code} />
             </div>
           )}
           {patient && patientFieldError && (

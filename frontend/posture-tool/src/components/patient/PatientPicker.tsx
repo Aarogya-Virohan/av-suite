@@ -5,8 +5,8 @@ import { useEffect, useState } from "react"
 import { searchPatients, type PickerPatient } from "@/lib/api"
 
 // Pick one of the clinic's CRM patients (POS-2). There is no way to type a new
-// patient here: a patient is created in the CRM and then found by name or by
-// the CRM patient ID.
+// patient here: a patient is created in the CRM and then found by name, by
+// phone or by the CRM patient ID.
 
 const INPUT_CLASS =
   "h-11 w-full rounded-xl border border-[#E3DCCB] bg-[#FFFDF7] px-3 text-[15px] text-[#141A33] outline-none transition placeholder:text-[#8B90A8] focus:border-[#4E888F]"
@@ -18,9 +18,12 @@ export function ageSex(p: PickerPatient): string {
 export default function PatientPicker({
   onSelect,
   error,
+  clinicCode,
 }: {
   onSelect: (patient: PickerPatient) => void
   error?: string | null
+  /** The clinic's own code, for the example under the field; no example without it. */
+  clinicCode?: string | null
 }) {
   const [term, setTerm] = useState("")
   const [results, setResults] = useState<PickerPatient[] | null>(null)
@@ -60,11 +63,14 @@ export default function PatientPicker({
           type="search"
           value={term}
           onChange={(e) => setTerm(e.target.value)}
-          placeholder="Name or patient ID, for example SPC-000123"
+          placeholder="Name, phone or patient ID"
           className={INPUT_CLASS}
           autoComplete="off"
           data-testid="patient-search"
         />
+        {clinicCode?.trim() && (
+          <span className="mt-1 block text-[12px] text-[#5D6380]">Patient ID, for example {clinicCode.trim().toUpperCase()}-000123</span>
+        )}
       </label>
       {error && (
         <p role="alert" className="mt-1 text-[12px] font-medium text-[#B4231B]">
