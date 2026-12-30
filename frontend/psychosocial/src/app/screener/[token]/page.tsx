@@ -23,7 +23,7 @@ type Phase =
   | { kind: 'submit' }
   | { kind: 'between'; next: InstrumentId }
   | { kind: 'done' }
-  | { kind: 'withdrawn' };
+  | { kind: 'withdrawn'; declined: boolean };
 
 type SaveState = 'idle' | 'saving' | 'retrying' | 'failed';
 
@@ -264,7 +264,8 @@ export default function ScreenerPage() {
     try {
       await publicApi.post(`/screener/${token}/withdraw`);
       queue.current = [];
-      setPhase({ kind: 'withdrawn' });
+      // Said no on the first page: nothing was agreed yet, so nothing was "withdrawn".
+      setPhase({ kind: 'withdrawn', declined: phase.kind === 'consent' });
     } catch (err) {
       fail(err);
     } finally {
@@ -370,11 +371,12 @@ export default function ScreenerPage() {
 
   if (!state || !q) return null;
 
+  const declining = phase.kind === 'consent';
   const withdrawDialog = confirmWithdraw ? (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-midnight/55 p-4 sm:items-center" role="presentation">
       <div role="alertdialog" aria-modal="true" aria-labelledby="wd-title" aria-describedby="wd-body" className="w-full max-w-md rounded-2xl bg-card p-6 shadow-2xl">
         <h2 id="wd-title" className="font-display text-lg font-bold text-ink">
-          {t(lang, 'withdraw.title')}
+          {t(lang, declining ? 'consent.decline' : 'withdraw.title')}
         </h2>
         <p id="wd-body" className="mt-2 text-[15px] text-ink-2">
           {t(lang, 'withdraw.body')}
@@ -385,7 +387,7 @@ export default function ScreenerPage() {
           </Button>
           <Button className="h-12 border-danger bg-none bg-danger hover:bg-danger" onClick={withdraw} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {t(lang, 'withdraw.confirm')}
+            {t(lang, declining ? 'consent.decline' : 'withdraw.confirm')}
           </Button>
         </div>
       </div>
@@ -400,9 +402,9 @@ export default function ScreenerPage() {
             <Check className="h-6 w-6" />
           </span>
           <h1 ref={headingRef} tabIndex={-1} className="mt-4 font-display text-xl font-bold text-ink outline-none">
-            {t(lang, 'withdrawn.title')}
+            {t(lang, phase.declined ? 'reconsent.declinedTitle' : 'withdrawn.title')}
           </h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t(lang, 'withdrawn.body')}</p>
+          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{t(lang, phase.declined ? 'reconsent.declinedBody' : 'withdrawn.body')}</p>
         </div>
       </Shell>
     );
