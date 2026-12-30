@@ -5,7 +5,7 @@
  * (registry + one JSON file per language and area, see backend/app/i18n), so
  * adding a language needs no change here. A key a language lacks shows English.
  */
-import { formatDate, formatDateTime } from '../format';
+import { formatPatientDate } from '../format';
 import enScreener from './en/screener.json';
 import enReport from './en/report.json';
 import enWhatsapp from './en/whatsapp.json';
@@ -55,7 +55,7 @@ export function tp(lang: Lang | null | undefined, key: PluralKey, count: number,
 
 /** Dates in the patient's language. English is the format staff and patients already saw. */
 export function dateText(lang: Lang | null | undefined, value: string | null | undefined, withTime = false): string {
-  if (!lang || lang === DEFAULT_LANG) return withTime ? formatDateTime(value) : formatDate(value);
+  if (!lang || lang === DEFAULT_LANG) return formatPatientDate(value, withTime);
   const options: Intl.DateTimeFormatOptions = withTime
     ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }
     : { day: 'numeric', month: 'short', year: 'numeric' };
