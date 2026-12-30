@@ -12,6 +12,7 @@ import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
 import { formatMoney } from '../../../lib/money';
 import { displayPhone } from '../../../lib/phone';
+import { formatPersonName } from '../../../lib/person-name';
 import { Download, Loader2, MessageSquare, Printer, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { openWhatsApp } from '../../../components/ui/WhatsAppButton';
@@ -84,7 +85,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
 
   const patientName =
     invoice.patient_name?.trim() ||
-    (patient ? `${patient.first_name} ${patient.last_name}` : 'Unnamed patient');
+    (patient ? formatPersonName(null, patient.first_name, patient.last_name) : 'Unnamed patient');
   const clinicName = clinic?.name || 'Clinic';
   // "ADP-000003"; empty until the patient has loaded (then the line is left out).
   const patientIdText = patient ? caseId(patient.display_number) : '';

@@ -2,15 +2,16 @@
 
 import React, { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { patientFormSchema, PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { formatPersonName } from '../../../lib/person-name';
 import { useCreatePatient, useUploadPatientDocument } from '../api';
 import { Button } from '../../../components/ui/brand';
 import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { nameWithoutExtension } from '../documents';
+import { staffPatientResolver } from '../staffPatientForm';
 import { DocumentPicker, DocumentResults, type PendingDocument } from './NewPatientDocuments';
 import { PatientFormFields } from './PatientFormFields';
 import { PreferredLanguageField } from './PreferredLanguageField';
@@ -52,7 +53,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
     control,
     setValue,
   } = useForm<PatientFormValues>({
-    resolver: zodResolver(patientFormSchema),
+    resolver: staffPatientResolver,
     defaultValues: EMPTY,
   });
   const samePhone = useSamePhone(useWatch({ control, name: 'phone' }), { enabled: isOpen && !saved });
@@ -96,7 +97,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
       toast.error(err?.message || 'Failed to create patient');
       return;
     }
-    const name = `${values.first_name} ${values.last_name}`.trim();
+    const name = formatPersonName(null, values.first_name, values.last_name);
     toast.success(`Patient ${name} created successfully`);
     if (!documents.length || !patient?.id) {
       onClose();

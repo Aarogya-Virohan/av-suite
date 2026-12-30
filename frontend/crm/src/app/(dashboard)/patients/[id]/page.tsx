@@ -21,6 +21,7 @@ import { cn } from '../../../../lib/cn';
 import { PriorityContactStrip } from '../../../../features/screening/PriorityContacts';
 import { TOOLS, TOOL_STATE_TEXT, toolLink, useEnabledProducts, visibleToolState, type ToolDef } from '../../../../features/hub/tools';
 import { displayPhone } from '../../../../lib/phone';
+import { formatPersonName } from '../../../../lib/person-name';
 import { staffLanguageName, useStaffLanguageNames } from '../../../../lib/i18n';
 import { currentAge } from '../../../../features/patients/ageDob';
 import { LoadError } from '../../../../features/treatments/LoadError';
@@ -97,7 +98,7 @@ export default function PatientWorkspacePage() {
   }
 
   const handleDelete = async () => {
-    if (window.confirm(`Are you sure you want to delete ${patient.first_name} ${patient.last_name}?`)) {
+    if (window.confirm(`Are you sure you want to delete ${formatPersonName(null, patient.first_name, patient.last_name)}?`)) {
       try {
         await deletePatient.mutateAsync(patient.id);
         toast.success('Patient deleted successfully');
@@ -175,16 +176,16 @@ export default function PatientWorkspacePage() {
           <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-start">
             <div className="flex w-full min-w-0 items-center gap-4 max-sm:items-start">
               <Avatar
-                name={`${patient.first_name} ${patient.last_name}`}
+                name={formatPersonName(null, patient.first_name, patient.last_name)}
                 size={60}
                 className="ring-4 ring-logo-teal-wash"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <h1 className="min-w-0 [overflow-wrap:anywhere] font-display text-2xl font-bold tracking-tight text-ink">
-                    {patient.first_name} {patient.last_name}
+                    {formatPersonName(null, patient.first_name, patient.last_name)}
                   </h1>
-                  <WhatsAppButton phone={patient.phone} name={`${patient.first_name} ${patient.last_name}`} patientId={caseId(patient.display_number)} />
+                  <WhatsAppButton phone={patient.phone} name={formatPersonName(null, patient.first_name, patient.last_name)} patientId={caseId(patient.display_number)} />
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                   <span>
@@ -305,7 +306,7 @@ export default function PatientWorkspacePage() {
 
           {activeTab === 'soapNotes' && <SoapNotesTab patientId={patient.id} openNoteId={openNoteId} />}
 
-          {activeTab === 'progression' && <ProgressionTab patientId={patient.id} patientName={`${patient.first_name} ${patient.last_name}`} />}
+          {activeTab === 'progression' && <ProgressionTab patientId={patient.id} patientName={formatPersonName(null, patient.first_name, patient.last_name)} />}
 
           {activeTab === 'billing' && <PatientBillingTab patientId={patient.id} />}
         </div>

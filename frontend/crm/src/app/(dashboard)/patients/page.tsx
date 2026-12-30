@@ -17,6 +17,7 @@ import { canAccessModule, canPerformAction, usePermissionSubscription } from '..
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, inputClass } from '../../../components/ui/brand';
 import { displayPhone } from '../../../lib/phone';
+import { formatPersonName } from '../../../lib/person-name';
 
 const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
   active: 'ok',
@@ -104,9 +105,9 @@ function PatientsPageContent() {
       sortKey: 'name',
       render: (patient) => (
         <div className="flex items-center gap-3">
-          <Avatar name={`${patient.first_name} ${patient.last_name}`} size={34} />
+          <Avatar name={formatPersonName(null, patient.first_name, patient.last_name)} size={34} />
           <p className="min-w-0 truncate whitespace-nowrap font-semibold text-ink">
-            {patient.first_name} {patient.last_name}
+            {formatPersonName(null, patient.first_name, patient.last_name)}
           </p>
         </div>
       ),
@@ -120,7 +121,7 @@ function PatientsPageContent() {
             <Phone className="h-3.5 w-3.5 text-slate-400" />
             {displayPhone(patient.phone)}
           </span>
-          <WhatsAppButton phone={patient.phone} name={`${patient.first_name} ${patient.last_name}`} patientId={caseId(patient.display_number)} />
+          <WhatsAppButton phone={patient.phone} name={formatPersonName(null, patient.first_name, patient.last_name)} patientId={caseId(patient.display_number)} />
         </div>
       ),
     },

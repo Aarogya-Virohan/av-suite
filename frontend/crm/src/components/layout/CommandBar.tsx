@@ -9,6 +9,7 @@ import { invoiceSearchTerm } from './invoice-search';
 import { canAccessModule, hasCapability, type ModuleVisibility, usePermissionSubscription } from '../../config/permissions';
 import { Avatar, Badge, type BadgeTone } from '../ui/brand';
 import { displayPhone } from '../../lib/phone';
+import { formatPersonName } from '../../lib/person-name';
 
 const STATUS_TONE: Record<string, BadgeTone> = { active: 'ok', inactive: 'neutral', discharged: 'info' };
 
@@ -187,9 +188,9 @@ export function CommandBar() {
                       className={`${rowClass} justify-between`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <Avatar name={`${patient.first_name} ${patient.last_name}`} size={28} />
+                        <Avatar name={formatPersonName(null, patient.first_name, patient.last_name)} size={28} />
                         <span className="truncate font-semibold text-ink">
-                          {patient.first_name} {patient.last_name}
+                          {formatPersonName(null, patient.first_name, patient.last_name)}
                         </span>
                         <span className="text-xs text-muted tabular-nums">{displayPhone(patient.phone)}</span>
                       </span>
