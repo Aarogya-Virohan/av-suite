@@ -78,7 +78,7 @@ class BillingDiscountPermissionError(Exception):
 
 
 def _india_day(value: datetime) -> date:
-    """The day of a payment in India; without a time zone it is UTC, as stored."""
+    """The day of a payment or an invoice in India; without a time zone it is UTC, as stored."""
 
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
@@ -386,6 +386,12 @@ class BillingService:
     ) -> Invoice:
         """Create a clinic-scoped invoice with line items, calculating subtotal and total."""
 
+        # The invoice number follows the issue date, so a date in the future
+        # took a number of the next financial year (as for payments, LIVE-B4).
+        if _india_day(payload.issue_date) > clinic_today():
+            raise BillingPayloadValidationError(
+                "The issue date cannot be in the future. Choose today or an earlier day."
+            )
         patient = await self.patient_repository.get_by_patient_id(
             payload.patient_id, clinic_id=clinic_id
         )

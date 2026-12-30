@@ -275,7 +275,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
         <div className="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-4">
           <div>
             <FieldLabel htmlFor="inv-issue">Issue Date *</FieldLabel>
-            <input id="inv-issue" {...register('issue_date')} type="date" className={cn(inputClass, errors.issue_date && 'border-danger')} />
+            <input id="inv-issue" {...register('issue_date')} type="date" max={localToday()} aria-invalid={Boolean(errors.issue_date)} className={cn(inputClass, errors.issue_date && 'border-danger')} />
             {errors.issue_date && <p className={errorText}>{errors.issue_date.message}</p>}
           </div>
           <div>
