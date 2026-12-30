@@ -9,6 +9,10 @@ import { cn } from '../../lib/cn';
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const monthTitle = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' });
 
+/** A day of the grid as YYYY-MM-DD, from its own parts, so no time zone can move it to the day before. */
+const dayKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 /** Days of the month grid, Monday first, with leading blanks. */
 function monthCells(year: number, month: number): (Date | null)[] {
   const first = new Date(year, month, 1);
@@ -58,7 +62,7 @@ export function HeaderCalendar({ label }: { label: string }) {
 
   const pick = (day: Date) => {
     setOpen(false);
-    router.push(`/appointments?date=${localToday(day)}`);
+    router.push(`/appointments?date=${dayKey(day)}`);
   };
 
   return (
@@ -74,7 +78,7 @@ export function HeaderCalendar({ label }: { label: string }) {
           }
           setOpen((o) => !o);
         }}
-        className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-line bg-card px-3 text-sm font-medium text-ink-2 transition-colors hover:border-teal-300 hover:text-ink dark:border-slate-700 dark:bg-slate-800"
+        className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[10px] border border-line bg-card px-3 text-sm font-medium text-ink-2 transition-colors hover:border-teal-300 hover:text-ink dark:border-slate-700 dark:bg-slate-800"
       >
         <CalendarDays className="h-4 w-4" />
         {label}
@@ -106,10 +110,10 @@ export function HeaderCalendar({ label }: { label: string }) {
                   key={i}
                   type="button"
                   onClick={() => pick(day)}
-                  aria-current={localToday(day) === today ? 'date' : undefined}
+                  aria-current={dayKey(day) === today ? 'date' : undefined}
                   className={cn(
                     'h-8 cursor-pointer rounded-lg text-xs font-semibold transition-colors',
-                    localToday(day) === today ? 'bg-grove text-white hover:bg-grove/90' : 'text-ink-2 hover:bg-grove-wash hover:text-grove',
+                    dayKey(day) === today ? 'bg-grove text-white hover:bg-grove/90' : 'text-ink-2 hover:bg-grove-wash hover:text-grove',
                   )}
                 >
                   {day.getDate()}

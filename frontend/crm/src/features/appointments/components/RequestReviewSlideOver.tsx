@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Download, Eye, FileLock2, FileText, Loader2 } from 'lucide-react';
@@ -9,12 +9,13 @@ import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { apiClient } from '../../../lib/api-client';
 import { displayPhone } from '../../../lib/phone';
 import { staffLanguageName, useStaffLanguageNames } from '../../../lib/i18n';
-import { clinicToday } from '../../../lib/datetime';
+import { clinicToday, localDateTimeInputToISO } from '../../../lib/datetime';
 import { canPerformAction, hasCapability } from '../../../config/permissions';
 import { categoryLabel, downloadName, formatFileSize } from '../../patients/documents';
 import { FilePreview } from '../../patients/components/FilePreview';
 import { ageDobBody, ageDobError, ageFieldFor, currentAge, MAX_AGE } from '../../patients/ageDob';
 import { useAssignableTherapists } from '../api';
+import { AskBeforeSaving, visitQuestion, type VisitQuestion } from '../visitCheck';
 import {
   CHOOSE_PATIENT,
   NEW_PATIENT,
@@ -30,6 +31,8 @@ import {
 } from '../requests';
 
 const sectionTitle = 'border-b border-line pb-1.5 text-xs font-bold uppercase tracking-wider text-grove';
+/** The server books a request for this long (BookingService.approve_request). */
+const REQUEST_VISIT_MINUTES = 30;
 const GENDER: Record<string, string> = { male: 'Male', female: 'Female', other: 'Other' };
 
 export function RequestReviewSlideOver({
@@ -62,6 +65,18 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
   const [time, setTime] = useState('09:00');
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState<'book' | 'add' | 'decline' | null>(null);
+  // What to ask before booking, for exactly this therapist, date and time.
+  const [question, setQuestion] = useState<(VisitQuestion & { key: string }) | null>(null);
+  const visitKey = `${therapist}|${date}|${time}`;
+  const asked = question?.key === visitKey ? question : null;
+  // Closing the panel while the check runs must not book the visit.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const [confirmDecline, setConfirmDecline] = useState(false);
   const canAct = hasCapability('booking.approve');
   const { data: therapists = [] } = useAssignableTherapists(canAct && canPerformAction('createAppointment'));
@@ -101,7 +116,7 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
     onChanged();
   };
 
-  const accept = async (book: boolean) => {
+  const accept = async (book: boolean, confirmed = false) => {
     if (!choice) return setProblem(CHOOSE_PATIENT);
     if (needsAge) {
       const message = ageDobError(age, dob);
@@ -111,6 +126,19 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
     if (book && (!date || !time)) return setProblem('Choose the date and time of the visit.');
     setProblem(null);
     setSaving(book ? 'book' : 'add');
+    if (book && !confirmed) {
+      const found = await visitQuestion({
+        therapistId: therapist,
+        startISO: localDateTimeInputToISO(`${date}T${time.slice(0, 5)}`),
+        minutes: REQUEST_VISIT_MINUTES,
+      });
+      if (!open.current) return;
+      if (found) {
+        setQuestion({ key: visitKey, ...found });
+        setSaving(null);
+        return;
+      }
+    }
     try {
       await apiClient.post(`/appointment-requests/${detail.id}/approve`, {
         ...(choice === NEW_PATIENT ? { create_new: true } : { patient_id: choice }),
@@ -263,10 +291,20 @@ function Review({ requestId, onClose, onChanged }: { requestId: string; onClose:
           )}
 
           <div className="space-y-2">
-            <Button className="w-full" disabled={!!saving} onClick={() => accept(true)}>
-              {saving === 'book' && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Add patient and book</span>
-            </Button>
+            {asked ? (
+              <AskBeforeSaving
+                lines={asked.lines}
+                confirmLabel={asked.confirmLabel}
+                busy={!!saving}
+                onConfirm={() => accept(true, true)}
+                onBack={() => setQuestion(null)}
+              />
+            ) : (
+              <Button className="w-full" disabled={!!saving} onClick={() => accept(true)}>
+                {saving === 'book' && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Add patient and book</span>
+              </Button>
+            )}
             <Button variant="secondary" className="w-full" disabled={!!saving} onClick={() => accept(false)}>
               {saving === 'add' && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>Add patient only</span>
@@ -355,7 +393,7 @@ function DocumentRow({ requestId, doc }: { requestId: string; doc: FormDocument 
           </div>
         </div>
         {doc.can_open && (
-          <Button type="button" variant="secondary" className="h-9 shrink-0 px-3 text-xs" onClick={open} disabled={busy}>
+          <Button type="button" variant="secondary" className="shrink-0 px-3 text-xs md:h-9" onClick={open} disabled={busy}>
             {isImage ? <Eye className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
             <span>{isImage ? (blob ? 'Hide' : 'View') : 'Download'}</span>
           </Button>

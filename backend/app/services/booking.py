@@ -271,6 +271,17 @@ class BookingService:
             limit=limit,
         )
 
+    async def count_requests(
+        self,
+        clinic_id: UUID,
+        *,
+        status: AppointmentRequestStatus | None = None,
+        search: str | None = None,
+    ) -> int:
+        """How many requests match the filters, over all pages."""
+
+        return await self.request_repository.count_requests(clinic_id=clinic_id, status=status, search=search)
+
     @staticmethod
     def _build_approval_message(
         patient_name: str, scheduled_at: datetime, patient_id: str = ""

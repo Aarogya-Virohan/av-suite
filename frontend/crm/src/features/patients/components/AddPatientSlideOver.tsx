@@ -1,19 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { patientFormSchema, PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { PatientFormValues, toPatientPayload } from '../../../lib/schemas';
+import { formatPersonName } from '../../../lib/person-name';
 import { useCreatePatient, useUploadPatientDocument } from '../api';
 import { Button } from '../../../components/ui/brand';
 import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { nameWithoutExtension } from '../documents';
+import { staffPatientResolver } from '../staffPatientForm';
 import { DocumentPicker, DocumentResults, type PendingDocument } from './NewPatientDocuments';
 import { PatientFormFields } from './PatientFormFields';
 import { PreferredLanguageField } from './PreferredLanguageField';
+import { SamePhoneHint, useSamePhone } from './SamePhoneHint';
 
 interface AddPatientSlideOverProps {
   isOpen: boolean;
@@ -51,9 +53,10 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
     control,
     setValue,
   } = useForm<PatientFormValues>({
-    resolver: zodResolver(patientFormSchema),
+    resolver: staffPatientResolver,
     defaultValues: EMPTY,
   });
+  const samePhone = useSamePhone(useWatch({ control, name: 'phone' }), { enabled: isOpen && !saved });
 
   React.useEffect(() => {
     if (isOpen) {
@@ -84,6 +87,8 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
   };
 
   const onSubmit = async (values: PatientFormValues) => {
+    // Found only now: show it first. The button then says "Save anyway".
+    if (await samePhone.isNews()) return;
     let patient: { id?: string } | undefined;
     try {
       patient = await createPatient.mutateAsync(toPatientPayload(values) as PatientFormValues);
@@ -92,7 +97,7 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
       toast.error(err?.message || 'Failed to create patient');
       return;
     }
-    const name = `${values.first_name} ${values.last_name}`.trim();
+    const name = formatPersonName(null, values.first_name, values.last_name);
     toast.success(`Patient ${name} created successfully`);
     if (!documents.length || !patient?.id) {
       onClose();
@@ -145,13 +150,14 @@ export function AddPatientSlideOver({ isOpen, onClose }: AddPatientSlideOverProp
             genderRowExtra={<PreferredLanguageField control={control} idPrefix="add-patient" />}
           />
           {canUpload && <DocumentPicker value={documents} onChange={setDocuments} />}
+          <SamePhoneHint found={samePhone.found} />
           <div className="flex items-center justify-end gap-3 border-t border-line pt-4">
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={createPatient.isPending || isSubmitting}>
-              {createPatient.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Save Patient</span>
+              {(createPatient.isPending || isSubmitting) && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{samePhone.found.length ? 'Save anyway' : 'Save Patient'}</span>
             </Button>
           </div>
         </form>

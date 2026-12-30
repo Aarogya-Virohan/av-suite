@@ -356,7 +356,7 @@ async def get_patient(
             logger.warning(f"Patient not found: {id} in clinic {clinic_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Patient not found or not in caller's clinic"
+                detail="Patient not found"
             )
 
         await log_event_safely(

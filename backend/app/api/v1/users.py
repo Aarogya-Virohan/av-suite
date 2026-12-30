@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from typing import List
 from uuid import UUID
 import logging
@@ -48,10 +48,11 @@ from app.core.security import get_password_hash_async
 from app.schemas.envelope import ResponseEnvelope
 from app.repositories.user_permission import UserPermissionRepository
 from app.schemas.user_permission import UserPermissionRead, UserPermissionCreate
+from app.models.user_permission import UserPermission
 from app.enums.organization import OrganizationRole
 from app.enums.user import UserRole
 from app.models.organization import OrganizationMembership
-from app.services.credentials import NO_STORE, add_audit, apply_temp_password
+from app.services.credentials import NO_STORE, add_audit, apply_temp_password, end_old_sign_in
 from app.repositories.audit import AuditLogRepository
 from app.services.audit import AuditLogService
 from app.screening.access import check_clinical_grant
@@ -112,6 +113,29 @@ async def list_users(
     return ResponseEnvelope(data=users_data)
 
 
+async def _removed_colleague(db: AsyncSession, clinic_id: UUID, user_id: UUID) -> User | None:
+    """The account behind `user_id`, locked, when it is a former staff member of
+    THIS clinic who works nowhere any more. None in every other case: a member
+    of any workspace, an account made in another clinic, a patient login, or
+    someone with a role in an organization (AV support handles those)."""
+    user = await db.scalar(
+        select(User)
+        .where(User.id == user_id, User.clinic_id == clinic_id, User.role != UserRole.PATIENT)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        return None
+    # Read after the lock, so of two people adding the same email only one gets through.
+    if await db.scalar(select(Membership.id).where(Membership.user_id == user_id).limit(1)):
+        return None
+    if await db.scalar(
+        select(OrganizationMembership.id).where(OrganizationMembership.user_id == user_id).limit(1)
+    ):
+        return None
+    return user
+
+
 @router.post("", response_model=ResponseEnvelope[UserRead], status_code=201, tags=["Users"])
 async def create_user(
     payload: UserCreate,
@@ -126,6 +150,11 @@ async def create_user(
     AUD-01: an email that already has an account (in any clinic) is a 409 with
     no details about that account. Users are never attached across clinics
     from here; multi-clinic staff are a platform action (console / script).
+    BT-C1: the one exception is someone removed from THIS clinic who works nowhere
+    else. The same account comes back (answer: returned = true) with the password,
+    role and access of this request. The stored name stays, because earlier notes
+    are shown under it. Old access rows, sessions and reset links do not come back;
+    two-step sign-in stays on if it was on.
     BE-1: optional `tools` switches on tool checkboxes (needs permissions.edit).
     L-PERM: a new therapist or front desk user starts with the standard access of
     the role; optional `access` switches items away from it (needs permissions.edit).
@@ -156,23 +185,43 @@ async def create_user(
     existing = await db.scalar(
         select(User.id).where(func.lower(User.email) == email.lower())
     )
+    password_hash = await get_password_hash_async(payload.password)
+    returning = None
     if existing is not None:
-        raise HTTPException(status_code=409, detail=_EMAIL_TAKEN)
+        returning = await _removed_colleague(db, clinic_id, existing)
+        if returning is None:
+            raise HTTPException(status_code=409, detail=_EMAIL_TAKEN)
 
     try:
-        new_user = User(
-            clinic_id=clinic_id,
-            email=email,
-            password_hash=await get_password_hash_async(payload.password),
-            first_name=fname or "",
-            last_name=lname or "",
-            phone=payload.phone,
-            role=payload.role,
-            is_active=payload.is_active,
-            # D-049: the admin chose this password, so the staff member must replace it.
-            must_change_password=True,
-        )
-        db.add(new_user)
+        if returning is not None:
+            new_user = returning
+            new_user.password_hash = password_hash
+            new_user.must_change_password = True
+            new_user.token_version = int(new_user.token_version or 0) + 1
+            new_user.role = payload.role
+            new_user.is_active = payload.is_active
+            if payload.phone:
+                new_user.phone = payload.phone
+            await end_old_sign_in(db, new_user.id)
+            await db.execute(
+                delete(UserPermission).where(
+                    UserPermission.user_id == new_user.id, UserPermission.clinic_id == clinic_id
+                )
+            )
+        else:
+            new_user = User(
+                clinic_id=clinic_id,
+                email=email,
+                password_hash=password_hash,
+                first_name=fname or "",
+                last_name=lname or "",
+                phone=payload.phone,
+                role=payload.role,
+                is_active=payload.is_active,
+                # D-049: the admin chose this password, so the staff member must replace it.
+                must_change_password=True,
+            )
+            db.add(new_user)
         await db.flush()
         membership = Membership(user_id=new_user.id, clinic_id=clinic_id, role=payload.role)
         db.add(membership)
@@ -212,6 +261,18 @@ async def create_user(
             )
         rows = await rows_now()
         access_on = [ITEMS[k].label for k, state in access_states(role, rows).items() if state == "on"]
+        audit_details = {
+            "role": role.value,
+            "is_active": bool(new_user.is_active),
+            "tools": [t for t, on in tool_state.items() if on],
+            "access": access_on,
+        }
+        if returning is not None:
+            # Same transaction as the new password: both are saved or neither.
+            add_audit(
+                db, clinic_id=clinic_id, user_id=auth_context.user.id, action="create",
+                entity_id=new_user.id, details={**audit_details, "returned": True},
+            )
         await db.commit()
     except IntegrityError:
         # Concurrent duplicate submission raced on users.email.
@@ -222,13 +283,10 @@ async def create_user(
         raise
     await db.refresh(new_user)
 
-    await log_event_safely(
-        db, clinic_id, auth_context.user.id, "create", "user", new_user.id,
-        {"role": payload.role.value if hasattr(payload.role, "value") else str(payload.role),
-         "is_active": bool(new_user.is_active),
-         "tools": [t for t, on in tool_state.items() if on],
-         "access": access_on},
-    )
+    if returning is None:
+        await log_event_safely(
+            db, clinic_id, auth_context.user.id, "create", "user", new_user.id, audit_details,
+        )
 
     if tool_state != tools_before:
         await _log_tool_change(db, clinic_id, auth_context.user.id, new_user.id, tools_before, tool_state)
@@ -244,6 +302,7 @@ async def create_user(
         "role": payload.role,
         "is_active": new_user.is_active,
         "tools": tool_state,
+        "returned": returning is not None,
         "created_at": new_user.created_at,
         "updated_at": new_user.updated_at
     }

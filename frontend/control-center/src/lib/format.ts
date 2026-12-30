@@ -82,6 +82,8 @@ const ACTION_LABEL: Record<string, string> = {
   'payment.refund_pending': 'Refund accepted by Razorpay',
   'payment.refund_processed': 'Refund done',
   'payment.refund_failed': 'Refund did not go through',
+  'payment.refund_send_again': 'Refund sent again',
+  'payment.refund_dropped': 'Refund not sent any more',
   'payment.auto_debit_stopped': 'Auto-debit stopped',
   'payment.auto_debit_still_running': 'Auto-debit not stopped yet',
   'payment.tools_closed': 'Tools closed after a refund',

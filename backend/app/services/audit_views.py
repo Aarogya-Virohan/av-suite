@@ -308,6 +308,9 @@ async def build_contexts(
         elif entity == "fee_item":
             item = fee_items.get(entity_id)
             record = item.name if item else details.get("name")
+        elif entity == "package":
+            # As it was called at that moment; a deleted package has no row left.
+            record = details.get("name")
         elif entity == "psychosocial_referral_contact":
             contact = contacts.get(entity_id)
             record = contact.name if contact else details.get("name")

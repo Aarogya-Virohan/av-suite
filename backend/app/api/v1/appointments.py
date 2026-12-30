@@ -132,11 +132,19 @@ async def list_appointments(
         end_date=end_date, patient_id=patient_id, therapist_id=effective_therapist_id,
         status=status_filter,
     )
+    cancelled_total = None
+    if status_filter is None:
+        cancelled_total = await service.appointment_repository.count_appointments(
+            clinic_id=clinic.id, scheduled_date=scheduled_date, start_date=start_date,
+            end_date=end_date, patient_id=patient_id, therapist_id=effective_therapist_id,
+            status=AppointmentStatus.CANCELLED,
+        )
     return AppointmentListResponse(
         items=items,
         total=total,
         offset=offset,
         limit=limit,
+        cancelled_total=cancelled_total,
     )
 
 

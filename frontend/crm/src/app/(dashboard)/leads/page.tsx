@@ -1,16 +1,28 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AppShell } from '../../../components/layout/AppShell';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { useAssignableTherapists } from '../../../features/appointments/api';
-import { logLeadExport, useLeads, useLeadsPage, useUpdateLeadStage, useConvertLead } from '../../../features/leads/api';
-import { AgeDobSlideOver } from '../../../features/patients/components/AgeDobSlideOver';
-import type { AgeDobBody } from '../../../features/patients/ageDob';
+import {
+  ALREADY_CONVERTED_CODE,
+  LEADS_QUERY_KEY,
+  logLeadExport,
+  useConvertLead,
+  useLeads,
+  useLeadsPage,
+  useUpdateLeadStage,
+  type ConvertLeadBody,
+} from '../../../features/leads/api';
 import { AddLeadSlideOver } from '../../../features/leads/components/AddLeadSlideOver';
+import { ConvertLeadSlideOver } from '../../../features/leads/components/ConvertLeadSlideOver';
+import { LeadDetailSlideOver } from '../../../features/leads/components/LeadDetailSlideOver';
+import { LoadError } from '../../../features/leads/components/LoadError';
 import { LostReasonSlideOver } from '../../../features/leads/components/LostReasonSlideOver';
 import { lostReasonLabel } from '../../../features/leads/lostReasons';
+import { formatCreated, isActiveLead, isConverted, isLost } from '../../../features/leads/leadView';
 import { Lead, LeadStage } from '../../../types/api';
 import { Plus, UserCheck, Phone, Mail, Search, List, LayoutGrid, CalendarClock, Loader2, Download, BarChart3 } from 'lucide-react';
 import { downloadCsv, leadsToCsv, monthlyLeadCounts } from '../../../features/leads/report';
@@ -21,6 +33,7 @@ import { canAccessModule, hasCapability, usePermissionSubscription } from '../..
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { PaginationBar } from '../../../components/ui/PaginationBar';
 import { cardTable } from '../../../components/ui/card-table';
+import { narrowCards } from '../../../features/leads/narrowCards';
 import {
   Avatar,
   Badge,
@@ -33,6 +46,7 @@ import {
 } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
 import { displayPhone, phoneMatchesQuery } from '../../../lib/phone';
+import { apiErrorCode } from '../../../lib/api-client';
 
 const STAGES: { key: LeadStage; label: string; tone: BadgeTone; dot: string }[] = [
   { key: 'new', label: 'New', tone: 'info', dot: 'bg-info' },
@@ -50,18 +64,7 @@ const STAGE_SELECT: Record<LeadStage, string> = {
   lost: 'border-line bg-slate-100 text-slate-600',
 };
 
-const createdDateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-
-function formatCreated(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : createdDateFormat.format(date);
-}
-
 const sourceLabel = (source: string | null | undefined) => (source ? source.replace(/_/g, ' ') : null);
-
-const isConverted = (lead: Lead) => lead.stage === 'converted' || !!lead.converted_patient_id;
-// A lost lead cannot be converted; move it back to an open stage first (founder feedback, X-1).
-const isLost = (lead: Lead) => lead.stage === 'lost';
 
 const LEAD_LIST: ListStateConfig = {
   sorts: ['created', 'modified', 'name', 'stage', 'source', 'assignee'],
@@ -95,6 +98,10 @@ const LEAD_SORT_OPTIONS = [
   { value: 'assignee', label: 'Assigned to' },
 ];
 
+// A number of the monthly table: in a narrow box it stands under its own label.
+const monthCell =
+  '@max-[560px]:p-0 @max-[560px]:text-left @max-[560px]:before:block @max-[560px]:before:text-[11px] @max-[560px]:before:font-medium @max-[560px]:before:text-muted @max-[560px]:before:content-[attr(data-label)]';
+
 // useSearchParams (sort, filters and page live in the URL) needs a Suspense boundary.
 export default function LeadsPage() {
   return (
@@ -112,7 +119,9 @@ function LeadsPageContent() {
   const canEditLead = hasCapability('leads.edit');
   const canExportLeads = hasCapability('leads.export');
 
-  const { data: leads = [], isLoading } = useLeads(undefined, hasAccess);
+  const allLeads = useLeads(undefined, hasAccess);
+  const { data: leads = [], isPending: isLoading } = allLeads;
+  const queryClient = useQueryClient();
   const updateStage = useUpdateLeadStage();
   const convertLead = useConvertLead();
 
@@ -150,32 +159,50 @@ function LeadsPageContent() {
   // Lead waiting for a lost reason before its stage changes (D-026).
   const [lostLead, setLostLead] = useState<Lead | null>(null);
 
-  // Lead waiting for an age or date of birth before it becomes a patient (CRM batch 2).
+  // Lead waiting for a checked name and an age or date of birth before it becomes a patient (CRM batch 2).
   const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+  // Lead opened to be read, and the version of it that is being edited.
+  const [openLead, setOpenLead] = useState<Lead | null>(null);
+  const [editLead, setEditLead] = useState<Lead | null>(null);
+  // A double click sends once; the state of the button comes one render too late for that.
+  const converting = useRef(false);
 
-  const handleConvert = async (leadId: string, leadName: string, body: AgeDobBody) => {
+  const handleConvert = async (lead: Lead, body: ConvertLeadBody) => {
+    if (converting.current) return;
+    converting.current = true;
     try {
-      await convertLead.mutateAsync({ id: leadId, ...body });
-      toast.success(`Lead ${leadName} converted to Patient successfully!`);
+      await convertLead.mutateAsync({ id: lead.id, ...body });
+      toast.success(`Lead ${lead.name} converted to Patient successfully!`);
       setConvertTarget(null);
     } catch (err: any) {
       console.error(err);
       toast.error(err?.message || 'Failed to convert lead');
+      if (apiErrorCode(err) === ALREADY_CONVERTED_CODE) {
+        // Somebody was faster: show the lead, which leads to the patient.
+        setConvertTarget(null);
+        setOpenLead(lead);
+      }
+    } finally {
+      converting.current = false;
     }
   };
 
-  const handleStageChange = async (leadId: string, newStage: LeadStage) => {
+  const handleStageChange = async (lead: Lead, newStage: LeadStage) => {
     if (newStage === 'lost') {
-      const lead = leads.find((l) => l.id === leadId);
-      if (lead) setLostLead(lead);
+      setLostLead(lead);
+      return;
+    }
+    // Only making the patient converts a lead. The list keeps the old stage until then.
+    if (newStage === 'converted') {
+      setConvertTarget(lead);
       return;
     }
     try {
-      await updateStage.mutateAsync({ id: leadId, stage: newStage });
+      await updateStage.mutateAsync({ id: lead.id, stage: newStage });
       toast.success('Lead stage updated');
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error('Failed to update lead stage');
+      toast.error(err?.message || 'Failed to update lead stage');
     }
   };
 
@@ -203,7 +230,7 @@ function LeadsPageContent() {
         onClick={() => canEditLead && setLostLead(lead)}
         disabled={!canEditLead}
         title={lead.lost_remark || (canEditLead ? 'Edit lost reason' : undefined)}
-        className="mt-1 block max-w-[220px] truncate text-left text-[11.5px] text-muted enabled:cursor-pointer enabled:hover:text-ink enabled:hover:underline"
+        className="mt-1 block max-w-[220px] truncate text-left text-[11.5px] max-md:min-h-10 text-muted enabled:cursor-pointer enabled:hover:text-ink enabled:hover:underline"
       >
         {lostReasonLabel(lead.lost_reason)}
         {lead.lost_remark ? `: ${lead.lost_remark}` : ''}
@@ -212,7 +239,7 @@ function LeadsPageContent() {
       <button
         type="button"
         onClick={() => setLostLead(lead)}
-        className="mt-1 block cursor-pointer text-[11.5px] font-semibold text-grove hover:underline"
+        className="mt-1 block cursor-pointer text-[11.5px] font-semibold text-grove hover:underline max-md:min-h-10"
       >
         Add reason
       </button>
@@ -259,19 +286,24 @@ function LeadsPageContent() {
     count: leads.filter((l) => l.stage === stage.key).length,
   }));
 
+  // "Converted" is a choice only where the Convert button is one; a converted lead still shows it.
+  const stageOptions = (lead: Lead) =>
+    STAGES.filter((s) => s.key !== 'converted' || lead.stage === 'converted' || (canConvertLead && isActiveLead(lead)));
+
   const stageSelect = (lead: Lead, compact = false) => (
     <select
       aria-label={`Stage for ${lead.name}`}
       value={lead.stage}
-      onChange={(e) => handleStageChange(lead.id, e.target.value as LeadStage)}
+      onChange={(e) => handleStageChange(lead, e.target.value as LeadStage)}
       disabled={!canEditLead || isConverted(lead)}
       className={cn(
         'cursor-pointer rounded-lg border font-semibold focus:outline-none focus:ring-2 focus:ring-grove/20 disabled:cursor-not-allowed disabled:opacity-60',
-        compact ? 'h-8 flex-1 px-2 text-[11.5px]' : 'h-9 px-3 text-xs',
+        compact ? 'h-8 min-w-0 flex-1 px-2 text-[11.5px]' : 'h-9 px-3 text-xs',
+        'max-md:h-10',
         STAGE_SELECT[lead.stage] ?? STAGE_SELECT.lost,
       )}
     >
-      {STAGES.map((s) => (
+      {stageOptions(lead).map((s) => (
         <option key={s.key} value={s.key}>
           {s.label}
         </option>
@@ -285,10 +317,22 @@ function LeadsPageContent() {
       className={cn(
         'inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ok-wash font-semibold text-ok transition-colors hover:bg-[#d3eedc]',
         compact ? 'h-8 px-2.5 text-[11.5px]' : 'h-9 px-3 text-xs',
+        'max-md:h-10',
       )}
     >
       <UserCheck className="h-3.5 w-3.5" />
       <span>Convert</span>
+    </button>
+  );
+
+  // The name opens the lead (list and board).
+  const leadName = (lead: Lead, className: string) => (
+    <button
+      type="button"
+      onClick={() => setOpenLead(lead)}
+      className={cn('cursor-pointer text-left font-semibold text-ink [overflow-wrap:anywhere] hover:text-grove hover:underline', className)}
+    >
+      {lead.name.trim() || 'No name'}
     </button>
   );
 
@@ -366,33 +410,33 @@ function LeadsPageContent() {
           )}
         </div>
 
-        {showMonthly && !isLoading && (
+        {showMonthly && allLeads.data && (
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
               <h2 className="font-display text-[15px] font-bold text-ink">Leads by month</h2>
               <span className="text-xs text-muted">Last 6 months, by date added</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-muted">
-                    <th className="px-5 py-2.5">Month</th>
-                    <th className="px-5 py-2.5 text-right">New leads</th>
-                    <th className="px-5 py-2.5 text-right">Converted</th>
-                    <th className="px-5 py-2.5 text-right">Lost</th>
-                    <th className="px-5 py-2.5 text-right">Still open</th>
-                    <th className="px-5 py-2.5 text-right">Conversion</th>
+            <div className="@container">
+              <table role="table" className="w-full text-sm @max-[560px]:block">
+                <thead role="rowgroup" className="@max-[560px]:sr-only">
+                  <tr role="row" className="text-left text-[11px] font-bold uppercase tracking-wider text-muted">
+                    <th role="columnheader" className="px-5 py-2.5">Month</th>
+                    <th role="columnheader" className="px-5 py-2.5 text-right">New leads</th>
+                    <th role="columnheader" className="px-5 py-2.5 text-right">Converted</th>
+                    <th role="columnheader" className="px-5 py-2.5 text-right">Lost</th>
+                    <th role="columnheader" className="px-5 py-2.5 text-right">Still open</th>
+                    <th role="columnheader" className="px-5 py-2.5 text-right">Conversion</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
+                <tbody role="rowgroup" className="divide-y divide-line @max-[560px]:block">
                   {monthlyLeadCounts(leads).map((m) => (
-                    <tr key={m.key}>
-                      <td className="px-5 py-2.5 font-semibold text-ink">{m.label}</td>
-                      <td className="px-5 py-2.5 text-right tabular-nums">{m.total}</td>
-                      <td className="px-5 py-2.5 text-right tabular-nums text-ok">{m.converted}</td>
-                      <td className="px-5 py-2.5 text-right tabular-nums text-danger">{m.lost}</td>
-                      <td className="px-5 py-2.5 text-right tabular-nums">{m.open}</td>
-                      <td className="px-5 py-2.5 text-right tabular-nums text-muted">
+                    <tr key={m.key} role="row" className="@max-[560px]:grid @max-[560px]:grid-cols-3 @max-[560px]:gap-x-3 @max-[560px]:gap-y-2 @max-[560px]:px-5 @max-[560px]:py-3">
+                      <td role="cell" className="px-5 py-2.5 font-semibold text-ink @max-[560px]:col-span-3 @max-[560px]:p-0">{m.label}</td>
+                      <td role="cell" data-label="New leads" className={cn(monthCell, 'px-5 py-2.5 text-right tabular-nums')}>{m.total}</td>
+                      <td role="cell" data-label="Converted" className={cn(monthCell, 'px-5 py-2.5 text-right tabular-nums text-ok')}>{m.converted}</td>
+                      <td role="cell" data-label="Lost" className={cn(monthCell, 'px-5 py-2.5 text-right tabular-nums text-danger')}>{m.lost}</td>
+                      <td role="cell" data-label="Still open" className={cn(monthCell, 'px-5 py-2.5 text-right tabular-nums')}>{m.open}</td>
+                      <td role="cell" data-label="Conversion" className={cn(monthCell, 'px-5 py-2.5 text-right tabular-nums text-muted')}>
                         {m.total ? `${Math.round((m.converted / m.total) * 100)}%` : '-'}
                       </td>
                     </tr>
@@ -403,9 +447,14 @@ function LeadsPageContent() {
           </Card>
         )}
 
-        {(viewMode === 'list' ? pageQuery.isLoading : isLoading) ? (
+        {/* An error with older rows on the screen keeps the rows; without any it is said, never shown as "no leads". */}
+        {(viewMode === 'list' ? pageQuery.isPending : isLoading) ? (
           <Card className="flex h-64 items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-grove" aria-label="Loading leads" />
+          </Card>
+        ) : viewMode === 'kanban' && !allLeads.data ? (
+          <Card>
+            <LoadError what="leads" onRetry={() => allLeads.refetch()} retrying={allLeads.isFetching} />
           </Card>
         ) : viewMode === 'list' ? (
           /* List View (Default) */
@@ -434,13 +483,16 @@ function LeadsPageContent() {
                   allLabel="All sources"
                   onChange={(v) => list.update({ filters: { source: v } })}
                 />
-                <FilterSelect
-                  label="Assigned to"
-                  value={listState.filters.assigned_to ?? ''}
-                  options={assignees.map((t) => ({ value: t.id, label: t.name }))}
-                  allLabel="Everyone"
-                  onChange={(v) => list.update({ filters: { assigned_to: v } })}
-                />
+                {/* Without staff names (no Appointments access) there is nothing to choose. */}
+                {assignees.length > 0 && (
+                  <FilterSelect
+                    label="Assigned to"
+                    value={listState.filters.assigned_to ?? ''}
+                    options={assignees.map((t) => ({ value: t.id, label: t.name }))}
+                    allLabel="Everyone"
+                    onChange={(v) => list.update({ filters: { assigned_to: v } })}
+                  />
+                )}
                 <DateRangeFilter
                   label="Created"
                   from={listState.filters.start_date ?? ''}
@@ -449,35 +501,48 @@ function LeadsPageContent() {
                 />
               </ListToolbar>
             </div>
-            <div className="overflow-x-auto">
-              <table role="table" className={cn('w-full border-collapse text-left', cardTable.table)}>
-                <thead role="rowgroup" className={cardTable.thead}>
+            <div className="@container overflow-x-auto">
+              <table role="table" className={cn('w-full border-collapse text-left', cardTable.table, narrowCards.table)}>
+                <thead role="rowgroup" className={cn(cardTable.thead, narrowCards.thead)}>
                   <tr role="row" className="border-b border-line bg-canvas/60 dark:border-slate-800 dark:bg-slate-950">
                     {['Lead', 'Contact', 'Source', 'Stage'].map((h) => (
-                      <th key={h} role="columnheader" className="px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      <th key={h} role="columnheader" className="px-5 py-3 @max-[860px]:px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                         {h}
                       </th>
                     ))}
-                    <th role="columnheader" className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                    <th role="columnheader" className="px-5 py-3 @max-[860px]:px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody role="rowgroup" className={cn('divide-y divide-line-soft dark:divide-slate-800', cardTable.tbody)}>
-                  {pageLeads.length === 0 ? (
-                    <tr role="row" className={cardTable.messageRow}>
-                      <td role="cell" colSpan={5} className={cn('px-5 py-12 text-center text-sm text-muted', cardTable.messageCell)}>
+                <tbody role="rowgroup" className={cn('divide-y divide-line-soft dark:divide-slate-800', cardTable.tbody, narrowCards.tbody)}>
+                  {!pageQuery.data ? (
+                    <tr role="row" className={cn(cardTable.messageRow, narrowCards.messageRow)}>
+                      <td role="cell" colSpan={5} className={cn(cardTable.messageCell, narrowCards.messageCell)}>
+                        <LoadError
+                          what="leads"
+                          retrying={pageQuery.isFetching}
+                          onRetry={() => {
+                            pageQuery.refetch();
+                            if (allLeads.isError) allLeads.refetch();
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ) : pageLeads.length === 0 ? (
+                    <tr role="row" className={cn(cardTable.messageRow, narrowCards.messageRow)}>
+                      <td role="cell" colSpan={5} className={cn('px-5 py-12 text-center text-sm text-muted', cardTable.messageCell, narrowCards.messageCell)}>
                         No leads found matching your search or filters.
                       </td>
                     </tr>
                   ) : (
                     pageLeads.map((lead) => (
-                      <tr key={lead.id} role="row" className={cardTable.row}>
-                        <td role="cell" className={cn('px-5 py-3.5', cardTable.cell)}>
-                          <div className={cn('flex items-center gap-3', cardTable.value)}>
+                      <tr key={lead.id} role="row" className={cn(cardTable.row, narrowCards.row)}>
+                        <td role="cell" className={cn('px-5 py-3.5 @max-[860px]:px-3', cardTable.cell, narrowCards.cell)}>
+                          <div className={cn('flex items-center gap-3', cardTable.value, narrowCards.value)}>
                             <Avatar name={lead.name} size={36} />
                             <div>
-                              <p className="text-sm font-semibold text-ink">{lead.name}</p>
+                              {leadName(lead, 'text-sm max-md:-my-1.5 max-md:min-h-10')}
                               <div className="mt-0.5 flex items-center gap-1 text-xs text-muted">
                                 <CalendarClock className="h-3 w-3" />
                                 <span>{formatCreated(lead.created_at)}</span>
@@ -485,8 +550,8 @@ function LeadsPageContent() {
                             </div>
                           </div>
                         </td>
-                        <td role="cell" data-label="Contact" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
-                          <div className={cn('space-y-1 text-sm text-ink-2', cardTable.value)}>
+                        <td role="cell" data-label="Contact" className={cn('px-5 py-3.5 @max-[860px]:px-3', cardTable.cell, cardTable.cellLabel, narrowCards.cell, narrowCards.cellLabel)}>
+                          <div className={cn('space-y-1 text-sm text-ink-2', cardTable.value, narrowCards.value)}>
                             <div className="flex items-center gap-2">
                               <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                               <span className="whitespace-nowrap tabular-nums">{displayPhone(lead.phone)}</span>
@@ -494,26 +559,26 @@ function LeadsPageContent() {
                             {lead.email && (
                               <div className="flex items-center gap-2">
                                 <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                <span>{lead.email}</span>
+                                <span className="[overflow-wrap:anywhere]">{lead.email}</span>
                               </div>
                             )}
                           </div>
                         </td>
-                        <td role="cell" data-label="Source" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
-                          <div className={cardTable.value}>
+                        <td role="cell" data-label="Source" className={cn('px-5 py-3.5 @max-[860px]:px-3', cardTable.cell, cardTable.cellLabel, narrowCards.cell, narrowCards.cellLabel)}>
+                          <div className={cn(cardTable.value, narrowCards.value)}>
                             <Badge tone="neutral" className="capitalize">
                               {sourceLabel(lead.source) || 'Unknown'}
                             </Badge>
                           </div>
                         </td>
-                        <td role="cell" data-label="Stage" className={cn('px-5 py-3.5', cardTable.cell, cardTable.cellLabel)}>
-                          <div className={cardTable.value}>
+                        <td role="cell" data-label="Stage" className={cn('px-5 py-3.5 @max-[860px]:px-3', cardTable.cell, cardTable.cellLabel, narrowCards.cell, narrowCards.cellLabel)}>
+                          <div className={cn(cardTable.value, narrowCards.value)}>
                             {stageSelect(lead)}
                             {lostReasonNote(lead)}
                           </div>
                         </td>
-                        <td role="cell" className={cn('px-5 py-3.5 text-right', cardTable.cell)}>
-                          <div className={cn(cardTable.value, 'max-md:text-left')}>
+                        <td role="cell" className={cn('px-5 py-3.5 @max-[860px]:px-3 text-right', cardTable.cell, narrowCards.cell)}>
+                          <div className={cn(cardTable.value, narrowCards.value, 'max-md:text-left @max-[780px]:text-left')}>
                           {isLost(lead) ? (
                             <span className="text-xs text-muted">Lost</span>
                           ) : !isConverted(lead) ? (
@@ -533,13 +598,15 @@ function LeadsPageContent() {
                 </tbody>
               </table>
             </div>
-            <PaginationBar
-              page={listState.page}
-              pageSize={listState.size}
-              total={pageQuery.data?.total ?? 0}
-              onPageChange={(page) => list.update({ page })}
-              onPageSizeChange={(size) => list.update({ size })}
-            />
+            {pageQuery.data && (
+              <PaginationBar
+                page={listState.page}
+                pageSize={listState.size}
+                total={pageQuery.data.total}
+                onPageChange={(page) => list.update({ page })}
+                onPageSizeChange={(size) => list.update({ size })}
+              />
+            )}
           </Card>
         ) : (
           /* Kanban View */
@@ -549,7 +616,7 @@ function LeadsPageContent() {
               return (
                 <div
                   key={stage.key}
-                  className="flex min-h-[500px] min-w-[280px] flex-shrink-0 snap-start flex-col space-y-3 rounded-2xl border border-line bg-canvas p-3 sm:min-w-[300px] dark:border-slate-800 dark:bg-slate-900/50"
+                  className="flex min-h-[500px] w-[calc(100%-1.5rem)] max-w-[300px] flex-shrink-0 snap-start flex-col space-y-3 rounded-2xl border border-line bg-canvas p-3 sm:w-[300px] dark:border-slate-800 dark:bg-slate-900/50"
                 >
                   <div className="flex items-center justify-between px-1 pb-1">
                     <div className="flex items-center gap-2.5">
@@ -572,7 +639,7 @@ function LeadsPageContent() {
                           <div className="flex items-start gap-3">
                             <Avatar name={lead.name} size={32} />
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold leading-tight text-ink">{lead.name}</p>
+                              {leadName(lead, 'text-sm leading-tight max-md:-my-1.5 max-md:min-h-10')}
                               <p className="mt-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
                                 {sourceLabel(lead.source) || 'Unknown Source'}
                               </p>
@@ -585,9 +652,9 @@ function LeadsPageContent() {
                               <span className="font-medium tabular-nums">{displayPhone(lead.phone)}</span>
                             </div>
                             {lead.email && (
-                              <div className="flex items-center gap-2 truncate">
+                              <div className="flex items-center gap-2">
                                 <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                <span className="truncate">{lead.email}</span>
+                                <span className="min-w-0 [overflow-wrap:anywhere]">{lead.email}</span>
                               </div>
                             )}
                           </div>
@@ -615,15 +682,41 @@ function LeadsPageContent() {
           onClose={() => setLostLead(null)}
           onSave={handleLostSave}
         />
-        <AgeDobSlideOver
-          isOpen={!!convertTarget}
-          title="Convert to patient"
-          subtitle={convertTarget?.name}
-          confirmLabel="Convert to patient"
-          saving={convertLead.isPending}
-          onClose={() => setConvertTarget(null)}
-          onConfirm={(body) => convertTarget && handleConvert(convertTarget.id, convertTarget.name, body)}
-        />
+        {convertTarget && (
+          <ConvertLeadSlideOver
+            key={convertTarget.id}
+            lead={convertTarget}
+            saving={convertLead.isPending}
+            onClose={() => setConvertTarget(null)}
+            onConfirm={(body) => handleConvert(convertTarget, body)}
+          />
+        )}
+        {openLead && !editLead && (
+          <LeadDetailSlideOver
+            row={openLead}
+            assigneeName={assignees.find((t) => t.id === openLead.assigned_to)?.name}
+            canEdit={canEditLead}
+            canConvert={canConvertLead}
+            canOpenPatient={canAccessModule('patients')}
+            onClose={() => setOpenLead(null)}
+            onEdit={setEditLead}
+            onConvert={(lead) => {
+              setOpenLead(null);
+              setConvertTarget(lead);
+            }}
+          />
+        )}
+        {editLead && (
+          <AddLeadSlideOver
+            isOpen
+            lead={editLead}
+            onClose={() => setEditLead(null)}
+            onShowNewVersion={() => {
+              setEditLead(null);
+              void queryClient.invalidateQueries({ queryKey: LEADS_QUERY_KEY });
+            }}
+          />
+        )}
       </div>
     </AppShell>
   );

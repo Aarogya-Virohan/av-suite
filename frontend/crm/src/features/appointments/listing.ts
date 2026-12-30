@@ -1,4 +1,5 @@
 import type { Appointment } from '../../types/api';
+import { clinicToday } from '../../lib/datetime';
 
 /*
  * Appointment lists are filtered, ordered and counted by the server (D-028).
@@ -66,6 +67,13 @@ export function appointmentListQuery(opts: {
   return { start_date: opts.today, status, ...picked, order: opts.order ?? 'asc', offset, limit: pageSize };
 }
 
+/** "5 appointments", cancelled ones named apart: "4 appointments, 1 cancelled". */
+export function countLabel(total: number, cancelled = 0): string {
+  const active = Math.max(0, total - cancelled);
+  const text = `${active} ${active === 1 ? 'appointment' : 'appointments'}`;
+  return cancelled > 0 ? `${text}, ${cancelled} cancelled` : text;
+}
+
 /** "1-50 of 523" text and page count for the pager. */
 export function pageInfo(page: number, pageSize: number, total: number, shown: number) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -95,16 +103,25 @@ export function orderForDashboard(lists: Appointment[][], now: number = Date.now
  * start times against the existing appointment's length only, so a long new
  * visit that began before another one was not caught.
  */
-export function overlapsExisting(
-  existing: Pick<Appointment, 'therapist_id' | 'status' | 'scheduled_at' | 'duration_minutes'>[],
+export function overlapsExisting(existing: VisitTime[], therapistId: string, startISO: string, durationMinutes: number): boolean {
+  return overlapping(existing, therapistId, startISO, durationMinutes).length > 0;
+}
+
+type VisitTime = Pick<Appointment, 'therapist_id' | 'status' | 'scheduled_at' | 'duration_minutes'> & { id?: string };
+
+/** The visits that make overlapsExisting true. `exceptId` is the visit being moved. */
+export function overlapping<T extends VisitTime>(
+  existing: T[],
   therapistId: string,
   startISO: string,
   durationMinutes: number,
-): boolean {
+  exceptId?: string,
+): T[] {
   const start = new Date(startISO).getTime();
-  if (!therapistId || Number.isNaN(start)) return false;
+  if (!therapistId || Number.isNaN(start)) return [];
   const end = start + Math.max(1, durationMinutes || 30) * 60_000;
-  return existing.some((apt) => {
+  return existing.filter((apt) => {
+    if (exceptId && apt.id === exceptId) return false;
     if (apt.therapist_id !== therapistId || apt.status === 'cancelled' || apt.status === 'no_show') return false;
     const s = new Date(apt.scheduled_at).getTime();
     const e = s + Math.max(1, apt.duration_minutes || 30) * 60_000;
@@ -112,11 +129,13 @@ export function overlapsExisting(
   });
 }
 
-/** "1 Nov", or "25 Jan 2025" when the year is not the current one. */
+/** "1 Nov" (the day in India), or "25 Jan 2025" when the year is not the current one. */
 export function appointmentDayLabel(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  const sameYear = date.getFullYear() === now.getFullYear();
+  // India day and year, whatever zone the device is set to.
+  const sameYear = clinicToday(date).slice(0, 4) === clinicToday(now).slice(0, 4);
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: 'numeric',
     month: 'short',
     ...(sameYear ? {} : { year: 'numeric' }),

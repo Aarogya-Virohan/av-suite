@@ -55,12 +55,11 @@ export function usePriorityContacts(enabled: boolean) {
   });
 }
 
+/** "30 Dec, 06:00 PM", India time. */
 export function formatPriorityTime(iso: string): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  }).format(new Date(iso));
+  const at = new Date(iso);
+  const timeZone = 'Asia/Kolkata';
+  const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone }).format(at);
+  const time = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone }).format(at);
+  return `${day}, ${time}`;
 }

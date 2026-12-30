@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
+
+from app.core.timezone import CLINIC_TZ
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import InvoiceRepository
 from app.repositories.document import PatientDocumentRepository
@@ -68,16 +72,73 @@ class RecycleBinService:
             raise RecycleBinError(f"Unsupported resource type '{raw_type}'. Supported types: patient, lead, appointment, invoice, document.")
         return mapping[normalized]
 
+    @staticmethod
+    def _appointment_title(scheduled_at: datetime | None) -> str:
+        """Day and time in India, as on every other screen; never the id."""
+
+        if scheduled_at is None:
+            return "Appointment"
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        local = scheduled_at.astimezone(CLINIC_TZ)
+        return f"Appointment on {local.day} {local:%b %Y, %I:%M %p}"
+
+    async def _newest_deleted(self, repository: Any, clinic_id: UUID, limit: int) -> list[Any]:
+        """The `limit` rows of this clinic that were deleted last, newest first."""
+
+        model = repository.model
+        statement = (
+            select(model)
+            .where(model.deleted_at.isnot(None), model.clinic_id == clinic_id)
+            .order_by(model.deleted_at.desc(), model.id.desc())
+            .limit(limit)
+        )
+        return list((await repository.session.scalars(statement)).all())
+
+    async def count_deleted(self, clinic_id: UUID, resource_type: str | None = None) -> int:
+        """How many items the recycle bin holds, whatever the page size."""
+
+        repositories = {
+            "patient": self.patient_repository,
+            "lead": self.lead_repository,
+            "appointment": self.appointment_repository,
+            "invoice": self.invoice_repository,
+            "document": self.document_repository,
+        }
+        if resource_type:
+            target = self._normalize_resource_type(resource_type)
+            repositories = {target: repositories[target]}
+        total = 0
+        for repository in repositories.values():
+            model = repository.model
+            total += await repository.session.scalar(
+                select(func.count())
+                .select_from(model)
+                .where(model.deleted_at.isnot(None), model.clinic_id == clinic_id)
+            ) or 0
+        return total
+
     async def list_deleted(
-        self, clinic_id: UUID, resource_type: str | None = None, *, show_clinical: bool = False
+        self,
+        clinic_id: UUID,
+        resource_type: str | None = None,
+        *,
+        show_clinical: bool = False,
+        offset: int = 0,
+        limit: int | None = None,
     ) -> list[RecycleBinItemResponse]:
-        """List soft-deleted items across all or specified resources for the clinic."""
+        """List soft-deleted items across all or specified resources, newest first.
+
+        With `limit`, one page of the whole list. Without it (an old browser
+        tab), the newest 100 of each kind, as before."""
+
+        newest = 100 if limit is None else offset + limit
 
         items: list[RecycleBinItemResponse] = []
         target_type = self._normalize_resource_type(resource_type) if resource_type else None
 
         if target_type is None or target_type == "patient":
-            patients = await self.patient_repository.list_deleted(clinic_id=clinic_id)
+            patients = await self._newest_deleted(self.patient_repository, clinic_id, newest)
             for p in patients:
                 if p.deleted_at is not None:
                     items.append(
@@ -91,7 +152,7 @@ class RecycleBinService:
                     )
 
         if target_type is None or target_type == "lead":
-            leads = await self.lead_repository.list_deleted(clinic_id=clinic_id)
+            leads = await self._newest_deleted(self.lead_repository, clinic_id, newest)
             for l_item in leads:
                 if l_item.deleted_at is not None:
                     items.append(
@@ -105,21 +166,21 @@ class RecycleBinService:
                     )
 
         if target_type is None or target_type == "appointment":
-            appts = await self.appointment_repository.list_deleted(clinic_id=clinic_id)
+            appts = await self._newest_deleted(self.appointment_repository, clinic_id, newest)
             for appt in appts:
                 if appt.deleted_at is not None:
                     items.append(
                         RecycleBinItemResponse(
                             id=appt.id,
                             resource_type="appointment",
-                            title=f"Appointment {appt.id}",
+                            title=self._appointment_title(appt.scheduled_at),
                             deleted_at=appt.deleted_at,
                             deleted_by=appt.deleted_by,
                         )
                     )
 
         if target_type is None or target_type == "invoice":
-            invoices = await self.invoice_repository.list_deleted(clinic_id=clinic_id)
+            invoices = await self._newest_deleted(self.invoice_repository, clinic_id, newest)
             for inv in invoices:
                 if inv.deleted_at is not None:
                     items.append(
@@ -133,7 +194,7 @@ class RecycleBinService:
                     )
 
         if target_type is None or target_type == "document":
-            docs = await self.document_repository.list_deleted(clinic_id=clinic_id)
+            docs = await self._newest_deleted(self.document_repository, clinic_id, newest)
             for doc in docs:
                 if doc.deleted_at is not None:
                     items.append(
@@ -146,8 +207,9 @@ class RecycleBinService:
                         )
                     )
 
-        items.sort(key=lambda x: x.deleted_at, reverse=True)
-        return items
+        # The id breaks ties, so pages never repeat or skip an item.
+        items.sort(key=lambda x: (x.deleted_at, x.id), reverse=True)
+        return items if limit is None else items[offset : offset + limit]
 
     async def restore_resource(
         self, clinic_id: UUID, resource_type: str, id: UUID

@@ -106,6 +106,9 @@ class UserRead(UserBase):
     must_change_password: bool = False
     # The clinic owner (services/clinic_owner.clinic_owner_id).
     is_owner: bool = False
+    # POST /users only: the email belonged to someone removed from this clinic
+    # earlier, and that account is back (name and earlier records unchanged).
+    returned: bool = False
     created_at: datetime
     updated_at: datetime
 
