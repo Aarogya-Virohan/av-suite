@@ -6,7 +6,8 @@ import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { SlideOver } from '../../../components/ui/SlideOver';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { useUsers, useCreateUser } from '../../../features/users/api';
+import { addedMessage, useUsers, useCreateUser } from '../../../features/users/api';
+import { LoadError } from '../../../features/settings/components/LoadError';
 import { User } from '../../../types/api';
 import { Plus, Mail, Phone } from 'lucide-react';
 import { toast } from 'sonner';
@@ -53,7 +54,7 @@ export default function TherapistsPage() {
     }
 
     try {
-      await createUser.mutateAsync({
+      const created = await createUser.mutateAsync({
         first_name: firstName,
         last_name: lastName,
         email,
@@ -62,7 +63,11 @@ export default function TherapistsPage() {
         role: 'therapist',
         is_active: true,
       });
-      toast.success(`Therapist ${firstName} ${lastName} created successfully!`);
+      const message = addedMessage(created, `${firstName.trim()} ${lastName.trim()}`);
+      toast.success(
+        created?.returned ? message.text : `Therapist ${firstName} ${lastName} created successfully!`,
+        message.stay ? { duration: Infinity, closeButton: true } : undefined,
+      );
       setIsSlideOpen(false);
       setFirstName('');
       setLastName('');
