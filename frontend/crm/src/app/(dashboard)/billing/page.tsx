@@ -19,10 +19,14 @@ import { toast } from 'sonner';
 import { CreateInvoiceSlideOver } from '../../../features/billing/components/CreateInvoiceSlideOver';
 import { RecordPaymentSlideOver } from '../../../features/billing/components/RecordPaymentSlideOver';
 import { InvoicePreviewModal } from '../../../features/billing/components/InvoicePreviewModal';
+import { PackageSlideOver } from '../../../features/billing/components/PackageSlideOver';
+import { LoadError, loadFailed } from '../../../features/billing/components/LoadError';
+import { formatDayTime, hasReceipt, invoiceStatusLabel, invoiceStatusQuery } from '../../../features/billing/labels';
 import { Invoice, Payment, Package, InvoiceStatus } from '../../../types/api';
-import { Plus, CreditCard, FileText, Package as PackageIcon, Eye, Printer, Ban, Undo2 } from 'lucide-react';
+import { Plus, CreditCard, FileText, Package as PackageIcon, Eye, Printer, Ban, Undo2, Pencil } from 'lucide-react';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
+import { ClampedName } from '../../../components/ui/ClampedName';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { cn } from '../../../lib/cn';
@@ -44,22 +48,8 @@ const INVOICE_TONE: Record<InvoiceStatus, BadgeTone> = {
   cancelled: 'neutral',
 };
 
-const paymentDateFormat = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-function formatPaymentDate(value: string | null | undefined) {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : paymentDateFormat.format(date);
-}
-
 const SMALL_ACTION =
-  'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors';
+  'inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors';
 
 const PAGE_SIZES = [5, 10, 25, 50, 75] as const;
 
@@ -89,7 +79,6 @@ const INVOICE_SORT_OPTIONS = [
 ];
 const INVOICE_STATUS_OPTIONS = [
   { value: 'draft', label: 'Draft' },
-  { value: 'issued', label: 'Issued' },
   { value: 'unpaid', label: 'Unpaid' },
   { value: 'partial', label: 'Partly paid' },
   { value: 'paid', label: 'Paid' },
@@ -132,10 +121,22 @@ const PAYMENT_METHOD_OPTIONS = [
 ];
 const PAYMENT_STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending' },
-  { value: 'completed', label: 'Completed' },
+  { value: 'completed', label: 'Received' },
   { value: 'voided', label: 'Voided' },
   { value: 'refunded', label: 'Refunded' },
 ];
+
+const METHOD_LABEL: Record<string, string> = Object.fromEntries(PAYMENT_METHOD_OPTIONS.map((o) => [o.value, o.label]));
+
+/** Avatar and name. On a computer a long name takes the room that is left (two lines, full name in the tooltip); on a phone or tablet, without a tooltip, it is written out. */
+function PatientCell({ name }: { name: string }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <Avatar name={name} size={30} />
+      <ClampedName name={name} className="font-medium text-ink md:min-w-26 max-lg:[&>span]:line-clamp-none" />
+    </div>
+  );
+}
 
 const TAB_KEYS = ['invoices', 'payments', 'packages'] as const;
 
@@ -161,6 +162,8 @@ function BillingPageContent() {
   const canRecordPayment = hasCapability('payments.record');
   // CRM-4: cancel = invoices.edit, void = payments.delete (same as the server).
   const canCancelInvoice = hasCapability('invoices.edit');
+  const canAddPackage = hasCapability('packages.create');
+  const canEditPackage = hasCapability('packages.edit');
   const canVoidPayment = hasCapability('payments.delete');
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
   const [voidTarget, setVoidTarget] = useState<Payment | null>(null);
@@ -192,6 +195,7 @@ function BillingPageContent() {
 
   const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [editingPackage, setEditingPackage] = useState<Package | 'new' | null>(null);
 
   // Preview Modal state
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
@@ -231,7 +235,7 @@ function BillingPageContent() {
       search: invList.state.q,
       sort: invList.state.sort,
       order: invList.state.order,
-      filters: invList.state.filters,
+      filters: { ...invList.state.filters, ...invoiceStatusQuery(invList.state.filters.status) },
     },
     canViewInvoices,
   );
@@ -250,18 +254,20 @@ function BillingPageContent() {
   const payments = paymentsQuery.data?.items ?? [];
   const isLoadingInvoices = invoicesQuery.isLoading;
   const isLoadingPayments = paymentsQuery.isLoading;
-  const { data: invoiceTotal = 0 } = useBillingTotal('invoices', canViewInvoices);
-  const { data: paymentTotal = 0 } = useBillingTotal('payments', canViewPayments);
-  const { data: packages = [], isLoading: isLoadingPackages } = usePackages(canViewPackages);
+  const { data: invoiceTotal } = useBillingTotal('invoices', canViewInvoices);
+  const { data: paymentTotal } = useBillingTotal('payments', canViewPayments);
+  const packagesQuery = usePackages(canViewPackages);
+  const packages = packagesQuery.data ?? [];
   // Names come with each invoice and payment from the API, so every row has
   // one (this replaced the first-100-patients lookup, Decisions.md L-8).
   const getPatientName = (row: { patient_id: string; patient_name?: string | null }) =>
     row.patient_name?.trim() || 'Unnamed patient';
 
-  const counts: Record<TabKey, number> = {
+  // Not known (yet): a dash, never a 0 that looks like a real number.
+  const counts: Record<TabKey, number | undefined> = {
     invoices: invoiceTotal,
     payments: paymentTotal,
-    packages: packages.length,
+    packages: packagesQuery.data?.length,
   };
 
   if (!isAllowed) {
@@ -279,15 +285,7 @@ function BillingPageContent() {
       key: 'patient',
       header: 'Patient',
       sortKey: 'patient',
-      render: (inv) => {
-        const name = getPatientName(inv);
-        return (
-          <div className="flex items-center gap-2.5">
-            <Avatar name={name} size={30} />
-            <span className="whitespace-nowrap font-medium text-ink">{name}</span>
-          </div>
-        );
-      },
+      render: (inv) => <PatientCell name={getPatientName(inv)} />,
     },
     {
       key: 'total_amount',
@@ -306,8 +304,8 @@ function BillingPageContent() {
       header: 'Status',
       sortKey: 'status',
       render: (inv) => (
-        <Badge tone={INVOICE_TONE[inv.status] ?? 'neutral'} className={cn('capitalize', inv.status === 'cancelled' && 'line-through')}>
-          {inv.status}
+        <Badge tone={INVOICE_TONE[inv.status] ?? 'neutral'} className={cn('whitespace-nowrap', inv.status === 'cancelled' && 'line-through')}>
+          {invoiceStatusLabel(inv.status)}
         </Badge>
       ),
     },
@@ -323,7 +321,7 @@ function BillingPageContent() {
             <Eye className="h-3.5 w-3.5" />
             <span>Invoice</span>
           </button>
-          {(inv.status === 'paid' || inv.status === 'partial') && (
+          {hasReceipt(inv) && (
             <button
               onClick={() => openPreview(inv, 'receipt')}
               className={cn(SMALL_ACTION, 'bg-ok-wash text-ok hover:bg-[#d3eedc]')}
@@ -367,15 +365,7 @@ function BillingPageContent() {
       key: 'patient',
       header: 'Patient',
       sortKey: 'patient',
-      render: (p) => {
-        const name = getPatientName(p);
-        return (
-          <div className="flex items-center gap-2.5">
-            <Avatar name={name} size={30} />
-            <span className="whitespace-nowrap font-medium text-ink">{name}</span>
-          </div>
-        );
-      },
+      render: (p) => <PatientCell name={getPatientName(p)} />,
     },
     {
       key: 'amount',
@@ -388,8 +378,8 @@ function BillingPageContent() {
       header: 'Method',
       sortKey: 'method',
       render: (p) => (
-        <Badge tone="active" className="uppercase">
-          {p.payment_method}
+        <Badge tone="active" className="whitespace-nowrap uppercase">
+          {METHOD_LABEL[p.payment_method] ?? p.payment_method}
         </Badge>
       ),
     },
@@ -397,7 +387,7 @@ function BillingPageContent() {
       key: 'payment_date',
       header: 'Date',
       sortKey: 'payment_date',
-      render: (p) => <span className="whitespace-nowrap tabular-nums">{formatPaymentDate(p.payment_date)}</span>,
+      render: (p) => <span className="whitespace-nowrap tabular-nums">{formatDayTime(p.payment_date)}</span>,
     },
     {
       key: 'status',
@@ -438,11 +428,41 @@ function BillingPageContent() {
   }
 
   const packageColumns: Column<Package>[] = [
-    { key: 'name', header: 'Package', render: (pkg) => <span className="font-semibold text-ink">{pkg.name}</span> },
-    { key: 'total_sessions', header: 'Sessions', render: (pkg) => `${pkg.total_sessions} sessions` },
+    { key: 'name', header: 'Package', render: (pkg) => (
+        <div className="space-y-1">
+          <p className="min-w-20 font-semibold text-ink [overflow-wrap:anywhere]">{pkg.name}</p>
+          {pkg.status !== 'active' && <Badge tone="neutral">Not offered</Badge>}
+        </div>
+      ) },
+    {
+      key: 'total_sessions',
+      header: 'Sessions',
+      render: (pkg) => (
+        <div className="whitespace-nowrap">
+          <p>{pkg.total_sessions} sessions</p>
+          <p className="text-xs text-muted">valid {pkg.validity_days} days</p>
+        </div>
+      ),
+    },
     { key: 'price', header: 'Price', render: (pkg) => <span className="font-semibold tabular-nums text-ink">{money(pkg.price)}</span> },
-    { key: 'validity_days', header: 'Validity', render: (pkg) => `${pkg.validity_days} days` },
   ];
+  if (canEditPackage) {
+    packageColumns.push({
+      key: 'actions',
+      header: 'Actions',
+      render: (pkg) => (
+        <button
+          type="button"
+          onClick={() => setEditingPackage(pkg)}
+          aria-label={`Edit ${pkg.name}`}
+          className={cn(SMALL_ACTION, 'border border-line bg-card text-ink-2 hover:bg-canvas')}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          <span>Edit</span>
+        </button>
+      ),
+    });
+  }
 
   return (
     <AppShell>
@@ -451,20 +471,20 @@ function BillingPageContent() {
           title="Billing & Invoices"
           subtitle="Manage patient billing, payments, and packages catalog"
           actions={
-            <>
+            <div className="flex flex-wrap items-center gap-2.5">
               {canRecordPayment && (
-                <Button variant="secondary" onClick={() => setIsPaymentOpen(true)}>
+                <Button variant="secondary" className="whitespace-nowrap max-sm:gap-1.5 max-sm:px-3" onClick={() => setIsPaymentOpen(true)}>
                   <CreditCard className="h-4 w-4 text-grove" />
                   <span>Record Payment</span>
                 </Button>
               )}
               {canCreateInvoice && (
-                <Button onClick={() => setIsInvoiceOpen(true)}>
+                <Button className="whitespace-nowrap max-sm:gap-1.5 max-sm:px-3" onClick={() => setIsInvoiceOpen(true)}>
                   <Plus className="h-4 w-4" />
                   <span>Create Invoice</span>
                 </Button>
               )}
-            </>
+            </div>
           }
         />
 
@@ -479,7 +499,7 @@ function BillingPageContent() {
               >
                 {tab.label}
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted">
-                  {counts[tab.key]}
+                  {counts[tab.key] ?? '–'}
                 </span>
               </SegmentTab>
             ))}
@@ -500,7 +520,8 @@ function BillingPageContent() {
               />
               <FilterSelect
                 label="Status"
-                value={invList.state.filters.status ?? ''}
+                // An old link may still say "issued"; it is the same choice now.
+                value={invList.state.filters.status === 'issued' ? 'unpaid' : invList.state.filters.status ?? ''}
                 options={INVOICE_STATUS_OPTIONS}
                 allLabel="All statuses"
                 onChange={(v) => invList.update({ filters: { status: v } })}
@@ -512,11 +533,14 @@ function BillingPageContent() {
                 onChange={(r) => invList.update({ filters: { start_date: r.from, end_date: r.to } })}
               />
             </ListToolbar>
+            {loadFailed(invoicesQuery) ? (
+              <LoadError things="invoices" onRetry={invoicesQuery.refetch} />
+            ) : (
             <DataTable
               columns={invoiceColumns}
               data={invoices}
               isLoading={isLoadingInvoices}
-              searchPlaceholder="Search invoices by number or patient name..."
+              searchPlaceholder="Number or patient"
               searchValue={invList.state.q}
               onSearchChange={(q) => invList.update({ q })}
               sort={{ key: invList.state.sort, order: invList.state.order }}
@@ -533,6 +557,7 @@ function BillingPageContent() {
               onPageChange={(page) => invList.update({ page })}
               onPageSizeChange={(size) => invList.update({ size })}
             />
+            )}
           </div>
         )}
 
@@ -568,11 +593,14 @@ function BillingPageContent() {
                 onChange={(r) => payList.update({ filters: { start_date: r.from, end_date: r.to } })}
               />
             </ListToolbar>
+            {loadFailed(paymentsQuery) ? (
+              <LoadError things="payments" onRetry={paymentsQuery.refetch} />
+            ) : (
             <DataTable
               columns={paymentColumns}
               data={payments}
               isLoading={isLoadingPayments}
-              searchPlaceholder="Search payments by patient or receipt number..."
+              searchPlaceholder="Receipt or patient"
               searchValue={payList.state.q}
               onSearchChange={(q) => payList.update({ q })}
               sort={{ key: payList.state.sort, order: payList.state.order }}
@@ -589,22 +617,46 @@ function BillingPageContent() {
               onPageChange={(page) => payList.update({ page })}
               onPageSizeChange={(size) => payList.update({ size })}
             />
+            )}
           </div>
         )}
 
         {activeTab === 'packages' && (
-          <DataTable
-            columns={packageColumns}
-            data={packages}
-            isLoading={isLoadingPackages}
-            searchField={(pkg) => pkg.name}
-            searchPlaceholder="Search package catalog..."
-          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="max-w-xl text-sm text-muted">
+                Treatment packages of your clinic. They show up under &quot;Add package&quot; when you create an invoice.
+              </p>
+              {canAddPackage && (
+                <Button onClick={() => setEditingPackage('new')}>
+                  <Plus className="h-4 w-4" />
+                  <span>Add Package</span>
+                </Button>
+              )}
+            </div>
+            {loadFailed(packagesQuery) ? (
+              <LoadError things="packages" onRetry={packagesQuery.refetch} />
+            ) : (
+              <DataTable
+                columns={packageColumns}
+                data={packages}
+                isLoading={packagesQuery.isLoading}
+                searchField={(pkg) => pkg.name}
+                searchPlaceholder="Search packages"
+                emptyMessage="No packages here yet."
+              />
+            )}
+          </div>
         )}
 
         {/* Drawers & Printable Preview Modal */}
         <CreateInvoiceSlideOver isOpen={isInvoiceOpen} onClose={() => setIsInvoiceOpen(false)} />
         <RecordPaymentSlideOver isOpen={isPaymentOpen} onClose={() => setIsPaymentOpen(false)} />
+        <PackageSlideOver
+          item={editingPackage === 'new' ? null : editingPackage}
+          isOpen={editingPackage !== null}
+          onClose={() => setEditingPackage(null)}
+        />
         <ReasonSlideOver
           isOpen={!!cancelTarget}
           onClose={() => setCancelTarget(null)}

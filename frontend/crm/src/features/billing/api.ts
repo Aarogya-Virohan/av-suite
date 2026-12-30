@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData, type QueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api-client';
 import { fetchAllPages, fetchPage, Page } from '../../lib/paged';
 import { documentFileName, filenameFromDisposition } from '../../lib/download-name';
@@ -6,6 +6,13 @@ import { Invoice, Payment, Package } from '../../types/api';
 import { InvoiceFormValues, PaymentFormValues } from '../../lib/schemas';
 
 export const BILLING_QUERY_KEY = ['billing'];
+
+/** 409: the invoice or payment is no longer what this screen shows (cancelled, voided). Read it again. */
+function refreshAfterConflict(queryClient: QueryClient, error: unknown) {
+  if ((error as { response?: { status?: number } } | null)?.response?.status === 409) {
+    queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY });
+  }
+}
 
 /** What a paged list screen asks for: page, search, allowlisted sort and the server-side filters. */
 export interface PageQuery {
@@ -83,6 +90,27 @@ export function usePackages(enabled = true) {
   });
 }
 
+export interface PackageInput {
+  name: string;
+  total_sessions: number;
+  /** Decimal string, e.g. "5000.00". */
+  price: string;
+  validity_days: number;
+  status?: 'active' | 'inactive';
+}
+
+/** Add a package, or change only the given fields of one (with the version the form was opened with). */
+export function useSavePackage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, values }: { id?: string; values: Partial<PackageInput> & { expected_updated_at?: string } }) => {
+      const res = id ? await apiClient.patch(`/packages/${id}`, values) : await apiClient.post('/packages', values);
+      return res.data as Package;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...BILLING_QUERY_KEY, 'packages'] }),
+  });
+}
+
 /** Form values plus the optional percent fields (D-026); an amount is left out when its percent is sent. */
 export type InvoiceCreatePayload = Omit<InvoiceFormValues, 'discount_amount' | 'tax_amount'> & {
   discount_amount?: number;
@@ -116,6 +144,7 @@ export function useRecordPayment() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY });
     },
+    onError: (error) => refreshAfterConflict(queryClient, error),
   });
 }
 
@@ -174,6 +203,7 @@ export function useVoidPayment() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY });
     },
+    onError: (error) => refreshAfterConflict(queryClient, error),
   });
 }
 
@@ -191,6 +221,7 @@ export function useCancelInvoice() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY });
     },
+    onError: (error) => refreshAfterConflict(queryClient, error),
   });
 }
 

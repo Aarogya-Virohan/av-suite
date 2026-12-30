@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -45,7 +46,13 @@ class PackageRepository(BaseRepository[Package]):
         if status is not None:
             statement = statement.where(Package.status == status)
 
-        statement = self._apply_clinic_scope(statement, clinic_id).offset(offset).limit(effective_limit)
+        statement = (
+            self._apply_clinic_scope(statement, clinic_id)
+            # A fixed order: without it an edited package jumps to another place or page.
+            .order_by(Package.created_at, Package.id)
+            .offset(offset)
+            .limit(effective_limit)
+        )
         result = await self.session.scalars(statement)
         return list(result.all())
 
@@ -105,7 +112,11 @@ INVOICE_SORT = SortSpec(
         "patient": SortKey([func.lower(Patient.full_name)], "asc", needs="patient"),
         "amount": SortKey([Invoice.total_amount], "desc"),
         "paid": SortKey([Invoice.paid_amount], "desc"),
-        "status": SortKey([cast(Invoice.status, String)], "asc"),
+        # The screens show 'issued' as "Unpaid" (LIVE-D24), so the two sort together.
+        "status": SortKey(
+            [case((Invoice.status == InvoiceStatus.ISSUED, InvoiceStatus.UNPAID.value), else_=cast(Invoice.status, String))],
+            "asc",
+        ),
     },
     default="issue_date",
     tie_break=Invoice.id,
@@ -143,7 +154,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         super().__init__(session, Invoice)
 
     @staticmethod
-    def _filtered(statement, *, patient_id, status, start_date, end_date, search, join_patient):
+    def _filtered(statement, *, patient_id, status, start_date, end_date, search, join_patient, also_status=None):
         """The filters shared by the list and its count, so the total always matches the rows."""
 
         if join_patient or (search and search.strip()):
@@ -156,7 +167,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
         if patient_id is not None:
             statement = statement.where(Invoice.patient_id == patient_id)
         if status is not None:
-            statement = statement.where(Invoice.status == status)
+            statement = statement.where(
+                or_(Invoice.status == status, Invoice.status == also_status) if also_status else Invoice.status == status
+            )
         if start_date is not None:
             statement = statement.where(Invoice.issue_date >= india_day_start(start_date))
         if end_date is not None:
@@ -165,14 +178,31 @@ class InvoiceRepository(BaseRepository[Invoice]):
 
     async def count_invoices(self, *, clinic_id: UUID, patient_id: UUID | None = None,
                              status: InvoiceStatus | None = None, start_date: date | None = None,
-                             end_date: date | None = None, search: str | None = None) -> int:
+                             end_date: date | None = None, search: str | None = None,
+                             also_status: InvoiceStatus | None = None) -> int:
         check_range(start_date, end_date)
         statement = self._filtered(
             select(func.count()).select_from(Invoice), patient_id=patient_id, status=status,
-            start_date=start_date, end_date=end_date, search=search, join_patient=False,
+            start_date=start_date, end_date=end_date, search=search, join_patient=False, also_status=also_status,
         )
         statement = self._apply_clinic_scope(statement, clinic_id)
         return int(await self.session.scalar(statement) or 0)
+
+    async def sum_outstanding(self, *, clinic_id: UUID, patient_id: UUID | None = None) -> Decimal:
+        """What is still to be paid on every open invoice (added up by the database, not on one page)."""
+
+        balance = Invoice.total_amount - Invoice.paid_amount
+        statement = select(func.coalesce(func.sum(balance), 0)).where(
+            Invoice.status.in_((
+                InvoiceStatus.ISSUED, InvoiceStatus.UNPAID, InvoiceStatus.PARTIAL, InvoiceStatus.OVERDUE,
+            )),
+            balance > 0,
+            Invoice.deleted_at.is_(None),
+        )
+        if patient_id is not None:
+            statement = statement.where(Invoice.patient_id == patient_id)
+        statement = self._apply_clinic_scope(statement, clinic_id)
+        return Decimal(await self.session.scalar(statement) or 0).quantize(Decimal("0.01"))
 
     async def get_by_id_with_items(
         self,
@@ -190,7 +220,9 @@ class InvoiceRepository(BaseRepository[Invoice]):
         )
         statement = self._apply_clinic_scope(statement, clinic_id)
         if for_update:
-            statement = statement.with_for_update()
+            # populate_existing: take the values as they are under the lock, not
+            # the copy this session may have read before it.
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         result = await self.session.scalars(statement)
         return result.first()
 
@@ -207,6 +239,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
         order: str | None = None,
         offset: int = 0,
         limit: int = 100,
+        also_status: InvoiceStatus | None = None,
     ) -> list[Invoice]:
         """List invoices with optional patient, status, search and date range filters.
 
@@ -221,6 +254,7 @@ class InvoiceRepository(BaseRepository[Invoice]):
             select(Invoice).options(selectinload(Invoice.items), selectinload(Invoice.patient)),
             patient_id=patient_id, status=status, start_date=start_date, end_date=end_date,
             search=search, join_patient=INVOICE_SORT.needs(sort) == "patient",
+            also_status=also_status,
         )
         statement = (
             self._apply_clinic_scope(statement, clinic_id)

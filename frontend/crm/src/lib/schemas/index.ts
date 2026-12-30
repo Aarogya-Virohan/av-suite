@@ -149,13 +149,19 @@ export const soapAssessmentFormSchema = z.object({
 export type SoapAssessmentFormValues = z.infer<typeof soapAssessmentFormSchema>;
 
 // Invoice Item Schema
+//
+// The limits are those of the server (backend app/schemas/billing.py).
+const MAX_AMOUNT = 99999999.99;
+const AMOUNT_TOO_LARGE = 'The amount is too large';
 export const invoiceItemSchema = z.object({
-  description: z.string().min(1, 'Description is required'),
-  quantity: z.number().min(1),
-  unit_price: z.number().min(0, 'Unit price must be >= 0'),
+  description: z.string().trim().min(1, 'Add a description').max(255, 'The description is too long. Use at most 255 characters'),
+  quantity: z.number('Enter a quantity').int('Quantity must be a whole number').min(1, 'Quantity must be at least 1').max(2147483647, 'The quantity is too large'),
+  unit_price: z.number('Enter a price').min(0, 'The price cannot be below 0').max(MAX_AMOUNT, AMOUNT_TOO_LARGE),
   total_price: z.number().min(0),
   /** UI only: line came from a fee item whose price is fixed (CRM-2). Not sent. */
   fixed_price: z.boolean().optional(),
+  /** Fee list entry the line came from; the server checks a fixed price with it. */
+  fee_item_id: z.string().optional(),
 });
 export type InvoiceItemValues = z.infer<typeof invoiceItemSchema>;
 
@@ -178,10 +184,14 @@ export type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
 export const paymentFormSchema = z.object({
   invoice_id: z.string().min(1, 'Invoice ID is required'),
   patient_id: z.string().min(1, 'Patient ID is required'),
-  amount: z.number().min(1, 'Amount must be greater than 0'),
+  amount: z
+    .number('Enter an amount')
+    .min(0.01, 'Enter an amount above 0')
+    .max(MAX_AMOUNT, AMOUNT_TOO_LARGE)
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-4, { message: 'Use at most 2 decimals, e.g. 799.50' }),
   payment_method: paymentMethodSchema,
   payment_date: z.string().min(1, 'Payment date is required'),
-  transaction_reference: z.string().nullable().optional(),
+  transaction_reference: z.string().max(255, 'The reference is too long. Use at most 255 characters').nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 export type PaymentFormValues = z.infer<typeof paymentFormSchema>;

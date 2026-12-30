@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useController, useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -12,13 +13,14 @@ import { invoiceFormSchema, InvoiceFormValues } from '../../../lib/schemas';
 // has no number field. The number is shown after the invoice is created.
 import { useCreateInvoice, usePackages, type InvoiceCreatePayload } from '../api';
 import { PatientSearchField } from '../../patients/components/PatientSearchField';
-import { useFeeItems, feeCategoryLabel } from '../../settings/feeItems';
-import { hasCapability } from '../../../config/permissions';
+import { FEE_ITEMS_KEY, useFeeItems, feeCategoryLabel } from '../../settings/feeItems';
+import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
 import { localToday } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
-import { DISCOUNT_REASON_THRESHOLD, needsDiscountReason } from '../discountReason';
+import { DISCOUNT_NEEDS_PERMISSION, DISCOUNT_REASON_THRESHOLD, discountProblem, needsDiscountReason } from '../discountReason';
+import { loadFailed } from './LoadError';
 
 interface CreateInvoiceSlideOverProps {
   isOpen: boolean;
@@ -76,12 +78,22 @@ const emptyItem = () => ({ description: '', quantity: 1, unit_price: undefined a
  * - Totals were float maths and showed "NaN" when a field was cleared.
  */
 export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOverProps) {
+  usePermissionSubscription(); // see Decisions.md D-013
+  const queryClient = useQueryClient();
   const createInvoice = useCreateInvoice();
   // Packages from the clinic's catalogue can be added as a ready line (C-15).
-  const { data: packages = [] } = usePackages(isOpen && hasCapability('packages.view'));
+  const seesPackages = isOpen && hasCapability('packages.view');
+  const packagesQuery = usePackages(seesPackages);
+  const packages = packagesQuery.data ?? [];
   const activePackages = packages.filter((p) => p.status === 'active');
   // Clinic fee list from Settings (CRM-2). Same capability as this form.
-  const { data: feeItems = [] } = useFeeItems(isOpen && hasCapability('invoices.create'));
+  const seesFees = isOpen && hasCapability('invoices.create');
+  const feeQuery = useFeeItems(seesFees);
+  const feeItems = feeQuery.data ?? [];
+  const failedLists = [
+    ...(seesFees && loadFailed(feeQuery) ? [{ name: 'the fee list', retry: feeQuery.refetch }] : []),
+    ...(seesPackages && loadFailed(packagesQuery) ? [{ name: 'the packages', retry: packagesQuery.refetch }] : []),
+  ];
   // Discount and tax can be typed in rupees or percent (C-16). A percent is
   // sent as discount_percent / tax_percent and the server works out the rupee
   // amount, so the invoice keeps the percent for printing (D-026).
@@ -171,7 +183,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
     const fee = feeItems.find((f) => f.id === feeId);
     if (!fee) return;
     const price = Number(fee.default_price);
-    putLine({ description: fee.name, quantity: 1, unit_price: price, total_price: price, fixed_price: !fee.price_editable });
+    putLine({ description: fee.name, quantity: 1, unit_price: price, total_price: price, fixed_price: !fee.price_editable, fee_item_id: fee.id });
   };
   const totalAmount = paise(Math.max(0, subtotal - discountAmount + taxAmount));
   const reasonNeeded = needsDiscountReason({
@@ -181,7 +193,16 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
     subtotal,
   });
 
+  // Told while typing, not only on save (LIVE-D9, LIVE-D23). The server checks both again.
+  const discountError = discountProblem({ mode: discountMode, percent: discountPct, amount: discountAmount, subtotal });
+  const needsPermission = reasonNeeded && !discountError && !hasCapability('invoices.discount_override');
+  const discountInputId = discountMode === 'percent' ? 'inv-discount-pct' : 'inv-discount';
+
   const onSubmit = async (values: InvoiceFormValues) => {
+    if (discountError || needsPermission) {
+      document.getElementById(discountInputId)?.focus();
+      return;
+    }
     if (discountAmount > subtotal) {
       setError('discount_amount', { message: 'Discount cannot be more than the subtotal' });
       return;
@@ -220,6 +241,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
           description: i.description.trim(),
           unit_price: paise(num(i.unit_price)),
           total_price: paise(num(i.quantity || 1) * num(i.unit_price)),
+          ...(i.fee_item_id ? { fee_item_id: i.fee_item_id } : {}),
         })),
       };
       const created = await createInvoice.mutateAsync(payload);
@@ -229,6 +251,8 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
     } catch (err: any) {
       console.error(err);
       toast.error(err?.message || 'Failed to create invoice');
+      // A fixed fee may have changed while this form was open.
+      queryClient.invalidateQueries({ queryKey: FEE_ITEMS_KEY });
     }
   };
 
@@ -248,7 +272,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
           <p className="mt-1.5 text-xs text-muted">The invoice number is assigned automatically when the invoice is created.</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-4">
           <div>
             <FieldLabel htmlFor="inv-issue">Issue Date *</FieldLabel>
             <input id="inv-issue" {...register('issue_date')} type="date" className={cn(inputClass, errors.issue_date && 'border-danger')} />
@@ -269,7 +293,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
 
         {/* Line items */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-line pb-2">
+          <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-grove">Line Items</h4>
             <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {feeItems.length > 0 && (
@@ -277,7 +301,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                 aria-label="Add a fee item from the fee list"
                 value=""
                 onChange={(e) => addFeeItem(e.target.value)}
-                className="h-8 max-w-[180px] cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors hover:border-grove focus:border-grove focus:outline-none"
+                className="h-8 max-md:h-10 max-w-[180px] cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors hover:border-grove focus:border-grove focus:outline-none"
               >
                 <option value="">+ Add fee item…</option>
                 {feeItems.map((f) => (
@@ -292,7 +316,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                 aria-label="Add a package from the catalogue"
                 value=""
                 onChange={(e) => addPackage(e.target.value)}
-                className="h-8 max-w-[180px] cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors hover:border-grove focus:border-grove focus:outline-none"
+                className="h-8 max-md:h-10 max-w-[180px] cursor-pointer rounded-lg border border-line bg-card px-2 text-xs font-semibold text-ink-2 transition-colors hover:border-grove focus:border-grove focus:outline-none"
               >
                 <option value="">+ Add package…</option>
                 {activePackages.map((p) => (
@@ -305,13 +329,26 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
             <button
               type="button"
               onClick={() => append(emptyItem())}
-              className="flex cursor-pointer items-center gap-1 text-xs font-semibold text-grove hover:text-grove-hover"
+              className="flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs font-semibold text-grove max-md:min-h-10 hover:text-grove-hover"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Item</span>
             </button>
             </div>
           </div>
+
+          {failedLists.map((list) => (
+            <p key={list.name} role="alert" className="text-xs text-ink-2">
+              Could not load {list.name}.{' '}
+              <button
+                type="button"
+                onClick={() => void list.retry()}
+                className="cursor-pointer font-semibold text-grove max-md:min-h-10 hover:text-grove-hover"
+              >
+                Try again
+              </button>
+            </p>
+          ))}
 
           {fields.map((field, idx) => {
             const itemErr = errors.items?.[idx];
@@ -335,7 +372,7 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2 text-xs">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-muted" title="Number of units, e.g. 10 sessions">Sessions / Qty</label>
                     <input
@@ -366,9 +403,9 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                 </div>
                 {itemErr && (
                   <p className={errorText}>
-                    {itemErr.description ? 'Add a description. ' : ''}
-                    {itemErr.unit_price ? 'Enter a price. ' : ''}
-                    {itemErr.quantity ? 'Quantity must be at least 1.' : ''}
+                    {[itemErr.description, itemErr.unit_price, itemErr.quantity]
+                      .flatMap((e) => (e?.message ? [`${e.message}.`] : []))
+                      .join(' ')}
                   </p>
                 )}
               </div>
@@ -399,7 +436,9 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                   min={0}
                   max={100}
                   step="0.01"
-                  className={smallInput}
+                  aria-invalid={Boolean(discountError || needsPermission)}
+                  aria-describedby="inv-discount-problem"
+                  className={cn(smallInput, (discountError || needsPermission) && 'border-danger')}
                 />
               ) : (
                 <input
@@ -408,10 +447,11 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
                   type="number"
                   min={0}
                   step="0.01"
-                  className={cn(smallInput, errors.discount_amount && 'border-danger')}
+                  aria-describedby="inv-discount-problem"
+                  className={cn(smallInput, (discountError || needsPermission || errors.discount_amount) && 'border-danger')}
                 />
               )}
-              {discountMode === 'percent' && <p className="mt-1 text-[11px] tabular-nums text-muted">= {rupees(discountAmount)}</p>}
+              {discountMode === 'percent' && !discountError && <p className="mt-1 text-[11px] tabular-nums text-muted">= {rupees(discountAmount)}</p>}
             </div>
             {/* Tax is hidden on new invoices until the founders decide on GST (D-030, R2-2).
                 tax_amount stays 0; the API still accepts tax and old taxed invoices still show it. */}
@@ -432,8 +472,10 @@ export function CreateInvoiceSlideOver({ isOpen, onClose }: CreateInvoiceSlideOv
               </div>
             )}
           </div>
-          {errors.discount_amount && <p className={errorText}>{errors.discount_amount.message}</p>}
-          {reasonNeeded && (
+          <p id="inv-discount-problem" role="status" className={cn(errorText, 'empty:hidden')}>
+            {discountError || (needsPermission ? DISCOUNT_NEEDS_PERMISSION : errors.discount_amount?.message)}
+          </p>
+          {reasonNeeded && !discountError && !needsPermission && (
             <div>
               <label htmlFor="inv-discount-reason" className="mb-1 block text-[11px] font-medium text-muted">
                 Reason for discount above {DISCOUNT_REASON_THRESHOLD}% *

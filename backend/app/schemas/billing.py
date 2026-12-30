@@ -2,13 +2,69 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
+
+
+# --- Checks for new input ---
+#
+# Used on the Create / Update payloads only, never on a response: an old row
+# must stay readable whatever it contains. The limits are the column sizes
+# (NUMERIC(10, 2), INTEGER, VARCHAR(255)); beyond them the database answered 500.
+
+MONEY_MAX = Decimal("99999999.99")
+WHOLE_NUMBER_MAX = 2_147_483_647
+TEXT_MAX = 255
+_PAISA = Decimal("0.01")
+
+
+def _money_limit(value: Decimal) -> Decimal:
+    if value > MONEY_MAX:
+        raise ValueError("The amount is too large. The highest possible amount is Rs. 9,99,99,999.99.")
+    return value
+
+
+def _exact_money(value: Decimal) -> Decimal:
+    if _money_limit(value) != value.quantize(_PAISA):
+        raise ValueError("An amount can have at most 2 decimals, e.g. 799.50.")
+    return value
+
+
+def _whole_number(value: int) -> int:
+    if value > WHOLE_NUMBER_MAX:
+        raise ValueError("The number is too large.")
+    return value
+
+
+def _text(missing: str, too_long: str):
+    def check(value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError(missing)
+        if len(value) > TEXT_MAX:
+            raise ValueError(f"{too_long} is too long. Use at most {TEXT_MAX} characters.")
+        return value
+
+    return AfterValidator(check)
+
+
+def _not_empty(value: Any) -> Any:
+    if value is None:
+        raise ValueError("This value cannot be empty.")
+    return value
+
+
+Money = Annotated[Decimal, AfterValidator(_exact_money)]
+# A discount or tax may be a calculated value with more decimals; the service rounds it.
+CalculatedMoney = Annotated[Decimal, AfterValidator(_money_limit)]
+WholeNumber = Annotated[int, AfterValidator(_whole_number)]
+PackageName = Annotated[str, _text("Enter a name for the package.", "The package name")]
+LineText = Annotated[str, _text("Enter a description for every invoice line.", "The description of an invoice line")]
 
 
 # --- Package Catalog Schemas ---
@@ -25,17 +81,27 @@ class PackageBase(BaseModel):
 class PackageCreate(PackageBase):
     """Payload to create a package in catalogue."""
 
-    pass
+    name: PackageName
+    total_sessions: WholeNumber = Field(gt=0)
+    price: Money = Field(ge=Decimal("0.00"))
+    validity_days: WholeNumber = Field(gt=0)
 
 
 class PackageUpdate(BaseModel):
     """Payload to update a package in catalogue."""
 
-    name: str | None = None
-    total_sessions: int | None = Field(default=None, gt=0)
-    price: Decimal | None = Field(default=None, ge=Decimal("0.00"))
-    validity_days: int | None = Field(default=None, gt=0)
+    name: PackageName | None = None
+    total_sessions: WholeNumber | None = Field(default=None, gt=0)
+    price: Money | None = Field(default=None, ge=Decimal("0.00"))
+    validity_days: WholeNumber | None = Field(default=None, gt=0)
     status: PackageStatus | None = None
+    # When the form was opened with this value and the package has changed
+    # since, nothing is saved (409 CHANGED_ELSEWHERE). Missing: not checked.
+    expected_updated_at: datetime | None = None
+
+    _required = field_validator(
+        "name", "total_sessions", "price", "validity_days", "status"
+    )(_not_empty)
 
 
 class PackageResponse(PackageBase):
@@ -43,6 +109,10 @@ class PackageResponse(PackageBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    total_sessions: int
+    price: Decimal
+    validity_days: int
     id: UUID
     clinic_id: UUID
     status: PackageStatus
@@ -75,7 +145,9 @@ class PatientPackageBase(BaseModel):
 class PatientPackageCreate(PatientPackageBase):
     """Payload to purchase a patient treatment package."""
 
-    pass
+    package_name: PackageName
+    total_sessions: WholeNumber = Field(gt=0)
+    price: Money = Field(ge=Decimal("0.00"))
 
 
 class PatientPackageUpdate(BaseModel):
@@ -85,12 +157,17 @@ class PatientPackageUpdate(BaseModel):
     status: PackageStatus | None = None
     expires_at: datetime | None = None
 
+    _required = field_validator("completed_sessions", "status")(_not_empty)
+
 
 class PatientPackageResponse(PatientPackageBase):
     """Response payload for Patient Package."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    total_sessions: int
+    price: Decimal
     id: UUID
     clinic_id: UUID
     completed_sessions: int
@@ -123,7 +200,12 @@ class InvoiceItemBase(BaseModel):
 class InvoiceItemCreate(InvoiceItemBase):
     """Payload to create an invoice line item."""
 
-    pass
+    description: LineText
+    quantity: WholeNumber = Field(default=1, ge=1)
+    unit_price: Money = Field(ge=Decimal("0.00"))
+    # The fee list entry this line was added from, so a fixed price is checked
+    # even when the text of the line was changed (BT-D11). Not stored.
+    fee_item_id: UUID | None = None
 
 
 class InvoiceItemResponse(InvoiceItemBase):
@@ -131,6 +213,9 @@ class InvoiceItemResponse(InvoiceItemBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    quantity: int
+    unit_price: Decimal
     id: UUID
     clinic_id: UUID
     invoice_id: UUID
@@ -163,6 +248,8 @@ class InvoiceCreate(InvoiceBase):
     # Accepted only for request compatibility. BillingService always generates
     # the persisted invoice number itself.
     invoice_number: str | None = None
+    discount_amount: CalculatedMoney = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
+    tax_amount: CalculatedMoney = Field(default=Decimal("0.00"), ge=Decimal("0.00"))
     items: list[InvoiceItemCreate] = Field(default_factory=list)
     line_items: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -172,14 +259,17 @@ class InvoiceUpdate(BaseModel):
 
     appointment_id: UUID | None = None
     due_date: datetime | None = None
-    discount_amount: Decimal | None = Field(default=None, ge=Decimal("0.00"))
-    tax_amount: Decimal | None = Field(default=None, ge=Decimal("0.00"))
+    discount_amount: CalculatedMoney | None = Field(default=None, ge=Decimal("0.00"))
+    tax_amount: CalculatedMoney | None = Field(default=None, ge=Decimal("0.00"))
     discount_percent: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"), max_digits=5, decimal_places=2)
     tax_percent: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"), max_digits=5, decimal_places=2)
     status: InvoiceStatus | None = None
     notes: str | None = None
     cancel_reason: str | None = None
     discount_reason: str | None = None
+
+    # discount_percent / tax_percent may be null: that removes the percent.
+    _required = field_validator("discount_amount", "tax_amount", "status")(_not_empty)
 
     @model_validator(mode="after")
     def validate_cancel_reason(self):
@@ -193,6 +283,11 @@ class InvoiceResponse(InvoiceBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    discount_amount: Decimal
+    tax_amount: Decimal
+    discount_percent: Decimal | None = None
+    tax_percent: Decimal | None = None
     id: UUID
     patient_name: str | None = None
     clinic_id: UUID
@@ -233,7 +328,15 @@ class PaymentBase(BaseModel):
 class PaymentCreate(PaymentBase):
     """Payload to record a payment."""
 
-    pass
+    amount: Money = Field(gt=Decimal("0.00"))
+    transaction_reference: str | None = None
+
+    @field_validator("transaction_reference")
+    @classmethod
+    def validate_reference(cls, value: str | None) -> str | None:
+        if value is not None and len(value) > TEXT_MAX:
+            raise ValueError(f"The transaction reference is too long. Use at most {TEXT_MAX} characters.")
+        return value
 
 
 class PaymentResponse(PaymentBase):
@@ -241,6 +344,8 @@ class PaymentResponse(PaymentBase):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
+    # No limits here: a stored row must stay readable whatever it contains.
+    amount: Decimal
     id: UUID
     patient_name: str | None = None
     clinic_id: UUID
