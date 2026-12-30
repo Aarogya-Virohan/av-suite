@@ -397,7 +397,8 @@ function SettingsPageContent() {
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Your clinic name and logo appear in this CRM&apos;s sidebar, on your public booking page and on
+                  Your clinic logo is at the top of every CRM page; without a logo the clinic name is there. The
+                  clinic name is also at the bottom of the sidebar. Both appear on your public booking page and on
                   invoices and reports. The colour is used in the CRM sidebar.
                 </span>
               </div>
@@ -576,7 +577,7 @@ function SettingsPageContent() {
               )}
             </Card>
 
-            {/* Live preview of how the branding looks in the sidebar */}
+            {/* Live preview of the sidebar: AV Suite at the top, the clinic's name at the bottom (D-030). */}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Sidebar preview</p>
               <div
@@ -586,10 +587,10 @@ function SettingsPageContent() {
                 <div className="flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[11px] bg-white p-1">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={logoBase64 || asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
+                    <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-display text-sm font-bold">{clinicName || 'Your clinic'}</p>
+                    <p className="truncate font-display text-sm font-bold">AV Suite</p>
                     <p className="text-[11px] text-white/70">Clinic CRM</p>
                   </div>
                 </div>
@@ -599,6 +600,9 @@ function SettingsPageContent() {
                   </div>
                   <div className="px-3 py-2 text-xs text-white/70">Patients</div>
                 </div>
+                <p className="mt-4 border-t border-white/10 pt-3 text-xs font-semibold [overflow-wrap:anywhere]">
+                  {clinicName || 'Your clinic'}
+                </p>
               </div>
             </div>
           </form>
