@@ -21,7 +21,7 @@ export default function TherapistsPage() {
   const hasAccess = canAccessModule('therapists');
   const canCreateTherapist = hasCapability('users.create');
 
-  const { data: usersResponse, isLoading } = useUsers(hasAccess);
+  const { data: usersResponse, isLoading, isError, isFetching, refetch } = useUsers(hasAccess);
   const users = usersResponse || [];
   const therapists = users.filter((u: User) => u.role === 'therapist');
   const createUser = useCreateUser();
@@ -147,7 +147,11 @@ export default function TherapistsPage() {
           }
         />
 
-        <DataTable columns={columns} data={therapists} />
+        {isError && !usersResponse ? (
+          <LoadError what="the therapists" onRetry={() => void refetch()} busy={isFetching} />
+        ) : (
+          <DataTable columns={columns} data={therapists} isLoading={isLoading} emptyMessage="No therapists yet." />
+        )}
 
         {/* Add Therapist Drawer */}
         <SlideOver isOpen={isSlideOpen} onClose={() => setIsSlideOpen(false)} title="Add Therapist / Doctor" subtitle="Create new practitioner profile">

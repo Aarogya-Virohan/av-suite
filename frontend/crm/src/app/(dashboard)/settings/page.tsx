@@ -192,7 +192,13 @@ function SettingsPageContent() {
     };
   }, []);
 
-  const { data: usersResponse, isLoading: isLoadingUsers } = useUsers(canViewUsers);
+  const {
+    data: usersResponse,
+    isLoading: isLoadingUsers,
+    isError: isUsersError,
+    isFetching: isFetchingUsers,
+    refetch: refetchUsers,
+  } = useUsers(canViewUsers);
   const users = usersResponse || [];
 
   const handleSaveClinic = async (e: React.FormEvent) => {
@@ -382,7 +388,10 @@ function SettingsPageContent() {
         </SegmentGroup>
 
         {/* Clinic Branding Settings Tab */}
-        {activeTab === 'clinic' && (
+        {activeTab === 'clinic' && !clinicSettings && !isLoadingSettings && (
+          <LoadError what="the clinic settings" onRetry={() => void refetchSettings()} busy={isFetchingSettings} />
+        )}
+        {activeTab === 'clinic' && (clinicSettings || isLoadingSettings) && (
           <form onSubmit={handleSaveClinic} className="grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <Card className="space-y-5 p-6">
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
@@ -600,7 +609,12 @@ function SettingsPageContent() {
         {activeTab === 'fees' && <FeeListPanel canEdit={isAdmin} />}
 
         {/* User Management Tab */}
-        {activeTab === 'users' && <DataTable columns={userColumns} data={users} isLoading={isLoadingUsers} />}
+        {activeTab === 'users' &&
+          (isUsersError && !usersResponse ? (
+            <LoadError what="the users" onRetry={() => void refetchUsers()} busy={isFetchingUsers} />
+          ) : (
+            <DataTable columns={shownUserColumns} data={users} isLoading={isLoadingUsers} />
+          ))}
 
         {/* Audit Log Tab */}
         {activeTab === 'audit' && <AuditLogPanel userId={userId} />}
