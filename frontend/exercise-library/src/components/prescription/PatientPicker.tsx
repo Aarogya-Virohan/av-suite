@@ -15,6 +15,7 @@ import {
   searchTerm,
   type SearchState,
 } from "@/lib/patient-search";
+import { displayPhone, initialsOf } from "@/lib/house-format";
 import { cn } from "@/lib/utils";
 
 type CaseId = (displayNumber: number | null | undefined) => string;
@@ -26,6 +27,8 @@ interface PatientPickerProps {
   onAddNew: () => void;
   /** patients.view; undefined until it is known. */
   canView: boolean | undefined;
+  /** patients.create: without it a new patient is not offered (LIVE-D27). */
+  canAdd?: boolean;
   caseId: CaseId;
   /** Opened from the CRM patient page: this patient stays chosen (like Posture). */
   locked?: boolean;
@@ -34,14 +37,12 @@ interface PatientPickerProps {
 const LABEL_ID = "rx-patient-label";
 const LIST_ID = "patient-options";
 
-const initials = (p: Patient) => `${p.first_name?.[0] ?? ""}${p.last_name?.[0] ?? ""}`;
-
 /** Initials, name and Patient ID of the chosen patient. */
 function Chosen({ patient, caseId }: { patient: Patient; caseId: CaseId }) {
   return (
     <>
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-grove-wash text-[11px] font-bold text-grove">
-        {initials(patient)}
+        {initialsOf(patientName(patient))}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words font-semibold leading-tight text-ink">{patientName(patient)}</span>
@@ -56,7 +57,7 @@ function Chosen({ patient, caseId }: { patient: Patient; caseId: CaseId }) {
  * phone or Patient ID. Nobody is chosen without a click, the arrows and Enter,
  * or Enter on the only match of typed text.
  */
-export function PatientPicker({ chosen, onChange, onAddNew, canView, caseId, locked }: PatientPickerProps) {
+export function PatientPicker({ chosen, onChange, onAddNew, canView, canAdd = true, caseId, locked }: PatientPickerProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -141,6 +142,7 @@ export function PatientPicker({ chosen, onChange, onAddNew, canView, caseId, loc
       ) : (
         <SearchPanel
           canView={canView}
+          canAdd={canAdd}
           caseId={caseId}
           chosenId={chosen?.id}
           onClose={closeToButton}
@@ -161,6 +163,7 @@ export function PatientPicker({ chosen, onChange, onAddNew, canView, caseId, loc
 /** The box and the floating list. Mounted only while open, so nothing is kept or requested while closed. */
 function SearchPanel({
   canView,
+  canAdd,
   caseId,
   chosenId,
   onClose,
@@ -168,6 +171,7 @@ function SearchPanel({
   onAddNew,
 }: {
   canView: boolean | undefined;
+  canAdd: boolean;
   caseId: CaseId;
   chosenId?: string;
   onClose: () => void;
@@ -255,15 +259,17 @@ function SearchPanel({
             searcher.current?.retry();
           }}
         />
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onAddNew}
-          className="flex w-full cursor-pointer items-center gap-2 border-t border-line px-3 py-2.5 text-sm font-semibold text-grove hover:bg-grove-wash"
-        >
-          <UserPlus className="h-4 w-4" />
-          Add new patient
-        </button>
+        {canAdd && canView !== false && state.status !== "denied" && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onAddNew}
+            className="flex w-full cursor-pointer items-center gap-2 border-t border-line px-3 py-2.5 text-sm font-semibold text-grove hover:bg-grove-wash"
+          >
+            <UserPlus className="h-4 w-4" />
+            Add new patient
+          </button>
+        )}
       </div>
     </>
   );
@@ -314,7 +320,7 @@ export function PatientResults({
           >
             <span className="block break-words font-semibold">{patientName(p)}</span>
             <span className="block break-words text-xs text-muted-foreground">
-              {[p.phone, caseId(p.display_number)].filter(Boolean).join(" · ")}
+              {[displayPhone(p.phone), caseId(p.display_number)].filter(Boolean).join(" · ")}
             </span>
           </li>
         ))}

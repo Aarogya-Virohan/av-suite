@@ -93,22 +93,22 @@ class PrescriptionRepository(BaseRepository[Prescription]):
             query = query.where(Prescription.patient_id == patient_id)
 
         if search:
-            search_pattern = f"%{search.strip()}%"
+            term = search.strip()
             query = (
                 query.outerjoin(Prescription.patient)
                 .outerjoin(Prescription.items)
                 .outerjoin(PrescriptionItem.exercise)
                 .where(
                     or_(
-                        Patient.first_name.ilike(search_pattern),
-                        Patient.last_name.ilike(search_pattern),
-                        func.concat(Patient.first_name, " ", Patient.last_name).ilike(
-                            search_pattern
+                        Patient.first_name.icontains(term, autoescape=True),
+                        Patient.last_name.icontains(term, autoescape=True),
+                        func.concat(Patient.first_name, " ", Patient.last_name).icontains(
+                            term, autoescape=True
                         ),
-                        Exercise.title.ilike(search_pattern),
-                        Prescription.physio_notes.ilike(search_pattern),
-                        Prescription.status.ilike(search_pattern),
-                        Prescription.id.cast(String).ilike(search_pattern),
+                        Exercise.title.icontains(term, autoescape=True),
+                        Prescription.physio_notes.icontains(term, autoescape=True),
+                        Prescription.status.icontains(term, autoescape=True),
+                        Prescription.id.cast(String).icontains(term, autoescape=True),
                     )
                 )
             )

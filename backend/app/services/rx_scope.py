@@ -25,7 +25,7 @@ async def check_patient(db: AsyncSession, clinic_id: uuid.UUID, patient_id: uuid
     if patient is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Patient not found or not in caller's clinic",
+            detail="This patient could not be found.",
         )
 
 

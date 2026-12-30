@@ -195,7 +195,7 @@ export async function login(email: string, password: string, clinicId?: string):
 }
 
 export interface Me {
-  user: { first_name?: string | null; last_name?: string | null; email: string };
+  user: { id?: string; first_name?: string | null; last_name?: string | null; email: string };
   /** code is the Patient ID prefix (clinics.code). */
   clinic: { name: string; code?: string | null } | null;
   /** Capability key to scope ("none", "own" or "all"). */

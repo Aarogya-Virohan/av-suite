@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { BookmarkPlus, ClipboardList, Download, FilePlus2, History, Loader2, MessageCircle, Save } from "lucide-react";
 import { Patient, PrescriptionItem, SavedPrescription, PatientGender } from "@/types/exercise";
 import {
+  ApiError,
   createPrescription,
   downloadPrescriptionPDF,
   fetchNoteSuggestions,
@@ -27,6 +28,7 @@ import { SaveListDialog } from "./SaveListDialog";
 import { setUnsavedPrescription } from "@/lib/unsaved";
 import { createHistoryLoader } from "@/lib/latest-history";
 import { formatPatientNumber, patientName } from "@/lib/patient-search";
+import { changeRefusal, refusalText } from "@/lib/rx-access";
 import { DEFAULT_PHYSIO_NOTES, guidanceFor, isClinicOnly, itemsKey, splitParts, toPayload } from "@/lib/rx-parts";
 
 interface PrescriptionBuilderProps {
@@ -86,6 +88,8 @@ export function PrescriptionBuilder({
   const [saveListOpen, setSaveListOpen] = useState(false);
   const saveListButton = useRef<HTMLButtonElement>(null);
   const [saved, setSaved] = useState<SavedState | null>(null);
+  // The server refused a change of this one, although the page did not expect it.
+  const [refusedRxId, setRefusedRxId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "pdf" | "whatsapp" | null>(null);
   const [guidanceText, setGuidanceText] = useState(DEFAULT_PHYSIO_NOTES);
   // True once the doctor wrote in the field (or opened a text saved that way).
@@ -117,6 +121,11 @@ export function PrescriptionBuilder({
   const editingRxId = saved && saved.patientId === patientId ? saved.rxId : null;
   const isSaved = !!editingRxId && saved?.key === key;
   const editingRx = editingRxId ? history?.find((h) => h.id === editingRxId) : undefined;
+  // LIVE-C3: said before the editing, not after it. Saving then makes a new prescription.
+  const refusal =
+    changeRefusal(me, editingRx) ?? (editingRxId && editingRxId === refusedRxId ? ("colleague" as const) : null);
+  const canCreateRx = !me || can(me, "prescriptions.create");
+  const saveAsNew = !!editingRxId && !!refusal;
 
   // Quick-pick phrases from this clinic's earlier prescriptions. Optional:
   // without them the fields still work as plain text.
@@ -275,9 +284,14 @@ export function PrescriptionBuilder({
     const items = toPayload(prescription);
     let id: string;
     const notes = guidance.trim();
-    if (editingRxId) {
+    if (editingRxId && !saveAsNew) {
       // "" clears the guidance; the PDF then leaves the box out.
-      await updatePrescription(editingRxId, { items, physio_notes: notes });
+      try {
+        await updatePrescription(editingRxId, { items, physio_notes: notes });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 403 && !err.code) setRefusedRxId(editingRxId);
+        throw err;
+      }
       id = editingRxId;
     } else {
       const created = await createPrescription({
@@ -298,9 +312,13 @@ export function PrescriptionBuilder({
     if (!validate()) return;
     setBusy("save");
     try {
-      const wasEditing = !!editingRxId;
+      const message = saveAsNew
+        ? "Saved as a new prescription."
+        : editingRxId
+          ? "Prescription updated."
+          : "Prescription saved.";
       await persist();
-      toast(wasEditing ? "Prescription updated." : "Prescription saved.");
+      toast(message);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save the prescription.");
     } finally {
@@ -358,7 +376,7 @@ export function PrescriptionBuilder({
     : editingRxId
       ? isSaved
         ? { tone: "ok", text: `Saved · ${editingRx ? rxDate(editingRx.created_at) : ""}` }
-        : { tone: "warn", text: "Editing a saved prescription · unsaved changes" }
+        : { tone: "warn", text: saveAsNew ? "Changed · not saved yet" : "Editing a saved prescription · unsaved changes" }
       : prescription.length
         ? { tone: "muted", text: "New prescription · not saved yet" }
         : null;
@@ -403,6 +421,12 @@ export function PrescriptionBuilder({
               setShowAddPatient(false);
               toast(`${patientName(p)} added.`);
             }}
+            onUseExisting={(p) => {
+              selectPatient(p);
+              setShowAddPatient(false);
+            }}
+            canView={canViewPatients !== false}
+            caseId={caseId}
           />
         ) : (
           <PatientPicker
@@ -410,6 +434,7 @@ export function PrescriptionBuilder({
             onChange={selectPatient}
             onAddNew={() => setShowAddPatient(true)}
             canView={canViewPatients}
+            canAdd={me === null || (!!me && can(me, "patients.create"))}
             caseId={caseId}
             locked={locked}
           />
@@ -441,9 +466,10 @@ export function PrescriptionBuilder({
                           {rxDate(rx.created_at)}
                           <span className="ml-2 text-xs font-medium text-muted-foreground">
                             {rx.items.length} {rx.items.length === 1 ? "exercise" : "exercises"}
+                            {changeRefusal(me, rx) === "colleague" && " · by a colleague"}
                           </span>
                         </p>
-                        <p className="truncate text-xs capitalize text-muted-foreground">{names.join(", ")}</p>
+                        <p className="break-words text-xs capitalize text-muted-foreground">{names.join(", ")}</p>
                       </div>
                       {current ? (
                         <span className="rounded-md bg-grove-wash px-2 py-1 text-xs font-semibold text-grove">Open</span>
@@ -471,6 +497,12 @@ export function PrescriptionBuilder({
       </div>
       {saveListOpen && prescription.length > 0 && (
         <SaveListDialog items={prescription} onSaved={listSaved} onClose={closeSaveList} />
+      )}
+
+      {refusal && prescription.length > 0 && (
+        <p role="status" className="mb-4 shrink-0 rounded-xl bg-info-wash px-3 py-2.5 text-sm font-medium text-ink">
+          {refusalText(refusal, canCreateRx)}
+        </p>
       )}
 
       {/* Exercises */}
@@ -534,7 +566,8 @@ export function PrescriptionBuilder({
       )}
 
       {/* Actions */}
-      <div className="sticky bottom-0 -mx-4 shrink-0 border-t border-line bg-canvas/95 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-none">
+      {/* Not sticky on a very low screen (open keyboard, 200% zoom): the form needs the room (EL-02). */}
+      <div className="sticky bottom-0 [@media(max-height:500px)]:static -mx-4 shrink-0 border-t border-line bg-canvas/95 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-none">
         {status && (
           <p
             className={`mb-2 text-xs font-semibold ${
@@ -548,26 +581,26 @@ export function PrescriptionBuilder({
           <button
             type="button"
             onClick={handleSave}
-            disabled={busy !== null || prescription.length === 0 || isSaved}
-            className="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-line bg-card text-sm font-semibold text-ink transition-colors hover:border-grove/40 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={busy !== null || prescription.length === 0 || (saveAsNew ? !canCreateRx : isSaved)}
+            className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-2 py-1 leading-tight border border-line bg-card text-sm font-semibold text-ink transition-colors hover:border-grove/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {isSaved ? "Saved" : editingRxId ? "Save changes" : "Save"}
+            {busy === "save" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Save className="h-4 w-4 shrink-0" />}
+            {saveAsNew ? "Save as new" : isSaved ? "Saved" : editingRxId ? "Save changes" : "Save"}
           </button>
           <button
             type="button"
             onClick={handlePdf}
-            disabled={busy !== null || prescription.length === 0}
-            className="flex h-11 flex-[1.6] cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-grove text-sm font-semibold text-white shadow-primary transition-colors hover:bg-grove-hover disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={busy !== null || prescription.length === 0 || (saveAsNew && !isSaved && !canCreateRx)}
+            className="flex min-h-11 flex-[1.6] cursor-pointer items-center justify-center gap-2 rounded-[10px] px-2 py-1 leading-tight bg-grove text-sm font-semibold text-white shadow-primary transition-colors hover:bg-grove-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy === "pdf" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {busy === "pdf" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Download className="h-4 w-4 shrink-0" />}
             {busy === "pdf" ? "Preparing PDF..." : isSaved ? "Download PDF" : "Save & download PDF"}
           </button>
         </div>
         <button
           type="button"
           onClick={handleWhatsApp}
-          disabled={busy !== null || prescription.length === 0 || clinicOnly}
+          disabled={busy !== null || prescription.length === 0 || clinicOnly || (saveAsNew && !isSaved && !canCreateRx)}
           aria-describedby={clinicOnly ? "rx-whatsapp-why" : undefined}
           className="mt-2 flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-grove/40 bg-card text-sm font-semibold text-grove transition-colors hover:bg-grove-wash disabled:cursor-not-allowed disabled:opacity-50"
         >

@@ -14,6 +14,49 @@ interface SavedListsPanelProps {
   onUse: (items: PrescriptionItem[], name: string) => boolean;
 }
 
+/** Longer lists and descriptions start short, with "Show all". */
+const NAMES_SHOWN = 4;
+const DESCRIPTION_SHOWN = 120;
+
+/** Description and exercise names, all of them readable before "Use" (EL-04). */
+export function ListContent({
+  name,
+  description,
+  exercises,
+}: {
+  name: string;
+  description: string | null;
+  exercises: string[];
+}) {
+  const [all, setAll] = useState(false);
+  const longDescription = (description?.length ?? 0) > DESCRIPTION_SHOWN;
+  const long = longDescription || exercises.length > NAMES_SHOWN;
+  const shown = all ? exercises : exercises.slice(0, NAMES_SHOWN);
+  const hidden = exercises.length - shown.length;
+  return (
+    <>
+      {description && (
+        <p className={`break-words text-xs text-ink-2 ${longDescription && !all ? "line-clamp-3" : ""}`}>{description}</p>
+      )}
+      <p className="break-words text-xs text-muted-foreground">
+        {shown.join(", ")}
+        {hidden > 0 && ` and ${hidden} more`}
+      </p>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setAll((v) => !v)}
+          aria-expanded={all}
+          aria-label={`${all ? "Show less" : "Show all"} of ${name}`}
+          className="-mb-2 min-h-10 cursor-pointer pr-3 text-xs font-semibold text-grove"
+        >
+          {all ? "Show less" : "Show all"}
+        </button>
+      )}
+    </>
+  );
+}
+
 /** With more lists than this, there is a search field. */
 const SEARCH_ABOVE = 8;
 
@@ -110,14 +153,11 @@ export function SavedListsView({
                     <span className="rounded bg-grove-wash px-1.5 py-0.5 text-[10px] font-bold uppercase text-grove">AV</span>
                   )}
                 </p>
-                {list.description && (
-                  <p className="line-clamp-3 break-words text-xs text-ink-2">{list.description}</p>
-                )}
-                <p className="truncate text-xs text-muted-foreground">
-                  {listItems(list)
-                    .items.map((i) => displayTitle(i.exercise.name))
-                    .join(", ")}
-                </p>
+                <ListContent
+                  name={list.name}
+                  description={list.description}
+                  exercises={listItems(list).items.map((i) => displayTitle(i.exercise.name))}
+                />
               </div>
               <button
                 type="button"
