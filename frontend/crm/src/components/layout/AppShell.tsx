@@ -92,8 +92,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex shrink-0 items-center gap-2.5 sm:ml-auto">
               {today && canAccessModule('appointments') && <HeaderCalendar label={today} />}
               {today && !canAccessModule('appointments') && (
-                <span className="hidden h-10 items-center gap-2 rounded-[10px] border border-line bg-card px-3 text-sm font-medium text-ink-2 md:flex">
-                  <CalendarDays className="h-4 w-4" />
+                // Nothing to open without Appointments, so it does not look like a button.
+                <span className="hidden items-center gap-2 whitespace-nowrap text-sm font-medium text-ink-2 md:flex">
+                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
                   {today}
                 </span>
               )}
