@@ -24,6 +24,7 @@ from app.services.report_letterhead import (
     format_address,
     letterhead_logo,
 )
+from app.utils.phone import display_phone
 
 
 def _text(value: Any) -> str:
@@ -59,7 +60,7 @@ async def clinic_letterhead(clinic: Any, doctor_name: str = "") -> dict:
         logo_src=logo,
         logo_bg_mode=mode,
         doctor_name=_text(doctor_name) or _text(getattr(clinic, "display_doctor_name", None)),
-        phone=_text(getattr(clinic, "phone", None)),
+        phone=display_phone(_text(getattr(clinic, "phone", None))),
         email=_text(getattr(clinic, "email", None)),
         address=format_address(
             getattr(clinic, "address_line", None),
@@ -89,7 +90,7 @@ def web_branding(clinic: Any, logo_src: str = "") -> dict:
             getattr(clinic, "state", None),
             getattr(clinic, "pincode", None),
         ),
-        "phone": _text(getattr(clinic, "phone", None)),
+        "phone": display_phone(_text(getattr(clinic, "phone", None))),
         "email": _text(getattr(clinic, "email", None)),
     }
     return {k: v for k, v in branding.items() if v}

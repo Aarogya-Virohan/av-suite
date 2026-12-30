@@ -5,6 +5,12 @@
  */
 export const CAMERA_MESSAGE = "Please open this on your phone and allow the camera to take photos."
 
+/** Under "Photographs": with a camera here, and on a computer that cannot take the photos (PO-04). */
+export const PHOTO_INTRO =
+  "The camera measures how the phone is tilted and corrects for it. Take each photograph with the camera of this phone or tablet."
+export const PHOTO_INTRO_NO_CAMERA =
+  "Photographs are taken on a phone or tablet, not on this computer. Open Posture Analysis there for a new assessment. Earlier reports can be opened here."
+
 /**
  * A phone or tablet has a touch screen and a camera API. A desktop computer
  * (no touch) gets the message instead of the camera button.

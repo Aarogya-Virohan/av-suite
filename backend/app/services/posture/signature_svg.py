@@ -199,6 +199,12 @@ def render_signature_svg(
         else:
             room = 2 * min(lx, width - lx) - 2 * SIDE_MARGIN
         name_lines = _wrap(p.get("label") or "", room)
+        # One word can be wider than the room ("Hyperextension"): its first
+        # letter was cut at the edge of the drawing (LIVE-E12). The label then
+        # moves towards the ring by what is missing, inside its gap.
+        missing = min(max(_text_w(line, LABEL_SIZE) for line in name_lines) - room, gap / 2)
+        if missing > 0 and anchor != "middle":
+            lx += missing if anchor == "end" else -missing
         lines = len(name_lines) + (0 if measured else 1)
         # Labels below the chart hang down from the ring, labels above sit
         # on it, side labels are centred on the axis.
