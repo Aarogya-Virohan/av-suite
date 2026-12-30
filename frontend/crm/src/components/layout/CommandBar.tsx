@@ -65,7 +65,7 @@ export function CommandBar() {
         className="modal-card w-full max-w-xl p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="Search and commands"
+        aria-label="Search"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Header */}

@@ -25,6 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // from login already carries the name, logo and colour.
   const { data: clinicSettings } = useClinicSettings(hasCapability('settings.view'));
   const effectiveClinic = clinic || clinicSettings;
+  const searchLabel = canAccessModule('patients') ? 'Search patients or open a page' : 'Open a page';
   const [today, setToday] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -75,7 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ClinicBrand logoUrl={effectiveClinic?.branding_logo_url} name={effectiveClinic?.name} />
             <button
               type="button"
-              aria-label="Search patients or run commands"
+              aria-label={searchLabel}
               onClick={() => {
                 const event = new KeyboardEvent('keydown', { key: 'k', metaKey: true });
                 window.dispatchEvent(event);
@@ -83,8 +84,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="ml-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-line bg-card text-sm text-slate-400 transition-colors hover:border-teal-300 sm:ml-0 sm:w-full sm:max-w-[420px] sm:shrink sm:justify-start sm:px-3 dark:border-slate-700 dark:bg-slate-800"
             >
               <Search className="h-4 w-4 shrink-0" />
-              <span className="hidden truncate sm:inline">Search patients or run commands…</span>
-              <kbd className="ml-auto hidden sm:inline rounded-md border border-line bg-canvas px-1.5 py-0.5 font-sans text-[11px] font-semibold text-muted dark:bg-slate-700">
+              <span className="hidden truncate sm:inline md:max-lg:hidden">{searchLabel}</span>
+              <span className="hidden md:max-lg:inline">Search</span>
+              <kbd className="ml-auto hidden sm:inline md:max-lg:hidden rounded-md border border-line bg-canvas px-1.5 py-0.5 font-sans text-[11px] font-semibold text-muted dark:bg-slate-700">
                 ⌘K
               </kbd>
             </button>
