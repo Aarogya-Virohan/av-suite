@@ -249,16 +249,18 @@ function SettingsPageContent() {
         <div className="flex items-center gap-3">
           <Avatar name={`${u.first_name} ${u.last_name}`} size={32} />
           <div className="min-w-0">
-            <p className="whitespace-nowrap font-semibold text-ink">
-              {u.first_name} {u.last_name}
-              {u.id === userId && <span className="ml-1.5 text-xs font-medium text-muted">(you)</span>}
+            <p className="flex min-w-32 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-semibold text-ink">
+              <span className="[overflow-wrap:anywhere]">
+                {u.first_name} {u.last_name}
+              </span>
+              {u.id === userId && <span className="text-xs font-medium text-muted">(you)</span>}
               {u.is_owner && (
-                <Badge tone="neutral" className="ml-1.5 whitespace-nowrap align-middle">
+                <Badge tone="neutral" className="whitespace-nowrap">
                   Owner
                 </Badge>
               )}
             </p>
-            <p className="text-xs text-muted">{u.email}</p>
+            <p className="text-xs text-muted [overflow-wrap:anywhere]">{u.email}</p>
           </div>
         </div>
       ),
@@ -303,11 +305,11 @@ function SettingsPageContent() {
         // Only the clinic owner changes the owner's account (the backend refuses it too).
         const ownerRow = !!u.is_owner && u.id !== userId;
         return (
-        <div className="flex items-center gap-2 max-md:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2 xl:min-w-60">
           {canEditPermissions && (
             <button
               onClick={() => setAccessUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               Access
@@ -316,7 +318,7 @@ function SettingsPageContent() {
           {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Reset password
@@ -325,7 +327,7 @@ function SettingsPageContent() {
           {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetTwoStepUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
             >
               <Smartphone className="h-3.5 w-3.5" />
               Reset two-step login
@@ -344,7 +346,7 @@ function SettingsPageContent() {
                 }
               }}
               disabled={deleteUser.isPending}
-              className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-danger transition-colors hover:bg-danger-wash disabled:opacity-50"
+              className="grid h-8 w-8 max-md:h-10 max-md:w-10 cursor-pointer place-items-center rounded-lg text-danger transition-colors hover:bg-danger-wash disabled:opacity-50"
               title="Remove User"
               aria-label={`Remove ${u.first_name} ${u.last_name}`}
             >
@@ -356,6 +358,28 @@ function SettingsPageContent() {
       },
     },
   ];
+
+  // Role, status and tools go below the name when five columns would push the actions off the screen.
+  const narrowTable = useNarrowTable();
+  const byKey = (key: string) => userColumns.find((c) => c.key === key)!;
+  const shownUserColumns: Column<User>[] = narrowTable
+    ? [
+        {
+          ...byKey('name'),
+          render: (u) => (
+            <div className="space-y-2">
+              {byKey('name').render!(u)}
+              <div className="flex flex-wrap gap-1">
+                {byKey('role').render!(u)}
+                {byKey('is_active').render!(u)}
+              </div>
+              {TOOL_KEYS.some((k) => u.tools?.[k]) ? byKey('tools').render!(u) : <p className="text-xs text-muted">No tools</p>}
+            </div>
+          ),
+        },
+        byKey('actions'),
+      ]
+    : userColumns;
 
   // My account is open to everyone, so only an empty tab list restricts the page.
   if (visibleTabs.length === 0) {
