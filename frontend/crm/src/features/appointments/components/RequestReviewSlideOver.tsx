@@ -393,7 +393,7 @@ function DocumentRow({ requestId, doc }: { requestId: string; doc: FormDocument 
           </div>
         </div>
         {doc.can_open && (
-          <Button type="button" variant="secondary" className="h-9 shrink-0 px-3 text-xs" onClick={open} disabled={busy}>
+          <Button type="button" variant="secondary" className="shrink-0 px-3 text-xs md:h-9" onClick={open} disabled={busy}>
             {isImage ? <Eye className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
             <span>{isImage ? (blob ? 'Hide' : 'View') : 'Download'}</span>
           </Button>

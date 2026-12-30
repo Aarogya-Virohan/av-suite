@@ -328,7 +328,7 @@ function AppointmentsPageContent() {
                       <div className="min-w-0">
                         <h3 className="text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
                           {canOpenPatient ? (
-                            <Link href={`/patients/${apt.patient_id}`} className="underline-offset-2 hover:text-grove hover:underline">
+                            <Link href={`/patients/${apt.patient_id}`} className="underline-offset-2 max-md:inline-flex max-md:min-h-10 max-md:items-center hover:text-grove hover:underline">
                               {apt.patient_name || 'Name not available'}
                             </Link>
                           ) : (
@@ -359,7 +359,7 @@ function AppointmentsPageContent() {
                     <div className="flex w-full items-center justify-between gap-2.5 md:w-auto md:justify-end">
                       {/* The server refuses to move a visit that is over. */}
                       {apt.status !== 'cancelled' && apt.status !== 'completed' && (
-                        <Button variant="secondary" className="h-9 px-3 text-xs" onClick={() => setRescheduleAppointment(apt)}>
+                        <Button variant="secondary" className="px-3 text-xs md:h-9" onClick={() => setRescheduleAppointment(apt)}>
                           <Clock className="h-3.5 w-3.5" />
                           <span>Reschedule</span>
                         </Button>
@@ -369,7 +369,7 @@ function AppointmentsPageContent() {
                         onChange={(e) => handleStatusChange(apt.id, e.target.value as AppointmentStatus)}
                         aria-label="Appointment status"
                         className={cn(
-                          'h-9 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold',
+                          'h-10 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold md:h-9',
                           STATUS_STYLE[apt.status] ?? 'border-line bg-card text-ink-2',
                         )}
                       >
@@ -395,7 +395,7 @@ function AppointmentsPageContent() {
                     onClick={() => list.update({ page: Math.max(1, page - 1) })}
                     disabled={page <= 1 || isLoading}
                     aria-label="Previous page"
-                    className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+                    className="grid h-10 w-10 cursor-pointer md:h-8 md:w-8 place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
@@ -407,7 +407,7 @@ function AppointmentsPageContent() {
                     onClick={() => list.update({ page: Math.min(pager.pages, page + 1) })}
                     disabled={page >= pager.pages || isLoading}
                     aria-label="Next page"
-                    className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
+                    className="grid h-10 w-10 cursor-pointer md:h-8 md:w-8 place-items-center rounded-lg border border-line bg-card text-ink-2 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>

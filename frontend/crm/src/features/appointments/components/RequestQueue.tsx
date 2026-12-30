@@ -71,7 +71,7 @@ export function RequestQueue({
               </div>
               <Button
                 variant={req.status === 'pending' ? 'primary' : 'secondary'}
-                className="h-9 shrink-0 px-3.5 text-xs"
+                className="shrink-0 px-3.5 text-xs md:h-9"
                 onClick={() => onReview(req)}
                 aria-label={`${req.status === 'pending' ? 'Review' : 'View'} the form of ${req.name}`}
               >
