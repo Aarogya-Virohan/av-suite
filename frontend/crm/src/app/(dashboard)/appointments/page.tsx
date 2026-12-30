@@ -311,7 +311,7 @@ function AppointmentsPageContent() {
                   <div
                     key={apt.id}
                     data-testid="visit"
-                    className="flex flex-col items-start justify-between gap-4 px-5 py-4 md:flex-row md:items-center"
+                    className="flex flex-col items-start justify-between gap-4 px-5 py-4 lg:flex-row lg:items-center"
                   >
                     <div className="flex min-w-0 items-center gap-4">
                       <div className="w-[5.75rem] shrink-0 rounded-xl bg-canvas px-1.5 py-2 text-center">
@@ -320,7 +320,10 @@ function AppointmentsPageContent() {
                         </p>
                         <p className="mt-1 text-[11px] font-medium text-muted">{appointmentDayLabel(apt.scheduled_at)}</p>
                       </div>
-                      <Avatar name={apt.patient_name} size={40} />
+                      {/* On a phone the name needs the room. */}
+                      <span className="max-sm:hidden">
+                        <Avatar name={apt.patient_name} size={40} />
+                      </span>
                       <div className="min-w-0">
                         <h3 className="text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
                           {canOpenPatient ? (
@@ -352,7 +355,7 @@ function AppointmentsPageContent() {
                       </div>
                     </div>
 
-                    <div className="flex w-full items-center justify-between gap-2.5 md:w-auto md:justify-end">
+                    <div className="flex w-full flex-wrap items-center justify-between gap-2.5 lg:w-auto lg:shrink-0 lg:flex-nowrap lg:justify-end">
                       {/* The server refuses to move a visit that is over. */}
                       {apt.status !== 'cancelled' && apt.status !== 'completed' && (
                         <Button variant="secondary" className="px-3 text-xs md:h-9" onClick={() => setRescheduleAppointment(apt)}>
@@ -365,7 +368,7 @@ function AppointmentsPageContent() {
                         onChange={(e) => handleStatusChange(apt.id, e.target.value as AppointmentStatus)}
                         aria-label="Appointment status"
                         className={cn(
-                          'h-10 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold md:h-9',
+                          'ml-auto h-10 cursor-pointer rounded-[10px] border px-3 text-xs font-semibold md:h-9',
                           STATUS_STYLE[apt.status] ?? 'border-line bg-card text-ink-2',
                         )}
                       >
