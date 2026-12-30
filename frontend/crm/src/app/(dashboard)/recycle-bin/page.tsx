@@ -4,11 +4,13 @@ import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { canAccessModule, hasCapability, usePermissionSubscription } from '../../../config/permissions';
-import { RotateCcw, AlertTriangle } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { apiClient } from '../../../lib/api-client';
+import { fetchAllPages } from '../../../lib/paged';
+import { LoadError } from '../../../features/patients/components/LoadError';
 import { toast } from 'sonner';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
-import { Badge, type BadgeTone, Card, PageHeader } from '../../../components/ui/brand';
+import { Badge, type BadgeTone, PageHeader } from '../../../components/ui/brand';
 import { useUsers } from '../../../features/users/api';
 import type { components } from '../../../types/schema';
 
@@ -28,16 +30,17 @@ const TYPE_TONE: Record<string, BadgeTone> = {
 };
 
 const deletedAtFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
   day: 'numeric',
   month: 'short',
   year: 'numeric',
-  hour: 'numeric',
+  hour: '2-digit',
   minute: '2-digit',
 });
 
 function formatDeletedAt(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : deletedAtFormat.format(date);
+  return Number.isNaN(date.getTime()) ? value : deletedAtFormat.format(date).replace(/[ap]m$/, (m) => m.toUpperCase());
 }
 
 export default function RecycleBinPage() {
@@ -48,10 +51,11 @@ export default function RecycleBinPage() {
 
   const [items, setItems] = useState<DeletedItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
   const [restoringId, setRestoringId] = useState<string | null>(null);
 
-  const { data: users = [] } = useUsers(hasAccess && canViewUsers);
+  const { data: users } = useUsers(hasAccess && canViewUsers);
 
   React.useEffect(() => {
     if (!hasAccess) return;
@@ -59,17 +63,17 @@ export default function RecycleBinPage() {
     const fetchDeletedItems = async () => {
       setIsLoading(true);
       try {
-        const res = await apiClient.get('/recycle-bin');
-        const data = res.data?.items ?? res.data?.data?.items ?? res.data?.data ?? res.data;
+        const all = await fetchAllPages<DeletedItem>('/recycle-bin');
         if (!cancelled) {
-          setItems(Array.isArray(data) ? data : []);
-          setLoadError(false);
+          // Something removed between two pages moves the rest down by one: keep each item once.
+          setItems([...new Map(all.map((i) => [i.id, i])).values()]);
+          setLoadError(null);
         }
-      } catch {
+      } catch (err) {
         // Show the failure instead of pretending the bin is empty.
         if (!cancelled) {
           setItems([]);
-          setLoadError(true);
+          setLoadError(err ?? true);
         }
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -79,7 +83,7 @@ export default function RecycleBinPage() {
     return () => {
       cancelled = true;
     };
-  }, [hasAccess]);
+  }, [hasAccess, attempt]);
 
   const handleRestore = async (item: DeletedItem) => {
     setRestoringId(item.id);
@@ -100,7 +104,8 @@ export default function RecycleBinPage() {
   }
 
   const deletedByName = (userId: string | null | undefined) => {
-    if (!userId) return '-';
+    // Without the list of users (no access, or not loaded) nobody is called a former user.
+    if (!userId || !users) return '-';
     const u = users.find((user) => user.id === userId);
     return u ? `${u.first_name} ${u.last_name}` : 'Former user';
   };
@@ -145,13 +150,10 @@ export default function RecycleBinPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <PageHeader title="Recycle Bin" subtitle="View and restore soft-deleted clinic records" />
+        <PageHeader title="Recycle Bin" subtitle="See what was removed and bring it back" />
 
-        {loadError ? (
-          <Card role="alert" className="flex items-center gap-3 border-danger/30 bg-danger-wash p-4 text-sm font-medium text-danger">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            Unable to load the recycle bin. Refresh the page or try again later.
-          </Card>
+        {loadError && !isLoading ? (
+          <LoadError what="the Recycle Bin" error={loadError} onRetry={() => setAttempt((n) => n + 1)} />
         ) : (
           <DataTable
             columns={columns}

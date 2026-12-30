@@ -53,6 +53,8 @@ async def list_recycle_bin_items(
     service: RecycleBinServiceDep,
     _: None = Depends(require_capability("recyclebin.view")),
     resource_type: Annotated[str | None, Query(alias="resource_type")] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
     *,
     perm_ctx: PermissionContextDep,
 ) -> RecycleBinListResponse:
@@ -60,9 +62,14 @@ async def list_recycle_bin_items(
 
     try:
         items = await service.list_deleted(
-            clinic.id, resource_type=resource_type, show_clinical=has_clinical_records(perm_ctx)
+            clinic.id,
+            resource_type=resource_type,
+            show_clinical=has_clinical_records(perm_ctx),
+            offset=offset,
+            limit=limit,
         )
-        return RecycleBinListResponse(items=items, total=len(items))
+        total = await service.count_deleted(clinic.id, resource_type=resource_type)
+        return RecycleBinListResponse(items=items, total=total)
     except RecycleBinError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)

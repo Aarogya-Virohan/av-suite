@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import CLINIC_TZ
+from app.models.membership import Membership
 from app.models.treatment import SoapAssessment, TreatmentSession
+from app.models.user import User
 from app.repositories.base import BaseRepository
+from app.services.person_name import format_person_name
 
 
 class TreatmentSessionRepository(BaseRepository[TreatmentSession]):
@@ -68,7 +72,7 @@ class TreatmentSessionRepository(BaseRepository[TreatmentSession]):
             clinic_id=clinic_id, patient_id=patient_id, appointment_id=appointment_id,
             therapist_id=therapist_id, start_date=start_date, end_date=end_date,
         ).order_by(
-            TreatmentSession.treatment_date.desc(), TreatmentSession.created_at.desc()
+            TreatmentSession.treatment_date.desc(), TreatmentSession.created_at.desc(), TreatmentSession.id
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())
@@ -100,6 +104,30 @@ class SoapAssessmentRepository(BaseRepository[SoapAssessment]):
         """Initialize repository bound to session."""
 
         super().__init__(session, SoapAssessment)
+
+    async def get_for_update(self, id: UUID, *, clinic_id: UUID) -> SoapAssessment | None:
+        """The stored note, locked until the save ends: of two saves at the same
+        moment the second one sees what the first one wrote."""
+
+        statement = self._apply_clinic_scope(select(SoapAssessment).where(SoapAssessment.id == id), clinic_id)
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+        return (await self.session.scalars(statement)).one_or_none()
+
+    async def people(self, ids: Iterable[UUID | None], *, clinic_id: UUID) -> dict[UUID, tuple[str, bool]]:
+        """Name on screen, and whether the person still works in this clinic."""
+
+        wanted = {i for i in ids if i is not None}
+        if not wanted:
+            return {}
+        rows = await self.session.execute(
+            select(User.id, User.name_prefix, User.first_name, User.last_name, User.is_active, Membership.id)
+            .outerjoin(Membership, and_(Membership.user_id == User.id, Membership.clinic_id == clinic_id))
+            .where(User.id.in_(wanted))
+        )
+        return {
+            uid: (format_person_name(prefix, first, last), bool(active and member))
+            for uid, prefix, first, last, active, member in rows
+        }
 
     async def count_assessments(self, *, clinic_id: UUID, patient_id: UUID | None = None,
                                 appointment_id: UUID | None = None, therapist_id: UUID | None = None,
@@ -146,7 +174,7 @@ class SoapAssessmentRepository(BaseRepository[SoapAssessment]):
             statement = statement.where(SoapAssessment.is_reassessment == is_reassessment)
 
         statement = self._apply_clinic_scope(statement, clinic_id).order_by(
-            SoapAssessment.created_at.desc()
+            SoapAssessment.created_at.desc(), SoapAssessment.id
         ).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
         return list(result.all())

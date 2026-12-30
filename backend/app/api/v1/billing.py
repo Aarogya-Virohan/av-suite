@@ -49,6 +49,7 @@ from app.schemas.billing import (
     PaymentVoidRequest,
 )
 from app.services.billing import (
+    BillingChangedElsewhereError,
     BillingNotFoundError,
     BillingConflictError,
     BillingDiscountPermissionError,
@@ -61,6 +62,11 @@ from app.services.audit import changed_fields, log_event_safely
 _DISCOUNT_NEEDS_PERMISSION = {
     "code": "DISCOUNT_NEEDS_PERMISSION",
     "message": "A discount above 20% needs an extra permission. Ask your admin.",
+}
+
+_CHANGED_ELSEWHERE = {
+    "code": "CHANGED_ELSEWHERE",
+    "message": "Someone else changed this in the meantime. Reload to see the new version.",
 }
 
 
@@ -92,6 +98,8 @@ CurrentClinicDep = Annotated[Clinic, Depends(get_current_clinic)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 # --- Package Catalog Endpoints ---
 
+_PACKAGE_FIELDS = ("name", "total_sessions", "price", "validity_days", "status")
+
 
 @router.post(
     "/packages", response_model=PackageResponse, status_code=status.HTTP_201_CREATED
@@ -99,6 +107,7 @@ CurrentUserDep = Annotated[User, Depends(get_current_user)]
 async def create_package(
     payload: PackageCreate,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.create")),
 ) -> PackageResponse:
@@ -106,6 +115,10 @@ async def create_package(
 
     try:
         package = await service.create_package(clinic.id, payload)
+        await log_event_safely(
+            service.package_repository.session, clinic.id, user.id, "create", "package", package.id,
+            {key: getattr(package, key) for key in _PACKAGE_FIELDS},
+        )
         return PackageResponse.model_validate(package)
     except BillingValidationError as exc:
         raise HTTPException(
@@ -165,14 +178,26 @@ async def update_package(
     id: UUID,
     payload: PackageUpdate,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.edit")),
 ) -> PackageResponse:
     """Update a package catalogue item for the authenticated clinic."""
 
     try:
+        # Locked before "before" is read, so the audit row shows what this change replaced.
+        previous = await service.get_package(clinic.id, id, for_update=True)
+        before = {key: getattr(previous, key) for key in _PACKAGE_FIELDS}
         package = await service.update_package(clinic.id, id, payload)
+        changes = changed_fields(before, {key: getattr(package, key) for key in before})
+        if changes:
+            await log_event_safely(
+                service.package_repository.session, clinic.id, user.id, "update", "package", id,
+                {"name": package.name, "changes": changes},
+            )
         return PackageResponse.model_validate(package)
+    except BillingChangedElsewhereError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CHANGED_ELSEWHERE) from exc
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -189,13 +214,20 @@ async def update_package(
 async def delete_package(
     id: UUID,
     clinic: CurrentClinicDep,
+    user: CurrentUserDep,
     service: BillingServiceDep,
     scope: CapabilityScope = Depends(require_capability("packages.delete")),
 ) -> None:
     """Delete a package catalogue item for the authenticated clinic."""
 
     try:
+        # The row is gone afterwards, so its last values are kept in the audit log.
+        package = await service.get_package(clinic.id, id, for_update=True)
+        details = {key: getattr(package, key) for key in _PACKAGE_FIELDS}
         await service.delete_package(clinic.id, id)
+        await log_event_safely(
+            service.package_repository.session, clinic.id, user.id, "delete", "package", id, details
+        )
     except BillingNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -383,6 +415,7 @@ async def list_invoices(
     scope: CapabilityScope = Depends(require_capability("invoices.view")),
     patient_id: Annotated[UUID | None, Query(alias="patient_id")] = None,
     status_filter: Annotated[InvoiceStatus | None, Query(alias="status")] = None,
+    also_status: Annotated[InvoiceStatus | None, Query(description="A second status to list together with `status`: the screens show 'issued' and 'unpaid' as one.")] = None,
     start_date: Annotated[date | None, Query(alias="start_date")] = None,
     end_date: Annotated[date | None, Query(alias="end_date")] = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
@@ -401,6 +434,7 @@ async def list_invoices(
         clinic.id,
         patient_id=patient_id,
         status=status_filter,
+        also_status=also_status,
         start_date=start_date,
         end_date=end_date,
         search=search,
@@ -412,7 +446,7 @@ async def list_invoices(
     items = [InvoiceResponse.model_validate(inv) for inv in invoices]
     total = await service.invoice_repository.count_invoices(
         clinic_id=clinic.id, patient_id=patient_id, status=status_filter,
-        start_date=start_date, end_date=end_date, search=search,
+        also_status=also_status, start_date=start_date, end_date=end_date, search=search,
     )
     return InvoiceListResponse(
         items=items, total=total, offset=offset, limit=limit
@@ -450,7 +484,8 @@ async def update_invoice(
     """Update an existing invoice for the clinic."""
 
     try:
-        previous = await service.get_invoice(clinic.id, id)
+        # Locked before "before" is read, so the audit row shows what this change replaced.
+        previous = await service.get_invoice(clinic.id, id, for_update=True)
         invoice_fields = (
             "appointment_id", "due_date", "discount_amount", "tax_amount",
             "discount_percent", "tax_percent", "status", "notes",
@@ -592,6 +627,10 @@ async def record_payment_for_invoice(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    except BillingConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except BillingPayloadValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except BillingValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -619,6 +658,10 @@ async def record_payment(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    except BillingConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except BillingPayloadValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except BillingValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)

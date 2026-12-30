@@ -1,6 +1,7 @@
 {
   "rx.title": "Home Exercise Programme",
   "rx.guidance": "Therapist guidance",
+  "rx.defaultGuidance": "Please follow sets and reps instructions carefully. Reach out if you feel acute discomfort.",
   "rx.safety": "Safety",
   "rx.sets": "Sets",
   "rx.reps": "Reps",

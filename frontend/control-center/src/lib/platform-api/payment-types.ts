@@ -52,6 +52,8 @@ export interface PaymentRefund {
   razorpay_refund_id: string | null;
   processed_at: string | null;
   credit_note_number: string | null;
+  /** The payment was also refunded in the Razorpay dashboard: an operator decides about this one. */
+  needs_decision: boolean;
 }
 
 export interface PaymentDetail extends Payment {
@@ -86,6 +88,21 @@ export interface RefundResult {
     left_open: { name: string; why: 'other_subscription' | 'given_by_support' }[];
   };
   /** The whole result in plain words. */
+  message: string;
+}
+
+/** send: pay it in addition. drop: do not send it any more. */
+export type RefundDecision = 'send' | 'drop';
+
+export interface DecideRefundRequest {
+  action: RefundDecision;
+  reason: string;
+}
+
+/** Where a waiting refund stands after "check" or "decide". */
+export interface RefundState {
+  refund_status: string;
+  needs_decision: boolean;
   message: string;
 }
 

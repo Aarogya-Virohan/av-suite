@@ -50,6 +50,7 @@ _NOT_OPENED = "The payment was received, but it has not opened the tools yet."
 
 _TEXT = {
     "disputed": "The payer has disputed this payment with their bank.",
+    "refund_decision": refund_state.DECISION_TEXT,
     "refund_failed": "A refund of this payment did not go through.",
     "refund_open": "A refund has been open for more than a day.",
     "auto_debit_running": "The money was given back, but the auto-debit still runs.",
@@ -103,6 +104,11 @@ def _attention(now: datetime) -> dict:
             )
         ),
     )
+    dropped = exists().where(
+        PlatformAuditLog.action == refunds.DROPPED_ACTION,
+        details["refund_id"].as_string() == cast(Refund.id, String),
+    )
+    undecided = refund_state.needs_decision()
     by_dashboard = exists().where(
         mine, Refund.status != FAILED, Refund.reason == refunds.DASHBOARD_REASON
     )
@@ -122,9 +128,11 @@ def _attention(now: datetime) -> dict:
             Payment.status != "refunded",
             ~exists().where(mine, Refund.status != FAILED),
         ),
+        "refund_decision": exists().where(mine, undecided),
         "refund_failed": exists().where(
             mine,
             Refund.status == FAILED,
+            ~dropped,
             ~exists().where(
                 later.payment_id == Refund.payment_id,
                 later.status != FAILED,
@@ -132,7 +140,10 @@ def _attention(now: datetime) -> dict:
             ),
         ),
         "refund_open": exists().where(
-            mine, Refund.status.not_in(FINAL), Refund.created_at < now - OPEN_TOO_LONG
+            mine,
+            Refund.status.not_in(FINAL),
+            Refund.created_at < now - OPEN_TOO_LONG,
+            ~undecided,
         ),
         "auto_debit_running": and_(
             _auto_debit_runs(), or_(asked_to_stop, and_(given_back, by_dashboard))
@@ -270,7 +281,8 @@ async def get_payment(db: AsyncSession, payment_id: UUID) -> dict:
     if row is None:
         raise errors.not_found("This payment")
     refund_rows = await db.execute(
-        select(Refund, PlatformOperator.name)
+        select(Refund, PlatformOperator.name, refund_state.needs_decision())
+        .join(Payment, Payment.id == Refund.payment_id)
         .outerjoin(PlatformOperator, PlatformOperator.id == Refund.requested_by_operator_id)
         .where(Refund.payment_id == payment_id)
         .order_by(Refund.created_at.desc(), Refund.id)
@@ -296,7 +308,8 @@ async def get_payment(db: AsyncSession, payment_id: UUID) -> dict:
                 "razorpay_refund_id": refund.razorpay_refund_id,
                 "processed_at": refund.processed_at,
                 "credit_note_number": refund.credit_note_number,
+                "needs_decision": undecided,
             }
-            for refund, operator_name in refund_rows
+            for refund, operator_name, undecided in refund_rows
         ],
     }

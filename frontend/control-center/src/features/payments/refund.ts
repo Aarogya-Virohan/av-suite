@@ -1,7 +1,7 @@
 import { formatPaise, paiseToRupees, rupeesToPaise } from '@/features/marketplace/money';
 import { REASON_MAX } from '@/components/forms/reason';
 import { isPlatformApiError } from '@/lib/platform-api/errors';
-import type { PaymentDetail, RefundRequest } from '@/lib/platform-api/types';
+import type { PaymentDetail, PaymentRefund, RefundDecision, RefundRequest } from '@/lib/platform-api/types';
 import { NO_CLINIC } from './labels';
 
 export interface RefundForm {
@@ -55,6 +55,21 @@ export function confirmTexts(body: RefundRequest, payment: PaymentDetail): { tit
     body.close_tools ? `The clinic loses access at once to: ${payment.tools.join(', ')}.` : null,
   ];
   return { title: `Refund ${amount} to ${payment.clinic_name ?? NO_CLINIC.toLowerCase()}?`, text: effects.filter(Boolean).join(' ') };
+}
+
+/** What each decision about a waiting refund does, said before it is made. */
+export function decisionTexts(action: RefundDecision, refund: PaymentRefund, payment: PaymentDetail): { title: string; text: string } {
+  if (action === 'drop') {
+    return {
+      title: 'Do not send it',
+      text: 'No more money is sent for this request. The auto-debit and the tools stay as they are now.',
+    };
+  }
+  const amount = formatPaise(refund.amount_paise);
+  return {
+    title: 'Send it as well',
+    text: `${amount} goes to ${payment.clinic_name ?? NO_CLINIC.toLowerCase()}. This money is paid in addition to the refund made in the Razorpay dashboard. It cannot be undone.`,
+  };
 }
 
 /**

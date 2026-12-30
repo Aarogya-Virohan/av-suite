@@ -29,7 +29,7 @@ export function SlideOver({ isOpen, onClose, title, subtitle, children }: SlideO
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-midnight/55 backdrop-blur-xs transition-opacity animate-fade-in">
+    <div className="fixed inset-0 z-40 flex justify-end text-left bg-midnight/55 backdrop-blur-xs transition-opacity animate-fade-in">
       <div
         className="flex h-full w-full flex-col overflow-hidden border-l border-line bg-card shadow-2xl animate-slide-in-right md:max-w-xl dark:border-slate-800 dark:bg-slate-900"
         role="dialog"
@@ -38,14 +38,14 @@ export function SlideOver({ isOpen, onClose, title, subtitle, children }: SlideO
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line bg-canvas px-6 py-5 dark:border-slate-800 dark:bg-slate-950">
-          <div>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <h2 className="font-display text-lg font-bold text-ink dark:text-white">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink dark:hover:bg-slate-800 dark:hover:text-white"
+            className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="w-5 h-5" />
           </button>

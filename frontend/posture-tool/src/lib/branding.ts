@@ -16,14 +16,10 @@ export function safeLogo(value: unknown): string {
   return LOGO_DATA_URI.test(value) ? value : ""
 }
 
+/** First letter of the first and the last word, the same rule as initialsOf in the CRM. */
 export function initials(name: string): string {
-  return name
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase()
+  const parts = name.replace(/^(dr|mr|mrs|ms)\.?\s+/i, "").trim().split(/\s+/)
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?"
 }
 
 export function present(v: unknown): boolean {

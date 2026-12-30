@@ -296,6 +296,7 @@ describe('Patient page: history', () => {
     routes();
     const { unmount } = renderAs(<PatientPage />, CAPS.therapist);
     await userEvent.click(await screen.findByRole('button', { name: /Cancel screener/ }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel screener' }));
     await waitFor(() => expect(called('POST', '/psychosocial/assignments/a1/cancel')).toBe(true));
     unmount();
 

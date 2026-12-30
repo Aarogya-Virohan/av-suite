@@ -287,9 +287,10 @@ async def build_report_data(
 # ---------------------------------------------------------------------------
 # chart
 # ---------------------------------------------------------------------------
-def trend_svg(series: TrendSeries, width: float = 500, height: float = 132) -> str:
+def trend_svg(series: TrendSeries, width: float = 500, height: float = 137) -> str:
     """Line chart of one scale over time, drawn in points (pt)."""
-    left, right, top, bottom = 26.0, 92.0, 8.0, 20.0
+    # The top margin holds the label of a point at the highest score.
+    left, right, top, bottom = 26.0, 92.0, 13.0, 20.0
     plot_w, plot_h = width - left - right, height - top - bottom
     max_score = max(series.max_score, 1)
 

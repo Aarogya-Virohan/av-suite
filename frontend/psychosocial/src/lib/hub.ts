@@ -81,6 +81,45 @@ export function hubLoginUrl(opts: { next?: string | null; expired?: boolean } = 
   return path;
 }
 
+const PAGE_OWNER_KEY = 'av.page-owner';
+let notedToken = '';
+
+function userOf(token: string): string | null {
+  try {
+    const part = token.split('.')[1];
+    const claims = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown };
+    return typeof claims.sub === 'string' ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * LIVE-D26: notes who uses this browser tab (a user id, nothing else). Called
+ * with the token of every request; the common login reads it, so that a page of
+ * one person is not opened for the next one.
+ */
+export function rememberPageOwner(token: string): void {
+  if (token === notedToken) return;
+  notedToken = token;
+  const user = userOf(token);
+  try {
+    if (user) window.sessionStorage.setItem(PAGE_OWNER_KEY, user);
+  } catch {
+    // storage blocked: ?next= works as before
+  }
+}
+
+/** True when this tab was last used by someone else than the person who signed in with `token`. */
+export function pageBelongsToSomeoneElse(token: string): boolean {
+  try {
+    const owner = window.sessionStorage.getItem(PAGE_OWNER_KEY);
+    return owner !== null && owner !== userOf(token);
+  } catch {
+    return false;
+  }
+}
+
 /** Current address (with base path) for ?next=. */
 export function currentPath(): string {
   if (typeof window === 'undefined') return '';

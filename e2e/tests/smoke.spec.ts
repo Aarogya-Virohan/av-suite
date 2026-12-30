@@ -76,9 +76,9 @@ test("04 invoice: create an invoice and open its PDF", async ({ page }, info) =>
   const panel = page.getByRole("dialog", { name: "Create Invoice" });
   await expect(panel).toBeVisible();
   await shot(page, info, "invoice", "Create Invoice panel");
-  const combo = panel.getByRole("combobox", { name: /patient/i });
-  const label = await combo.locator("option", { hasText: SHARED }).first().textContent();
-  await combo.selectOption({ label: (label ?? "").trim() });
+  await panel.getByRole("button", { name: /^Patient/ }).click();
+  await panel.getByRole("combobox", { name: /patient/i }).fill(SHARED);
+  await panel.getByRole("option", { name: new RegExp(SHARED), disabled: false }).first().click();
   await panel.getByRole("textbox", { name: "Item 1 description" }).fill("Physiotherapy session (smoke)");
   await panel.getByRole("spinbutton", { name: "Item 1 unit price" }).fill("800");
   await shot(page, info, "invoice", "Invoice filled: 1 line, Rs 800");
@@ -105,9 +105,9 @@ test("05 rx: build a prescription and download the PDF", async ({ page }, info) 
   // 390 px: library and prescription are tabs.
   const rxTab = page.getByRole("tab", { name: /^Prescription/ });
   if (await rxTab.isVisible()) await rxTab.click();
-  await page.getByRole("button", { name: "Choose a patient" }).click();
+  await page.getByRole("button", { name: /^Patient Select patient/ }).click();
   await page.keyboard.type(SHARED);
-  await page.getByText(SHARED).last().click();
+  await page.getByRole("option", { name: new RegExp(SHARED), disabled: false }).first().click();
   await shot(page, info, "rx", "Patient picked");
   const download = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByRole("button", { name: /pdf|download/i }).first().click();

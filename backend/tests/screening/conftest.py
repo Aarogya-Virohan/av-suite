@@ -74,6 +74,23 @@ async def set_overrides(
     await db.commit()
 
 
+async def set_patients_view(db: AsyncSession, clinic_id: uuid.UUID, user_id: uuid.UUID, on: bool) -> None:
+    await db.execute(
+        delete(UserPermission).where(
+            UserPermission.clinic_id == clinic_id,
+            UserPermission.user_id == user_id,
+            UserPermission.capability_key == "patients.view",
+        )
+    )
+    if on:
+        db.add(
+            UserPermission(
+                clinic_id=clinic_id, user_id=user_id, capability_key="patients.view", scope=CapabilityScope.ALL
+            )
+        )
+    await db.commit()
+
+
 async def user_by_email(db: AsyncSession, email: str) -> User:
     user = await db.scalar(select(User).where(User.email == email))
     assert user is not None
@@ -106,6 +123,8 @@ async def env(db_session: AsyncSession):
         {"screening.assign": "all", "screening.view": "own", "screening.refer": "own"},
     )
     await set_overrides(db_session, clinic.id, admin.id, {})
+    # Results also need Patients access (S-answers-direct); a standard therapist has it.
+    await set_patients_view(db_session, clinic.id, therapist.id, True)
     clinic_id, therapist_id = clinic.id, therapist.id
     yield {"clinic": clinic, "admin": admin, "therapist": therapist}
     await db_session.rollback()
@@ -114,3 +133,4 @@ async def env(db_session: AsyncSession):
     )
     await db_session.commit()
     await set_overrides(db_session, clinic_id, therapist_id, {})
+    await set_patients_view(db_session, clinic_id, therapist_id, False)

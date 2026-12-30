@@ -6,8 +6,8 @@ Two things are built on this base: the staff "Add Patient" schema
 tests/test_patient_form.py fails when Add Patient gets a field the public form
 does not ask for.
 
-No length or range limits live here: PatientRead is built on the same base and
-an old row must stay readable. Limits belong to the input schemas.
+Everything here is for input. What the API sends back (PatientRead) is not built
+on this base, so a stored row stays readable whatever it contains.
 """
 
 from __future__ import annotations
@@ -24,6 +24,28 @@ from app.utils.phone import OptionalPhoneNumber
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'-]{0,99}$")
 NAME_MESSAGE = "Name may only contain letters, spaces, hyphens, apostrophes, and periods"
+
+
+REFERRAL_SOURCE_MAX = 255  # patients.referral_source
+
+
+def clean_referral_source(value: Optional[str]) -> Optional[str]:
+    """Trimmed, blank as null, and never longer than the column."""
+    value = (value or "").strip()
+    if len(value) > REFERRAL_SOURCE_MAX:
+        raise ValueError(f"Referral source can have at most {REFERRAL_SOURCE_MAX} characters")
+    return value or None
+
+
+def clean_chief_complaint(value: Optional[str]) -> Optional[str]:
+    """Trimmed; only spaces is refused. Left out, null or "" stays allowed: the
+    Exercise Library adds patients without a complaint."""
+    if not value:
+        return value
+    value = value.strip()
+    if not value:
+        raise ValueError("Chief complaint is required")
+    return value
 
 
 def check_age_range(value: Optional[int]) -> Optional[int]:

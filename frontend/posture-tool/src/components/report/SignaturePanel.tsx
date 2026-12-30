@@ -27,8 +27,11 @@ export default function SignaturePanel({ data }: Props) {
       <SectionTitle title="Biomechanical Signature" />
 
       {data.svg && (
+        // Overflow visible: a long axis name can reach a little past the drawing
+        // on the left, and the browser cut its first letter (LIVE-E12). Here,
+        // not in the drawing, so reports saved before are right too.
         <div
-          className="mx-auto mt-4 w-full max-w-[640px] [&_svg]:h-auto [&_svg]:w-full"
+          className="mx-auto mt-4 w-full max-w-[640px] [&_svg]:h-auto [&_svg]:w-full [&_svg]:overflow-visible"
           dangerouslySetInnerHTML={{ __html: data.svg }}
         />
       )}

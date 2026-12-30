@@ -31,12 +31,16 @@ describe('http: /platform/payments', () => {
     await api.getPayment('p1');
     await api.refundPayment('p1', { amount_paise: 100, expected_left_paise: 200, reason: 'x' });
     await api.stopAutoDebit('p1', { reason: 'y' });
+    await api.checkWaitingRefund('p1', 'r/1');
+    await api.decideRefund('p1', 'r1', { action: 'drop', reason: 'z' });
     expect(seen.map((s) => s.replace('/api/v1/platform', ''))).toEqual([
       'GET /payments?clinic=a+b&status=paid&needs_attention=true&page=1&page_size=25',
       'GET /payments',
       'GET /payments/p1',
       'POST /payments/p1/refund {"amount_paise":100,"expected_left_paise":200,"reason":"x"}',
       'POST /payments/p1/stop-auto-debit {"reason":"y"}',
+      'POST /payments/p1/refunds/r%2F1/check',
+      'POST /payments/p1/refunds/r1/decide {"action":"drop","reason":"z"}',
     ]);
   });
 });
@@ -91,6 +95,47 @@ describe('mock: /platform/payments follows the contract', () => {
     expect((await owner.stopAutoDebit(row.id, { reason: 'again' })).data.auto_debit).toBe('stopped');
     expect((await owner.getPayment(row.id)).data.attention).toEqual([]);
     expect((await owner.listAuditLogs({ action: 'payment.refund_processed' })).meta.total).toBe(2);
+  });
+
+  /** The seeded payment that was also refunded in the Razorpay dashboard. */
+  const undecided = async (api: PlatformApi) => {
+    const { data } = await api.listPayments({ needs_attention: true, page_size: 100 });
+    const [row] = data.filter((p) => p.attention.some((a) => a.code === 'refund_decision'));
+    const payment = (await api.getPayment(row.id)).data;
+    return { payment, refund: payment.refunds.find((r) => r.needs_decision)! };
+  };
+
+  it('shows a refund that needs a decision, and Support decides nothing', async () => {
+    const { payment, refund } = await undecided(support);
+    expect(payment.attention.map((a) => a.code)).toEqual(['refund_decision']);
+    expect(payment.refunds.filter((r) => r.needs_decision)).toHaveLength(1);
+    await expect(support.checkWaitingRefund(payment.id, refund.id)).rejects.toMatchObject({ status: 403 });
+    await expect(support.decideRefund(payment.id, refund.id, { action: 'send', reason: 'x' })).rejects.toMatchObject({ status: 403 });
+    expect((await owner.checkWaitingRefund(payment.id, refund.id)).data).toMatchObject({ refund_status: 'requested', needs_decision: true });
+    await expect(owner.decideRefund(payment.id, refund.id, { action: 'send', reason: ' ' })).rejects.toMatchObject({ status: 422 });
+    await expect(owner.decideRefund(payment.id, 'other', { action: 'send', reason: 'x' })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each([
+    ['send', 'processed', 100000, 18000],
+    ['drop', 'failed', 50000, 68000],
+  ] as const)('decides with %s, once', async (action, status, refunded, left) => {
+    const { payment, refund } = await undecided(owner);
+    const { data } = await owner.decideRefund(payment.id, refund.id, { action, reason: 'x' });
+    expect(data).toMatchObject({ refund_status: status, needs_decision: false });
+    expect((await owner.getPayment(payment.id)).data).toMatchObject({ refunded_paise: refunded, left_paise: left, open_refund_paise: 0, attention: [] });
+    await expect(owner.decideRefund(payment.id, refund.id, { action, reason: 'x' })).rejects.toMatchObject({ status: 409, code: 'REFUND_DECIDED' });
+    const code = action === 'send' ? 'payment.refund_send_again' : 'payment.refund_dropped';
+    expect((await owner.listAuditLogs({ action: code })).meta.total).toBe(1);
+  });
+
+  it('checks a waiting refund again', async () => {
+    const { data } = await owner.listPayments({ needs_attention: true, page_size: 100 });
+    const { id } = data.find((p) => p.attention.some((a) => a.code === 'refund_open'))!;
+    const [refund] = (await owner.getPayment(id)).data.refunds;
+    expect(refund.needs_decision).toBe(false);
+    for (let i = 0; i < 2; i += 1) expect((await owner.checkWaitingRefund(id, refund.id)).data.refund_status).toBe('processed');
+    expect((await owner.getPayment(id)).data).toMatchObject({ refunded_paise: 100000, attention: [] });
   });
 
   it('keeps its rows across a reload', async () => {

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import timezone
 from uuid import UUID
 
+from sqlalchemy import select
 
 from app.models.clinic import Clinic
 from app.repositories.clinic import ClinicRepository
@@ -10,6 +12,10 @@ from app.services.audit import AuditLogService
 
 
 NAME_READ_ONLY_MESSAGE = "The clinic name can only be changed by AV support."
+
+CHANGED_ELSEWHERE_MESSAGE = (
+    "Someone else changed this in the meantime. Reload to see the new version."
+)
 
 CODE_READ_ONLY_MESSAGE = (
     "The clinic code can only be changed by AV support, and only before the clinic's first document."
@@ -26,6 +32,10 @@ class SettingsCodeReadOnlyError(SettingsValidationError):
 
 class SettingsNameReadOnlyError(SettingsValidationError):
     """A clinic user tried to change the clinic name (L1: read-only for clinics)."""
+
+
+class SettingsChangedElsewhereError(Exception):
+    """The settings were saved by someone else after this form was opened."""
 
 
 class SettingsNotFoundError(Exception):
@@ -66,9 +76,27 @@ class ClinicSettingsService:
 
         clinic = await self.get_settings(clinic_id)
         update_data = payload.model_dump(exclude_unset=True)
+        expected = update_data.pop("expected_updated_at", None)
 
         if not update_data:
             return clinic
+
+        if expected is not None:
+            # Lock the row and read it again: two saves at the same moment are
+            # checked one after the other. key_share leaves new patients,
+            # invoices etc. (foreign keys to the clinic) unblocked.
+            clinic = await self.clinic_repository.session.scalar(
+                select(Clinic)
+                .where(Clinic.id == clinic_id)
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+            if clinic is None:
+                raise SettingsNotFoundError(f"Clinic '{clinic_id}' not found.")
+            if expected.tzinfo is None:
+                expected = expected.replace(tzinfo=timezone.utc)
+            if clinic.updated_at != expected:
+                raise SettingsChangedElsewhereError(CHANGED_ELSEWHERE_MESSAGE)
 
         # L1: same pattern for the name. The Settings form shows it read-only; a
         # value equal to the stored one is ignored, a different one is refused.

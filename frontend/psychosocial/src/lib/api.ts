@@ -1,5 +1,6 @@
 import { clearStoredToken, getStoredToken } from './auth';
-import { BASE_PATH, redirectToHubLogin } from './hub';
+import { BASE_PATH, redirectToHubLogin, rememberPageOwner } from './hub';
+import { IDEMPOTENCY_HEADER, answerLeavesOpen, joinSame, startSave } from './api-errors-once';
 import { handlePasswordChangeRequired, permissionSafeMessage } from './api-errors';
 import { SUSPENDED_CODE, reportSuspended } from './suspended';
 import { filenameFromDisposition } from './download-name';
@@ -25,6 +26,15 @@ interface Envelope<T> {
   meta?: { total?: number; page?: number; page_size?: number } | null;
 }
 
+/** Plain words when the server sent none. Same sentences as the other tools. */
+function friendlyStatus(status: number): string {
+  if (status === 401) return 'Your session has ended. Please sign in again.';
+  if (status === 403) return 'You do not have access to this.';
+  if (status === 404) return 'Not found.';
+  if (status >= 500) return 'The server ran into a problem. Please try again.';
+  return 'Something went wrong. Please try again.';
+}
+
 /**
  * The backend answers errors in three shapes: {detail: string},
  * {detail: {code, message}} and {meta: {error: {code, message}}}.
@@ -47,29 +57,43 @@ function readError(status: number, body: unknown): ApiError {
   if (b.meta?.error) {
     return new ApiError(status, b.meta.error.message || 'Something went wrong.', b.meta.error.code ?? null, b.meta.error.details);
   }
-  return new ApiError(status, `Request failed (${status}).`, null);
+  return new ApiError(status, friendlyStatus(status), null);
 }
 
-async function request<T>(
-  path: string,
-  init: { method?: string; body?: unknown; auth?: boolean } = {},
-): Promise<Envelope<T>> {
+type RequestInitOptions = { method?: string; body?: unknown; auth?: boolean };
+
+/** A double click on the same button is one request (BT-B6). */
+function request<T>(path: string, init: RequestInitOptions = {}): Promise<Envelope<T>> {
+  const text = init.body === undefined ? '' : JSON.stringify(init.body);
+  const token = init.auth === false ? null : getStoredToken();
+  return joinSame(init.method ?? 'GET', path, text, token, () => send<T>(path, init, text));
+}
+
+async function send<T>(path: string, init: RequestInitOptions, text: string): Promise<Envelope<T>> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   if (init.auth !== false) {
     const token = getStoredToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+      rememberPageOwner(token);
+    }
   }
+  // BT-B5: a repeated save carries the key of the first one.
+  const save = startSave(init.method ?? 'GET', path, text, headers.Authorization);
+  if (save) headers[IDEMPOTENCY_HEADER] = save.key;
 
   let res: Response;
   try {
     res = await fetch(`${API_URL}/api/v1${path}`, {
       method: init.method ?? 'GET',
       headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: init.body === undefined ? undefined : text,
       cache: 'no-store',
     });
+    if (save && (await answerLeavesOpen(res))) save.lost();
   } catch {
+    save?.lost();
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.', 'NETWORK');
   }
 

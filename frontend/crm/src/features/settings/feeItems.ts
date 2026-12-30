@@ -23,6 +23,8 @@ export interface FeeItem {
   price_editable: boolean;
   active: boolean;
   sort_order: number;
+  /** Missing in the answer of a server from before this check. */
+  updated_at?: string;
 }
 
 export interface FeeItemInput {
@@ -32,6 +34,9 @@ export interface FeeItemInput {
   price_editable: boolean;
   sort_order?: number;
 }
+
+/** An edit: only what changed, and the version it was changed on. */
+export type FeeItemChanges = Partial<FeeItemInput> & { expected_updated_at?: string };
 
 export const FEE_ITEMS_KEY = ['fee-items'];
 
@@ -50,7 +55,7 @@ export function useFeeItems(enabled = true) {
 export function useSaveFeeItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, values }: { id?: string; values: FeeItemInput }) => {
+    mutationFn: async ({ id, values }: { id?: string; values: FeeItemInput | FeeItemChanges }) => {
       const res = id
         ? await apiClient.patch(`/settings/fee-items/${id}`, values)
         : await apiClient.post('/settings/fee-items', values);

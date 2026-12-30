@@ -63,7 +63,7 @@ export function PriorityReview() {
               className="flex items-center justify-between gap-3 border-l-4 border-danger px-5 py-3.5 transition-colors hover:bg-canvas"
             >
               <span className="min-w-0">
-                <span className="block font-semibold text-ink">{r.patient_name}</span>
+                <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{r.patient_name}</span>
                 <span className="block text-xs text-muted">
                   {r.short_name} · {STATUS_WORDS[r.status]} · {formatDate(r.activity_at)}
                 </span>

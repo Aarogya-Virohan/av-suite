@@ -9,6 +9,7 @@ import { useAssignableTherapists } from '../../../features/appointments/api';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { DateRangeFilter, FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { AddPatientSlideOver } from '../../../features/patients/components/AddPatientSlideOver';
+import { LoadError } from '../../../features/patients/components/LoadError';
 import { WhatsAppButton } from '../../../components/ui/WhatsAppButton';
 import { Patient, PatientStatus } from '../../../types/api';
 import { Plus, Phone } from 'lucide-react';
@@ -16,6 +17,7 @@ import { canAccessModule, canPerformAction, usePermissionSubscription } from '..
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
 import { Avatar, Badge, type BadgeTone, Button, PageHeader, inputClass } from '../../../components/ui/brand';
 import { displayPhone } from '../../../lib/phone';
+import { formatPersonName } from '../../../lib/person-name';
 
 const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
   active: 'ok',
@@ -32,8 +34,9 @@ const STATUS_TONE: Record<PatientStatus, BadgeTone> = {
  */
 const PATIENT_LIST: ListStateConfig = {
   sorts: ['display_number', 'name', 'created', 'modified', 'status', 'age'],
-  defaultSort: 'display_number',
-  defaultOrder: 'asc',
+  // Newest first on this page only; other tools keep the order of the API.
+  defaultSort: 'created',
+  defaultOrder: 'desc',
   orderFor: { display_number: 'asc', name: 'asc', created: 'desc', modified: 'desc', status: 'asc', age: 'asc' },
   filters: { status: ['active', 'inactive', 'discharged'], therapist: null, start_date: null, end_date: null },
   pageSizes: [10, 25, 50, 100],
@@ -69,7 +72,7 @@ function PatientsPageContent() {
   const { state } = list;
   const isAllowed = canAccessModule('patients');
   const statusFilter = state.filters.status as PatientStatus | undefined;
-  const { data: response, isLoading } = usePatients(state.q, state.page, state.size, isAllowed, statusFilter, {
+  const { data: response, isLoading, error, refetch } = usePatients(state.q, state.page, state.size, isAllowed, statusFilter, {
     sort: state.sort,
     order: state.order,
     therapist: state.filters.therapist,
@@ -102,9 +105,9 @@ function PatientsPageContent() {
       sortKey: 'name',
       render: (patient) => (
         <div className="flex items-center gap-3">
-          <Avatar name={`${patient.first_name} ${patient.last_name}`} size={34} />
+          <Avatar name={formatPersonName(null, patient.first_name, patient.last_name)} size={34} />
           <p className="min-w-0 truncate whitespace-nowrap font-semibold text-ink">
-            {patient.first_name} {patient.last_name}
+            {formatPersonName(null, patient.first_name, patient.last_name)}
           </p>
         </div>
       ),
@@ -118,7 +121,7 @@ function PatientsPageContent() {
             <Phone className="h-3.5 w-3.5 text-slate-400" />
             {displayPhone(patient.phone)}
           </span>
-          <WhatsAppButton phone={patient.phone} name={`${patient.first_name} ${patient.last_name}`} patientId={caseId(patient.display_number)} />
+          <WhatsAppButton phone={patient.phone} name={formatPersonName(null, patient.first_name, patient.last_name)} patientId={caseId(patient.display_number)} />
         </div>
       ),
     },
@@ -171,13 +174,16 @@ function PatientsPageContent() {
             allLabel="All statuses"
             onChange={(v) => list.update({ filters: { status: v } })}
           />
-          <FilterSelect
-            label="Therapist"
-            value={state.filters.therapist ?? ''}
-            options={therapists.map((t) => ({ value: t.id, label: t.name }))}
-            allLabel="All therapists"
-            onChange={(v) => list.update({ filters: { therapist: v } })}
-          />
+          {/* Only people who may book see the names; without names there is nothing to choose. */}
+          {therapists.length > 0 && (
+            <FilterSelect
+              label="Therapist"
+              value={state.filters.therapist ?? ''}
+              options={therapists.map((t) => ({ value: t.id, label: t.name }))}
+              allLabel="All therapists"
+              onChange={(v) => list.update({ filters: { therapist: v } })}
+            />
+          )}
           <DateRangeFilter
             label="Registered"
             from={state.filters.start_date ?? ''}
@@ -186,6 +192,9 @@ function PatientsPageContent() {
           />
         </ListToolbar>
 
+        {error && !response ? (
+          <LoadError what="patients" error={error} onRetry={() => refetch()} />
+        ) : (
         <DataTable
           columns={columns}
           data={patients}
@@ -198,7 +207,7 @@ function PatientsPageContent() {
               key === state.sort ? { order: state.order === 'asc' ? 'desc' : 'asc' } : { sort: key, order: orderForSort(PATIENT_LIST, key) },
             )
           }
-          searchPlaceholder="Search by patient name, phone or patient ID..."
+          searchPlaceholder="Name, phone or Patient ID"
           emptyMessage={statusFilter ? `No ${statusFilter} patients found.` : 'No patients found.'}
           onRowClick={(patient) => router.push(`/patients/${patient.id}`)}
           totalItems={meta?.total}
@@ -207,6 +216,7 @@ function PatientsPageContent() {
           onPageChange={(page) => list.update({ page })}
           onPageSizeChange={(size) => list.update({ size })}
         />
+        )}
 
         <AddPatientSlideOver isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} />
       </div>

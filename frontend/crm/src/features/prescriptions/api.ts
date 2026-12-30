@@ -5,8 +5,16 @@ export function usePrescriptions(patientId: string, enabled = true) {
   return useQuery({
     queryKey: ['prescriptions', patientId],
     queryFn: async () => {
-      const res = await apiClient.get('/prescriptions', { params: { patient_id: patientId } });
-      return res.data?.data || res.data;
+      // This list is paged by page number, at most 100 rows a page.
+      const all: any[] = [];
+      for (let page = 1; page <= 200; page++) {
+        const res = await apiClient.get('/prescriptions', { params: { patient_id: patientId, page, page_size: 100 } });
+        const rows = res.data?.data || res.data;
+        if (!Array.isArray(rows)) break;
+        all.push(...rows);
+        if (rows.length === 0 || all.length >= Number(res.data?.meta?.total ?? 0)) break;
+      }
+      return all;
     },
     enabled: enabled && !!patientId,
     // A 403 (Rx not enabled for this clinic, or no permission) will not

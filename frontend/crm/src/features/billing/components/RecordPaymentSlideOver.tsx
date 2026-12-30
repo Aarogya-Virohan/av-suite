@@ -10,8 +10,9 @@ import { paymentFormSchema, PaymentFormValues } from '../../../lib/schemas';
 import { useRecordPayment, useInvoices } from '../api';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { formatMoney } from '../../../lib/money';
-import { localDateTimeInputToISO, localToday } from '../../../lib/datetime';
+import { clinicToday, localDateTimeInputToISO } from '../../../lib/datetime';
 import { cn } from '../../../lib/cn';
+import { LoadError, loadFailed } from './LoadError';
 
 interface RecordPaymentSlideOverProps {
   isOpen: boolean;
@@ -39,9 +40,14 @@ function balanceOf(inv: { total_amount: number | string; paid_amount: number | s
  */
 export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOverProps) {
   const recordPayment = useRecordPayment();
-  const { data: invoices = [] } = useInvoices();
+  const invoicesQuery = useInvoices();
+  const invoices = invoicesQuery.data ?? [];
 
-  const payable = invoices.filter((inv) => inv.status !== 'cancelled' && balanceOf(inv) > 0);
+  const payable = invoices.filter((inv) => inv.status !== 'cancelled' && inv.status !== 'draft' && balanceOf(inv) > 0);
+  const [search, setSearch] = React.useState('');
+  // "Now" is fixed once per opened form: a second try after a lost answer sends
+  // exactly the same payment, so the server can tell it is the same one (BT-B5).
+  const openedAt = React.useRef(new Date());
 
   // The invoice carries the patient's name (Decisions.md L-8 closed).
   const patientName = (inv: { patient_id: string; patient_name?: string | null }) =>
@@ -68,15 +74,17 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
     },
   });
 
-  const today = localToday();
+  const today = clinicToday();
   React.useEffect(() => {
     if (isOpen) {
+      openedAt.current = new Date();
+      setSearch('');
       reset({
         invoice_id: '',
         patient_id: '',
         amount: undefined as unknown as number,
         payment_method: 'cash',
-        payment_date: localToday(),
+        payment_date: clinicToday(openedAt.current),
         transaction_reference: '',
         notes: '',
       });
@@ -91,6 +99,13 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
     if (!needsReference) setValue('transaction_reference', '');
   }, [needsReference, setValue]);
   const selected = payable.find((inv) => inv.id === invoiceId) ?? null;
+  // The chosen invoice stays in the list whatever is typed in the search.
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const listed = payable.filter((inv) => {
+    const text = `${inv.invoice_number} ${patientName(inv)}`.toLowerCase();
+    return inv.id === invoiceId || words.every((w) => text.includes(w));
+  });
+  const matches = listed.filter((inv) => inv.id !== invoiceId || words.length === 0).length;
   const balance = selected ? balanceOf(selected) : 0;
 
   // Patient and default amount follow the chosen invoice.
@@ -113,11 +128,15 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
       setError('amount', { message: `Cannot exceed the balance of ${formatMoney(balance.toFixed(2))}` });
       return;
     }
-    // A date-only choice is sent at the current time for today, or noon local
-    // otherwise, so the stored date is the day the user picked in any zone.
+    if (values.payment_date > clinicToday()) {
+      setError('payment_date', { message: 'The payment date cannot be in the future' });
+      return;
+    }
+    // A date-only choice is sent with the time the form was opened for that day,
+    // or noon otherwise, so the stored date is the day the user picked.
     const paymentDate =
-      values.payment_date === today
-        ? new Date().toISOString()
+      values.payment_date === clinicToday(openedAt.current)
+        ? openedAt.current.toISOString()
         : localDateTimeInputToISO(`${values.payment_date}T12:00`);
     try {
       await recordPayment.mutateAsync({ ...values, patient_id: selected.patient_id, payment_date: paymentDate });
@@ -132,11 +151,36 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
   return (
     <SlideOver isOpen={isOpen} onClose={onClose} title="Record Payment" subtitle="Log payment received for an invoice">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        {loadFailed(invoicesQuery) && <LoadError things="invoices" onRetry={invoicesQuery.refetch} className="p-4" />}
         <div>
           <FieldLabel htmlFor="pay-invoice">Invoice *</FieldLabel>
+          {payable.length > 1 && (
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              // Enter would send the form.
+              onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+              aria-label="Search the invoice list"
+              placeholder="Search number or patient"
+              className={cn(inputClass, 'mb-2')}
+            />
+          )}
           <select id="pay-invoice" {...register('invoice_id')} className={cn(inputClass, errors.invoice_id && 'border-danger')}>
-            <option value="">{payable.length ? 'Select invoice…' : 'No invoices with a balance due'}</option>
-            {payable.map((inv) => (
+            <option value="">
+              {invoicesQuery.isLoading
+                ? 'Loading invoices…'
+                : !invoicesQuery.data
+                  ? 'Invoices not loaded'
+                  : !payable.length
+                    ? 'No invoices with a balance due'
+                    : words.length === 0
+                      ? 'Select invoice…'
+                      : matches === 0
+                        ? 'No invoice matches the search'
+                        : `Select invoice… (${matches} found)`}
+            </option>
+            {listed.map((inv) => (
               <option key={inv.id} value={inv.id}>
                 {inv.invoice_number} · {patientName(inv)} · Balance {formatMoney(balanceOf(inv).toFixed(2))}
               </option>
@@ -146,10 +190,10 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
         </div>
 
         {selected && (
-          <div className="grid grid-cols-3 gap-3 rounded-xl border border-line bg-canvas p-3 text-xs">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-3 rounded-xl border border-line bg-canvas p-3 text-xs">
             <div>
               <p className="text-muted">Patient</p>
-              <p className="mt-0.5 font-semibold text-ink">{patientName(selected)}</p>
+              <p className="mt-0.5 font-semibold text-ink [overflow-wrap:anywhere]">{patientName(selected)}</p>
             </div>
             <div>
               <p className="text-muted">Total / Paid</p>
@@ -164,7 +208,7 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-4">
           <div>
             <FieldLabel htmlFor="pay-amount">Amount Received (₹) *</FieldLabel>
             <input
@@ -193,7 +237,7 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] gap-4">
           <div>
             <FieldLabel htmlFor="pay-date">Payment Date *</FieldLabel>
             <input
@@ -208,7 +252,7 @@ export function RecordPaymentSlideOver({ isOpen, onClose }: RecordPaymentSlideOv
           {needsReference && (
             <div>
               <FieldLabel htmlFor="pay-ref">Transaction Reference</FieldLabel>
-              <input id="pay-ref" {...register('transaction_reference')} type="text" placeholder="Bank / UPI ref no. (optional)" className={inputClass} />
+              <input id="pay-ref" {...register('transaction_reference')} type="text" maxLength={255} placeholder="Bank / UPI ref no. (optional)" className={inputClass} />
             </div>
           )}
         </div>

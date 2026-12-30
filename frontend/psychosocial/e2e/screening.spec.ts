@@ -271,13 +271,14 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
 
   // The link is cancelled before the patient starts: the screener is due again.
   await page.getByRole('button', { name: 'Cancel screener' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel screener' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'PHQ-9 is due again' })).toBeVisible();
   await expect(schedule).toContainText('Due since');
 
   // It shows in the clinic's Due list.
   await page.goto('/links');
-  await expect(page.getByRole('heading', { name: 'Due again' })).toBeVisible();
-  const row = page.getByRole('region', { name: 'Due again' }).getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
+  await expect(page.getByRole('heading', { name: 'Due list' })).toBeVisible();
+  const row = page.getByRole('region', { name: 'Due list' }).getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
   await expect(row).toContainText('PHQ-9 every 4 weeks');
   await shot(page, '19-due-list');
   await row.click();
@@ -295,6 +296,7 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
 
   // Stopping the repeat removes it.
   await page.getByRole('button', { name: 'Stop repeating PHQ-9' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop repeating' }).click();
   await expect(page.getByText('Repeat stopped.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Repeat schedule' })).toHaveCount(0);
   expect(problems).toEqual([]);
@@ -361,6 +363,7 @@ test('admin sets a default repeat that prefills the send form and never override
   expect(put.status()).toBe(200);
 
   await physio.getByRole('button', { name: 'Cancel screener' }).click();
+  await physio.getByRole('alertdialog').getByRole('button', { name: 'Cancel screener' }).click();
   await expect(physio.getByRole('status').filter({ hasText: 'PHQ-9 is due again' })).toBeVisible();
   await physio.reload();
   await physio.getByRole('button', { name: 'Send due screeners' }).click();
@@ -553,6 +556,7 @@ test('send-only staff follow links: status only, cancel an unopened link, result
   await shot(page, '27-sent-links');
 
   await pending.getByRole('button', { name: `Cancel link for Ritu ${c.patientLast}` }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel link' }).click();
   await expect(page.getByText('Link cancelled. The patient can no longer open it.')).toBeVisible();
   await expect(rowWith('GAD-7')).toContainText('Cancelled');
   await expect(rowWith('GAD-7').getByRole('button', { name: /Cancel link/ })).toHaveCount(0);
@@ -704,6 +708,7 @@ test('provider shares a report after the consultation and the patient opens it',
   const shared = page.getByRole('region', { name: 'Shared with patient' });
   await expect(shared).toContainText('Opened 1 time');
   await shared.getByRole('button', { name: 'Stop sharing' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop sharing' }).click();
   await expect(shared).toContainText('Stopped');
   const gone = await request.get(`${API}/screener/report/${url.split('/').pop()}`);
   expect(gone.status()).toBe(410);

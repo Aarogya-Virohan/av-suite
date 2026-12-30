@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { deltaWords, REFERRAL_LABELS, scoreDelta } from '@/lib/severity';
 import { contactLabel, contactReach } from '@/lib/contacts';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { ReferralAction, ReferralActionKey, ReferralContact, Scale, SessionDetail } from '@/lib/types';
 import { Button, Card, CardHeader, FieldLabel, inputClass } from '@/components/ui/brand';
 import { useCan, useMe } from '@/components/staff/session-context';
@@ -111,6 +112,7 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const saveOnce = useSubmitOnce<void>(save.mutate);
 
   return (
     <Card className="p-5">
@@ -139,7 +141,7 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
           className="mt-5 space-y-3 border-t border-line-soft pt-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (action) save.mutate();
+            if (action) saveOnce();
           }}
         >
           <div>
@@ -211,14 +213,17 @@ function ReferralLog({ detail }: { detail: SessionDetail }) {
 export default function SessionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const canView = useCan('screening.view');
+  // The page names a patient, so it needs Patients access too (same rule as the server).
+  const canSeePatients = useCan('patients.view');
   const role = useMe().user.role;
   const query = useQuery({
     queryKey: ['session', id],
-    enabled: canView,
+    enabled: canView && canSeePatients,
     queryFn: () => api.get<SessionDetail>(`/psychosocial/sessions/${id}`),
   });
 
   if (!canView) return <NoAccess title={ANSWERS_TITLE} message={answersMessage(role)} />;
+  if (!canSeePatients) return <NoAccess what="patients" />;
   if (query.isPending) {
     return (
       <div className="flex justify-center py-20">
@@ -244,13 +249,13 @@ export default function SessionDetailPage() {
   return (
     <div className="space-y-6">
       <Link href={`/patients/${s.patient_id}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-grove hover:text-grove-hover">
-        <ArrowLeft className="h-4 w-4" />
-        {d.patient_name}
+        <ArrowLeft className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{d.patient_name}</span>
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[26px] font-bold tracking-tight text-ink">
+        <div className="min-w-0 max-w-full">
+          <h1 className="[overflow-wrap:anywhere] font-display text-[26px] font-bold tracking-tight text-ink">
             {s.short_name} <span className="font-semibold text-muted">· {d.patient_name}</span>
           </h1>
           <p className="mt-1 text-sm text-muted">

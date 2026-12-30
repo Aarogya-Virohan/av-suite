@@ -81,13 +81,13 @@ describe('To review page', () => {
     expect(screen.queryByText('Awaiting patient')).toBeNull();
   });
 
-  it('F07 link requests and Due again have left this page', async () => {
+  it('F07 link requests and Due list have left this page', async () => {
     routes();
     renderAs(<SessionsPage />, [...CAPS.therapist]);
     await screen.findByRole('heading', { name: 'Results to review' });
     expect(screen.queryByRole('region', { name: /New link requests/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Due again' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Due again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Due list' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Due list' })).toBeNull();
     expect(called('GET', '/psychosocial/due')).toBe(false);
     expect(called('GET', '/psychosocial/link-requests')).toBe(false);
   });

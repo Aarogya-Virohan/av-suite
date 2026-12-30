@@ -2,10 +2,12 @@
  * Example payments for the mock adapter: one of every case the page shows.
  * All clinics, ids, prices and addresses are invented (mock-store-seed style).
  */
-import type { PaymentDetail } from '../types';
+import type { PaymentDetail, PaymentRefund } from '../types';
 import { mockId, type SeedClinic } from './seed';
 
-export interface MockPayment extends Omit<PaymentDetail, 'left_paise' | 'can_refund' | 'refunded_paise' | 'open_refund_paise' | 'status'> {
+export interface MockPayment extends Omit<PaymentDetail, 'left_paise' | 'can_refund' | 'refunded_paise' | 'open_refund_paise' | 'status' | 'refunds'> {
+  /** needs_decision is worked out when the payment is read, as on the server. */
+  refunds: Omit<PaymentRefund, 'needs_decision'>[];
   /** What Razorpay says about the payment itself. */
   raw_status: 'captured' | 'refunded' | 'disputed';
   /** Demo: the first try to stop the auto-debit does not work. */
@@ -13,6 +15,7 @@ export interface MockPayment extends Omit<PaymentDetail, 'left_paise' | 'can_ref
 }
 
 const DAY = 86_400_000;
+export const DASHBOARD_REASON = 'Refunded in the Razorpay dashboard';
 
 export function buildPaymentSeed(now: Date, clinics: SeedClinic[]): MockPayment[] {
   const at = (daysAgo: number) => new Date(now.getTime() - daysAgo * DAY).toISOString();
@@ -70,6 +73,12 @@ export function buildPaymentSeed(now: Date, clinics: SeedClinic[]): MockPayment[
       refunds: [refund('open', 2, 1000, 'requested')],
       attention: [{ code: 'refund_open', text: 'A refund has been open for more than a day.' }],
     }),
+    make('decision', 6, 5, 'Posture Analysis (monthly)', ['Posture Tool'], 1180, {
+      refunds: [
+        refund('decision-dashboard', 1, 500, 'processed', { reason: DASHBOARD_REASON, operator_name: null, credit_note_number: 'AVC-2627-000003' }),
+        refund('decision', 1.1, 500, 'requested'),
+      ],
+    }),
     make('partly', 8, 9, 'Psychosocial Screening, Posture Analysis (monthly)', ['Posture Tool', 'Psycho-social Screening'], 2124, {
       refunds: [refund('partly', 6, 500, 'processed', { credit_note_number: 'AVC-2627-000002' })],
     }),
@@ -79,7 +88,7 @@ export function buildPaymentSeed(now: Date, clinics: SeedClinic[]): MockPayment[
     }),
     make('dashboard', 14, 15, 'Exercise Library (monthly)', ['Exercise Library', 'Exercise Prescription'], 1770, {
       raw_status: 'refunded',
-      refunds: [refund('dashboard', 13, 1770, 'processed', { reason: 'Refunded in the Razorpay dashboard', operator_name: null, credit_note_number: 'AVC-2627-000001' })],
+      refunds: [refund('dashboard', 13, 1770, 'processed', { reason: DASHBOARD_REASON, operator_name: null, credit_note_number: 'AVC-2627-000001' })],
       attention: [{ code: 'auto_debit_running', text: 'The money was given back, but the auto-debit still runs.' }],
     }),
     ...Array.from({ length: 6 }, (_, i) => make(`older-${i}`, 17 + i * 3, 20 + i * 3, 'CRM, Posture Analysis (monthly)', ['CRM', 'Posture Tool'], 3540)),

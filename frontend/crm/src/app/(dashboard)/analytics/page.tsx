@@ -12,6 +12,7 @@ import type { AnalyticsPeriod, PatientRevenueSort } from '../../../types/api';
 import { canAccessModule, hasCapability } from '../../../config/permissions';
 import { Avatar, Card, CardHeader, KpiCard, PageHeader, type IconTone } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
+import { FitAmount } from '../../../features/analytics/FitAmount';
 
 export default function AnalyticsPage() {
   const capabilities = useAuthStore((state) => state.capabilities);
@@ -114,22 +115,25 @@ export default function AnalyticsPage() {
           </Card>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <KpiCard
+                className="@container"
                 hero
                 label={`Collected (${selectedPeriodLabel})`}
-                value={formatMoney(analyticsOverview?.revenue.collected_amount_in_period)}
+                value={<FitAmount>{formatMoney(analyticsOverview?.revenue.collected_amount_in_period)}</FitAmount>}
                 icon={Wallet}
               />
               <KpiCard
+                className="@container"
                 label={`Billed (${selectedPeriodLabel})`}
-                value={formatMoney(analyticsOverview?.revenue.billed_amount_in_period)}
+                value={<FitAmount>{formatMoney(analyticsOverview?.revenue.billed_amount_in_period)}</FitAmount>}
                 icon={IndianRupee}
                 tone="grove"
               />
               <KpiCard
+                className="@container"
                 label="Outstanding balance (all time)"
-                value={formatMoney(analyticsOverview?.revenue.outstanding_amount)}
+                value={<FitAmount>{formatMoney(analyticsOverview?.revenue.outstanding_amount)}</FitAmount>}
                 icon={ArrowDownRight}
                 tone="warn"
               />
@@ -159,7 +163,7 @@ export default function AnalyticsPage() {
                     No patient financial activity for this period.
                   </p>
                 ) : (
-                  <div className="divide-y divide-line-soft">
+                  <div className="@container divide-y divide-line-soft">
                     {patientRevenue.map((patient, index) => {
                       const ranked =
                         Number(patientRevenueSort === 'billed_amount' ? patient.billed_amount : patient.collected_amount) || 0;
@@ -167,23 +171,23 @@ export default function AnalyticsPage() {
                       return (
                         <div
                           key={patient.patient_id}
-                          className="grid grid-cols-[20px_minmax(0,1fr)_104px_104px] items-center gap-4 py-3 text-sm"
+                          className="grid grid-cols-[20px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-3 text-sm @lg:grid-cols-[20px_minmax(0,1fr)_104px_104px]"
                         >
                           <span className="text-xs font-bold tabular-nums text-slate-400">{index + 1}</span>
-                          <div className="flex min-w-0 items-center gap-3">
+                          <div className="col-span-2 flex min-w-0 items-center gap-3 @lg:col-span-1">
                             <Avatar name={patient.patient_name} size={32} />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-semibold text-ink">{patient.patient_name}</p>
+                              <p className="font-semibold text-ink [overflow-wrap:anywhere]">{patient.patient_name}</p>
                               <div className="mt-1.5 h-1.5 rounded-full bg-line-soft" aria-hidden="true">
                                 <div className="h-full rounded-full bg-gradient-to-r from-grove to-fresh" style={{ width: `${width}%` }} />
                               </div>
                             </div>
                           </div>
-                          <p className="text-right tabular-nums text-ink-2">
+                          <p className="col-start-2 tabular-nums text-ink-2 @lg:col-start-auto @lg:text-right">
                             <span className="block text-[10.5px] font-medium text-muted">Billed</span>
                             {formatMoney(patient.billed_amount)}
                           </p>
-                          <p className="text-right font-semibold tabular-nums text-ink">
+                          <p className="font-semibold tabular-nums text-ink @lg:text-right">
                             <span className="block text-[10.5px] font-medium text-muted">Collected</span>
                             {formatMoney(patient.collected_amount)}
                           </p>

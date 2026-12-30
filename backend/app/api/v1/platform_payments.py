@@ -1,7 +1,8 @@
-"""Control Center payments API (/platform/payments): list, detail, refund.
+"""Control Center payments API (/platform/payments): list, detail, refund,
+and what to do with a refund that waits.
 
 Contract: docs/marketplace/PAYMENTS_ADMIN.md. Reading works while payments are
-off; the two writes then answer 503. They commit in their own short
+off; the writes then answer 503. They commit in their own short
 transactions, with their audit rows, because Razorpay is called in between.
 """
 
@@ -17,16 +18,18 @@ from app.core.platform_rbac import require_platform_permission
 from app.models.platform import PlatformOperator
 from app.schemas.envelope import ResponseEnvelope
 from app.schemas.platform_payments import (
+    DecideBody,
     PaymentDetailOut,
     PaymentOut,
     PaymentStatus,
     RefundBody,
     RefundResultOut,
+    RefundStateOut,
     StopBody,
     StopResultOut,
 )
 from app.services.subscriptions import payments_admin, refunds
-from app.services.subscriptions.refund_state import PROCESSED, REQUESTED
+from app.services.subscriptions.refund_state import DECISION_TEXT, FAILED, PROCESSED, REQUESTED
 from app.services.subscriptions.settings import require_config
 
 router = APIRouter()
@@ -88,6 +91,33 @@ def _message(result: dict) -> str:
     return " ".join(parts)
 
 
+def _state_message(state: dict) -> str:
+    """After "check": where the refund stands."""
+    if state["needs_decision"]:
+        return DECISION_TEXT
+    if state["refused"]:
+        return f"{state['refused']} No money was sent."
+    return {
+        PROCESSED: "The refund is done.",
+        FAILED: "This refund is closed, and no money was sent for it.",
+        REQUESTED: (
+            "Razorpay has not confirmed the refund yet. The amount is reserved and we keep"
+            " checking."
+        ),
+    }.get(state["refund_status"], "Razorpay has accepted the refund and is working on it.")
+
+
+def _decided_message(state: dict, action: str) -> str:
+    if action == "drop":
+        return "This refund will not be sent. The amount can be refunded again."
+    if state["refund_status"] == REQUESTED:
+        return (
+            "The refund was sent, but Razorpay has not confirmed it yet. Please look at this"
+            " payment again in a few minutes."
+        )
+    return _state_message({**state, "refused": None})
+
+
 @router.get("", response_model=ResponseEnvelope[list[PaymentOut]])
 async def list_payments(
     db: SessionDep,
@@ -133,3 +163,32 @@ async def stop_auto_debit(
     actor = await _actor(request, operator, db)
     state = await refunds.stop_auto_debit(payment_id, actor, reason=body.reason)
     return {"data": {"auto_debit": state, "message": AUTO_DEBIT_TEXT[state]}, "meta": {}}
+
+
+@router.post(
+    "/{payment_id}/refunds/{refund_id}/check", response_model=ResponseEnvelope[RefundStateOut]
+)
+async def check_refund(
+    payment_id: UUID, refund_id: UUID, request: Request, db: SessionDep, operator: Manager
+):
+    """Ask Razorpay about a waiting refund now, instead of with the daily job."""
+    actor = await _actor(request, operator, db)
+    state = await refunds.check(payment_id, refund_id, actor)
+    return {"data": {**state, "message": _state_message(state)}, "meta": {}}
+
+
+@router.post(
+    "/{payment_id}/refunds/{refund_id}/decide", response_model=ResponseEnvelope[RefundStateOut]
+)
+async def decide_refund(
+    payment_id: UUID,
+    refund_id: UUID,
+    body: DecideBody,
+    request: Request,
+    db: SessionDep,
+    operator: Manager,
+):
+    """After a refund in the Razorpay dashboard: send the waiting one as well, or drop it."""
+    actor = await _actor(request, operator, db)
+    state = await refunds.decide(payment_id, refund_id, actor, **body.model_dump())
+    return {"data": {**state, "message": _decided_message(state, body.action)}, "meta": {}}

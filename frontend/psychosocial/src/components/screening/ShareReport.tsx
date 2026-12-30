@@ -3,14 +3,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Check, Copy, Eye, Loader2, MessageCircle, Plus, Share2, Trash2, X } from 'lucide-react';
-import { api } from '@/lib/api';
+import { toast } from 'sonner';
+import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
 import { dateText, t } from '@/lib/i18n';
 import { useMessageLanguage } from '@/lib/i18n/use-message-language';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { Patient, ShareOptions, SharedReport, SharedReportCreated, ShareState } from '@/lib/types';
 import { reportMessage, whatsappLink } from '@/lib/whatsapp';
 import { Badge, type BadgeTone, Button, Card, FieldLabel, inputClass } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SlideOver } from '@/components/ui/SlideOver';
 import { useMe } from '@/components/staff/session-context';
 import { InfoNote } from './indicators';
@@ -58,6 +61,7 @@ function ShareForm({
     },
     onError: (e: Error) => setError(e.message),
   });
+  const createOnce = useSubmitOnce<void>(create.mutate);
 
   if (options.isPending) {
     return (
@@ -78,7 +82,7 @@ function ShareForm({
         e.preventDefault();
         if (!explained) return;
         setError(null);
-        create.mutate();
+        createOnce();
       }}
     >
       <InfoNote>
@@ -323,6 +327,12 @@ const STATE: Record<ShareState, { label: string; tone: BadgeTone }> = {
   locked: { label: 'Locked after wrong year of birth', tone: 'warn' },
 };
 
+/** Without an answer from the server nobody knows if the link was closed, so it must not sound closed. */
+function stopSharingError(e: Error): string {
+  const lost = !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+  return lost ? 'Could not stop sharing. The patient may still be able to open the report. Please try again.' : e.message;
+}
+
 /** Reports shared with this patient, with opens and "Stop sharing". */
 export function SharedReports({ patientId }: { patientId: string }) {
   const qc = useQueryClient();
@@ -330,10 +340,26 @@ export function SharedReports({ patientId }: { patientId: string }) {
     queryKey: ['shares', patientId],
     queryFn: () => api.get<SharedReport[]>(`/patients/${patientId}/psychosocial/shares`),
   });
+  const [asking, setAsking] = useState<SharedReport | null>(null);
   const revoke = useMutation({
     mutationFn: (id: string) => api.post<SharedReport>(`/psychosocial/shares/${id}/revoke`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['shares', patientId] }),
+    onSuccess: () => {
+      toast.success('Sharing stopped. The patient can no longer open the report.');
+      setAsking(null);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['shares', patientId] }),
   });
+  const revokeOnce = useSubmitOnce<string>(revoke.mutate);
+  if (shares.isError && !shares.data) {
+    return (
+      <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger">
+        Could not load shared reports.
+        <Button variant="secondary" className="h-10" onClick={() => shares.refetch()}>
+          Try again
+        </Button>
+      </p>
+    );
+  }
   const rows = shares.data ?? [];
   if (rows.length === 0) return null;
   return (
@@ -361,7 +387,7 @@ export function SharedReports({ patientId }: { patientId: string }) {
               {r.resource_titles.length ? <p className="text-xs text-ink-2">Resources: {r.resource_titles.join(', ')}</p> : null}
             </div>
             {r.state === 'active' ? (
-              <Button variant="ghost" className="h-9" onClick={() => revoke.mutate(r.id)} disabled={revoke.isPending}>
+              <Button variant="ghost" className="h-9" onClick={() => setAsking(r)}>
                 <Trash2 className="h-4 w-4" />
                 Stop sharing
               </Button>
@@ -369,6 +395,22 @@ export function SharedReports({ patientId }: { patientId: string }) {
           </li>
         ))}
       </ul>
+      {asking ? (
+        <ConfirmDialog
+          title="Stop sharing this report?"
+          keepLabel="Keep sharing"
+          confirmLabel="Stop sharing"
+          busy={revoke.isPending}
+          error={revoke.error ? stopSharingError(revoke.error) : null}
+          onConfirm={() => revokeOnce(asking.id)}
+          onClose={() => {
+            setAsking(null);
+            revoke.reset();
+          }}
+        >
+          The link shared on {formatDate(asking.created_at)} will stop working. You can share the result again later.
+        </ConfirmDialog>
+      ) : null}
     </Card>
   );
 }
