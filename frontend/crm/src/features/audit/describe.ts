@@ -227,7 +227,7 @@ export function describeAudit(log: AuditLog): AuditLine {
 
       case 'user:create':
         changes = [...fact('Role', d.role ? role(d.role) : null), ...fact('Tools', (d.tools ?? []).map((k: string) => (DEFAULT_TOOL_LABELS as Record<string, string>)[k] ?? words(k)).join(', '))];
-        return `added user ${user}`;
+        return d.returned ? `added user ${user} again (earlier account)` : `added user ${user}`;
       case 'user:password_change':
         changes = fact('Note', d.forced_first_change ? 'Replaced the temporary password' : null);
         return 'changed their own password';

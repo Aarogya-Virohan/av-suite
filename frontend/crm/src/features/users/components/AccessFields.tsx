@@ -10,6 +10,7 @@ import {
   type AccessOptions,
   type Summary,
   type ToolContext,
+  patientsHint,
   roleLabel,
   setChange,
   viewItem,
@@ -31,6 +32,7 @@ export function AccessFields({ options, changes, onChange, context, disabled }: 
       <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">{title}</legend>
       {visibleItems(items, context).map((item) => {
         const view = viewItem(item, changes, context);
+        const hint = patientsHint(item, options, changes, context);
         const id = `access-${item.key}`;
         const off = disabled || view.locked;
         const isNewScreening = item.key === SCREENING_ITEM && !context.toolsBefore.includes(SCREENING_TOOL);
@@ -56,6 +58,11 @@ export function AccessFields({ options, changes, onChange, context, disabled }: 
               {view.state === 'partial' && <span className="ml-1.5 text-xs font-medium text-muted">(partly on)</span>}
               <span className="block text-xs text-muted">{item.description}</span>
               {view.note && <span className="mt-0.5 block text-xs font-medium text-ink-2">{view.note}</span>}
+              {hint && (
+                <span data-testid={`needs-patients-${item.key}`} className="mt-1 block text-xs font-semibold text-warn">
+                  {hint}
+                </span>
+              )}
             </span>
           </label>
         );

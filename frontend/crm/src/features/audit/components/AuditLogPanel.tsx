@@ -7,6 +7,7 @@ import { ListToolbar, SortControl } from '../../../components/ui/ListControls';
 import { SegmentGroup, SegmentTab } from '../../../components/ui/brand';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { AuditLog } from '../../../types/api';
+import { LoadError } from '../../settings/components/LoadError';
 import { useAuditLogs } from '../api';
 import { AuditRow } from './AuditRow';
 
@@ -34,7 +35,7 @@ export function AuditLogPanel({ userId }: { userId: string | null }) {
   const onlyMine = list.state.filters.mine === '1';
   const showAll = list.state.filters.all === '1';
 
-  const { data, isLoading, isError } = useAuditLogs(
+  const { data, isLoading, isError, isFetching, refetch } = useAuditLogs(
     list.state.page,
     50,
     onlyMine ? userId : null,
@@ -82,18 +83,20 @@ export function AuditLogPanel({ userId }: { userId: string | null }) {
           }
         />
       </ListToolbar>
-      <DataTable
-        columns={COLUMNS}
-        data={logs}
-        isLoading={isLoading}
-        totalItems={total}
-        currentPage={list.state.page}
-        pageSize={50}
-        onPageChange={(page) => list.update({ page })}
-        emptyMessage={
-          isError ? 'The audit log could not be loaded.' : showAll ? 'No audit entries yet.' : 'No key actions yet.'
-        }
-      />
+      {isError && !data ? (
+        <LoadError what="the audit log" onRetry={() => void refetch()} busy={isFetching} />
+      ) : (
+        <DataTable
+          columns={COLUMNS}
+          data={logs}
+          isLoading={isLoading}
+          totalItems={total}
+          currentPage={list.state.page}
+          pageSize={50}
+          onPageChange={(page) => list.update({ page })}
+          emptyMessage={showAll ? 'No audit entries yet.' : 'No key actions yet.'}
+        />
+      )}
     </div>
   );
 }

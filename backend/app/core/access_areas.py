@@ -87,7 +87,8 @@ AREAS: tuple[AccessItem, ...] = (
     _item(
         "clinical",
         "Clinical records",
-        "Notes, assessments, treatments, progress and clinical documents.",
+        "Notes, assessments, treatments, progress and clinical documents. "
+        "Also opens Analytics with the person's own numbers, without money.",
         {
             **_all(
                 "treatments.view",
@@ -111,7 +112,8 @@ AREAS: tuple[AccessItem, ...] = (
     _item(
         "admin",
         "Clinic settings, staff and audit",
-        "See clinic settings, the staff list, the audit log and the recycle bin.",
+        "See and change clinic settings and branding. See the staff list and the audit log. "
+        "See the recycle bin and restore records from it.",
         _all(
             "settings.view",
             "settings.edit",

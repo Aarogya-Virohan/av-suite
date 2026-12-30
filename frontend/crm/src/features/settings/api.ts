@@ -84,6 +84,8 @@ export interface ClinicSettingsUpdate extends Partial<ClinicProfile> {
   branding_logo_url?: string | null;
   branding_color?: string | null;
   logo_bg_mode?: LogoBgMode;
+  /** The updated_at the form was opened with; 409 CHANGED_ELSEWHERE when it is not the stored one. */
+  expected_updated_at?: string;
 }
 
 export const useClinicSettings = (enabled = true) => {
@@ -104,7 +106,8 @@ export const useUpdateClinicSettings = () => {
       const res = await apiClient.patch('/settings/clinic', values);
       return (res.data?.data || res.data) as ClinicSettings;
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['clinic-settings'], saved);
       queryClient.invalidateQueries({ queryKey: ['clinic-settings'] });
       // Invoices read the clinic from /auth/me, so refresh it after a change.
       void useAuthStore.getState().fetchMe();

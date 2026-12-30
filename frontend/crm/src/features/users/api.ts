@@ -18,12 +18,32 @@ export function useUsers(enabled = true) {
   });
 }
 
+/** POST /users answers `returned: true` when the email belonged to someone removed from this clinic earlier (BT-C1). */
+export type CreatedUser = User & { returned?: boolean };
+
+/**
+ * What to tell the admin after adding someone. A returning account keeps its
+ * stored name (earlier notes are shown under it), so a different typed name is
+ * pointed out: it may be another person.
+ */
+export function addedMessage(created: CreatedUser | null | undefined, typedName: string): { text: string; stay: boolean } {
+  if (!created?.returned) return { text: `${typedName} added`, stay: false };
+  const stored = `${created.first_name} ${created.last_name}`.trim() || typedName;
+  if (stored.toLowerCase() === typedName.toLowerCase()) {
+    return { text: `${stored} is back, with the access and temporary password you just chose. Earlier records are unchanged.`, stay: false };
+  }
+  return {
+    text: `This email belonged to ${stored}, who worked here before. The account is back under that name, because earlier notes show it. Is this a different person? Then remove this user and add them with another email.`,
+    stay: true,
+  };
+}
+
 export function useCreateUser() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (values: any) => {
       const res = await apiClient.post('/users', values);
-      return res.data?.data || res.data;
+      return (res.data?.data || res.data) as CreatedUser;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY });
