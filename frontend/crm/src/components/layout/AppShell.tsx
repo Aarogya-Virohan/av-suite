@@ -73,7 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <ClinicBrand logoUrl={effectiveClinic?.branding_logo_url} name={effectiveClinic?.name} />
+            <ClinicBrand logoUrl={effectiveClinic?.branding_logo_url} name={effectiveClinic?.name} compact />
             <button
               type="button"
               aria-label={searchLabel}
@@ -81,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const event = new KeyboardEvent('keydown', { key: 'k', metaKey: true });
                 window.dispatchEvent(event);
               }}
-              className="ml-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-line bg-card text-sm text-slate-400 transition-colors hover:border-teal-300 sm:ml-0 sm:w-full sm:max-w-[420px] sm:shrink sm:justify-start sm:px-3 dark:border-slate-700 dark:bg-slate-800"
+              className="ml-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border border-line bg-card text-sm text-slate-400 transition-colors hover:border-teal-300 sm:ml-0 sm:w-full sm:max-w-[420px] sm:min-w-0 sm:shrink sm:max-xl:shrink-[99] sm:justify-start sm:px-3 dark:border-slate-700 dark:bg-slate-800"
             >
               <Search className="h-4 w-4 shrink-0" />
               <span className="hidden truncate sm:inline md:max-lg:hidden">{searchLabel}</span>
@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {today}
                 </span>
               )}
-              <AvBrand />
+              <AvBrand compact />
             </div>
           </header>
 
