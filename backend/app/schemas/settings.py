@@ -188,6 +188,10 @@ class ClinicFeeItemUpdate(BaseModel):
     default_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     price_editable: bool | None = None
     sort_order: int | None = Field(default=None, ge=0, le=SORT_ORDER_MAX)
+    expected_updated_at: datetime | None = Field(
+        default=None,
+        description="Optional: the updated_at the form was opened with. 409 CHANGED_ELSEWHERE when the fee was saved since then. Missing = no check.",
+    )
 
     @field_validator("name", "category", "default_price", "price_editable", "sort_order")
     @classmethod
@@ -211,5 +215,6 @@ class ClinicFeeItemResponse(BaseModel):
     price_editable: bool
     active: bool
     sort_order: int
+    updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
