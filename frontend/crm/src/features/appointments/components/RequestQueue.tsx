@@ -11,13 +11,21 @@ import { requestKind, STATUS_LABEL, type FormRequest } from '../requests';
 const TONE: Record<FormRequest['status'], BadgeTone> = { pending: 'warn', approved: 'ok', rejected: 'neutral' };
 
 /** One list for both kinds of patient form: visit requests and "please contact". */
-export function RequestQueue({ requests, onReview }: { requests: FormRequest[]; onReview: (req: FormRequest) => void }) {
+export function RequestQueue({
+  requests,
+  onReview,
+  emptyText = 'No patient forms yet.',
+}: {
+  requests: FormRequest[];
+  onReview: (req: FormRequest) => void;
+  emptyText?: string;
+}) {
   useStaffLanguageNames();
   if (requests.length === 0) {
     return (
       <Card className="p-10 text-center">
         <Clock className="mx-auto h-8 w-8 text-slate-300" />
-        <p className="mt-2 text-sm text-muted">No patient forms yet.</p>
+        <p className="mt-2 text-sm text-muted">{emptyText}</p>
       </Card>
     );
   }

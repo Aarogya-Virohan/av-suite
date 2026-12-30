@@ -2,7 +2,14 @@
 
 import React, { useState } from 'react';
 import { AppShell } from '../../../components/layout/AppShell';
-import { useAppointmentList, useAssignableTherapists, useUpdateAppointmentStatus } from '../../../features/appointments/api';
+import {
+  FORM_REQUESTS_PAGE_SIZE,
+  FORM_REQUESTS_QUERY_KEY,
+  useAppointmentList,
+  useAssignableTherapists,
+  useFormRequests,
+  useUpdateAppointmentStatus,
+} from '../../../features/appointments/api';
 import {
   appointmentDayLabel,
   appointmentListQuery,
@@ -18,11 +25,11 @@ import { RescheduleSlideOver } from '../../../features/appointments/components/R
 import { RequestQueue } from '../../../features/appointments/components/RequestQueue';
 import { RequestReviewSlideOver } from '../../../features/appointments/components/RequestReviewSlideOver';
 import { BookingLinkCard } from '../../../features/appointments/components/BookingLinkCard';
-import type { FormRequest } from '../../../features/appointments/requests';
+import { STATUS_LABEL, type FormRequest } from '../../../features/appointments/requests';
 import { AppointmentStatus, Appointment } from '../../../types/api';
 import { Plus, Calendar as CalendarIcon, CalendarClock, ChevronLeft, History, ChevronRight, Clock, XCircle, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../../lib/api-client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../store';
 import { canAccessModule, canPerformAction, hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -30,6 +37,8 @@ import { Avatar, Button, Card, PageHeader, SegmentGroup, SegmentTab } from '../.
 import { cn } from '../../../lib/cn';
 import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
 import { FilterSelect, ListToolbar, SortControl } from '../../../components/ui/ListControls';
+import { PaginationBar } from '../../../components/ui/PaginationBar';
+import { LoadProblem } from '../../../features/appointments/components/LoadProblem';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { localToday } from '../../../lib/datetime';
 import { BASE_PATH } from '../../../lib/hub';
@@ -62,6 +71,8 @@ const APPOINTMENT_STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'no_show', label: 'No show' },
 ];
+
+const REQUEST_STATUS_OPTIONS = (['pending', 'approved', 'rejected'] as const).map((value) => ({ value, label: STATUS_LABEL[value] }));
 
 /** The list's URL state. Time order follows the view (upcoming soonest first, past newest first). */
 function appointmentListConfig(view: AppointmentListView): ListStateConfig {
@@ -130,47 +141,26 @@ function AppointmentsPageContent() {
     order: state.order,
     therapist: state.filters.therapist,
   });
-  const { data: appointmentsResponse, isLoading, isError } = useAppointmentList(listQuery, isAllowed);
+  const { data: appointmentsResponse, isLoading, isError, isFetching, refetch } = useAppointmentList(listQuery, isAllowed);
   const appointments: Appointment[] = appointmentsResponse?.data || [];
   const total = appointmentsResponse?.meta.total ?? 0;
   const pager = pageInfo(page, APPOINTMENTS_PAGE_SIZE, total, appointments.length);
-  const [requests, setRequests] = useState<FormRequest[]>([]);
   const [reviewing, setReviewing] = useState<FormRequest | null>(null);
-  const [requestsVersion, setRequestsVersion] = useState(0);
+  const queryClient = useQueryClient();
 
   const canViewBookingRequests = hasCapability('booking.view');
 
-  // Pending booking requests used to load once, so new public requests only
-  // showed after a page refresh. They now refresh every 60 s while the tab is
-  // visible and when the user comes back to the tab.
+  // The badge counts every waiting form. The queue shows one status and one
+  // page of it; page 1 of New is the same request as the badge.
+  const [requestStatus, setRequestStatus] = useState<FormRequest['status'] | ''>('pending');
+  const [requestPage, setRequestPage] = useState(1);
+  const waiting = useFormRequests('pending', 1, isAllowed && canViewBookingRequests);
+  const queue = useFormRequests(requestStatus, requestPage, isAllowed && canViewBookingRequests && activeSubTab === 'requests');
+  const requestPages = Math.max(1, Math.ceil((queue.data?.total ?? 0) / FORM_REQUESTS_PAGE_SIZE));
   React.useEffect(() => {
-    if (!canViewBookingRequests) return;
-    let first = true;
-    const fetchRequests = async () => {
-      try {
-        const res = await apiClient.get('/appointment-requests');
-        setRequests(res.data?.data || res.data || []);
-      } catch {
-        // First load: stay empty rather than show mock data. Later polls keep
-        // the list on screen if one request fails.
-        if (first) setRequests([]);
-      } finally {
-        first = false;
-      }
-    };
-    fetchRequests();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') fetchRequests();
-    }, 60_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') fetchRequests();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [canViewBookingRequests, requestsVersion]);
+    // The last form of the last page was handled.
+    if (queue.data && requestPage > requestPages) setRequestPage(requestPages);
+  }, [queue.data, requestPage, requestPages]);
 
   // Booking link uses the clinic's unique slug from /auth/me (exact match on
   // the backend; the old fuzzy name match is gone, so D-016 is retired). If the
@@ -204,7 +194,7 @@ function AppointmentsPageContent() {
     }
   };
 
-  const pendingRequestsCount = requests.filter((r) => r.status === 'pending').length;
+  const pendingRequestsCount = waiting.data?.total ?? 0;
 
   return (
     <AppShell>
@@ -308,8 +298,8 @@ function AppointmentsPageContent() {
 
             {isLoading ? (
               <Card className="p-8 text-center text-sm text-muted">Loading appointments…</Card>
-            ) : isError ? (
-              <Card className="p-8 text-center text-sm text-danger">Could not load appointments. Please refresh the page.</Card>
+            ) : isError && !appointmentsResponse ? (
+              <LoadProblem what="appointments" busy={isFetching} onRetry={() => refetch()} />
             ) : appointments.length === 0 ? (
               <Card className="p-10 text-center">
                 <CalendarIcon className="mx-auto h-8 w-8 text-slate-300" />
@@ -322,6 +312,7 @@ function AppointmentsPageContent() {
                 {appointments.map((apt) => (
                   <div
                     key={apt.id}
+                    data-testid="visit"
                     className="flex flex-col items-start justify-between gap-4 px-5 py-4 md:flex-row md:items-center"
                   >
                     <div className="flex min-w-0 items-center gap-4">
@@ -424,7 +415,32 @@ function AppointmentsPageContent() {
             <p className="text-xs text-muted">
               Forms sent through your booking link. Open each one, check the details and choose the patient.
             </p>
-            <RequestQueue requests={requests} onReview={setReviewing} />
+            <FilterSelect
+              label="Forms"
+              value={requestStatus}
+              options={REQUEST_STATUS_OPTIONS}
+              allLabel="All forms"
+              onChange={(v) => {
+                setRequestStatus((v ?? '') as FormRequest['status'] | '');
+                setRequestPage(1);
+              }}
+            />
+            {queue.data ? (
+              <>
+                <RequestQueue
+                  requests={queue.data.items}
+                  onReview={setReviewing}
+                  emptyText={requestStatus === 'pending' ? 'No new patient forms.' : 'No patient forms yet.'}
+                />
+                {queue.data.total > FORM_REQUESTS_PAGE_SIZE && (
+                  <PaginationBar page={requestPage} pageSize={FORM_REQUESTS_PAGE_SIZE} total={queue.data.total} onPageChange={setRequestPage} />
+                )}
+              </>
+            ) : queue.isError ? (
+              <LoadProblem what="patient forms" busy={queue.isFetching} onRetry={() => queue.refetch()} />
+            ) : (
+              <Card className="p-8 text-center text-sm text-muted">Loading patient forms…</Card>
+            )}
           </div>
         )}
 
@@ -444,7 +460,7 @@ function AppointmentsPageContent() {
         <RequestReviewSlideOver
           request={reviewing}
           onClose={() => setReviewing(null)}
-          onChanged={() => setRequestsVersion((n) => n + 1)}
+          onChanged={() => queryClient.invalidateQueries({ queryKey: FORM_REQUESTS_QUERY_KEY })}
         />
       </div>
     </AppShell>

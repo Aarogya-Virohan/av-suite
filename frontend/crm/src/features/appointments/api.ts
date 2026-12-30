@@ -3,6 +3,7 @@ import { apiClient } from '../../lib/api-client';
 import { Appointment } from '../../types/api';
 import { AppointmentFormValues } from '../../lib/schemas';
 import type { AppointmentListQuery } from './listing';
+import type { FormRequest } from './requests';
 
 export const APPOINTMENTS_QUERY_KEY = ['appointments'];
 
@@ -20,6 +21,31 @@ export function useAppointmentList(query: AppointmentListQuery, enabled = true) 
       return { data, meta: { total: Number(res.data?.total ?? data.length), cancelled: Number(res.data?.cancelled_total ?? 0) } };
     },
     enabled,
+  });
+}
+
+export const FORM_REQUESTS_QUERY_KEY = ['appointment-requests'];
+export const FORM_REQUESTS_PAGE_SIZE = 100;
+
+/**
+ * One page of patient forms from the booking link, with the server's total.
+ * New ones arrive without a reload: every 60 s while the tab is visible and
+ * when the user comes back to it. It used to read the first 100 only, so the
+ * oldest waiting forms were never shown (BT-B12).
+ */
+export function useFormRequests(status: FormRequest['status'] | '', page: number, enabled = true) {
+  return useQuery({
+    queryKey: [...FORM_REQUESTS_QUERY_KEY, status, page],
+    queryFn: async () => {
+      const res = await apiClient.get('/appointment-requests', {
+        params: { status: status || undefined, offset: (page - 1) * FORM_REQUESTS_PAGE_SIZE, limit: FORM_REQUESTS_PAGE_SIZE },
+      });
+      const items: FormRequest[] = res.data?.data ?? [];
+      return { items, total: Number(res.data?.meta?.total ?? items.length) };
+    },
+    enabled,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
   });
 }
 

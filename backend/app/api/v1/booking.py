@@ -333,6 +333,7 @@ async def list_appointment_requests(
         offset=offset,
         limit=limit,
     )
+    total = await service.count_requests(clinic.id, status=status_filter, search=search)
     counts = await service.document_counts(clinic.id, [req.id for req in requests])
     items = [
         AppointmentRequestResponse.model_validate(req).model_copy(
@@ -343,7 +344,7 @@ async def list_appointment_requests(
     return ResponseEnvelope(
         data=items,
         meta={
-            "total": len(requests) if len(requests) < limit else len(items) + offset,
+            "total": total,
             "offset": offset,
             "limit": limit,
         },
