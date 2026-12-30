@@ -4,7 +4,8 @@ import React from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { useUpdateAppointment } from '../api';
+import { useAssignableTherapists, useUpdateAppointment } from '../api';
+import { canPerformAction, getCapabilityScope, usePermissionSubscription } from '../../../config/permissions';
 import { Loader2 } from 'lucide-react';
 import { Appointment } from '../../../types/api';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
@@ -20,10 +21,22 @@ interface RescheduleSlideOverProps {
 interface RescheduleFormValues {
   scheduled_at: string;
   duration_minutes: number;
+  therapist_id: string;
 }
 
 export function RescheduleSlideOver({ isOpen, onClose, appointment }: RescheduleSlideOverProps) {
   const updateAppointment = useUpdateAppointment();
+
+  // The server lets only a user with access to all appointments hand a visit to
+  // someone else, and the therapist list needs the right to book.
+  usePermissionSubscription();
+  const mayReassign = getCapabilityScope('appointments.edit') === 'all' && canPerformAction('createAppointment');
+  const { data: listed = [], isError: therapistsFailed } = useAssignableTherapists(isOpen && !!appointment && mayReassign);
+  // A therapist who has left is not in the list, but the visit is still theirs.
+  const therapists =
+    !appointment || listed.some((t) => t.id === appointment.therapist_id)
+      ? listed
+      : [{ id: appointment.therapist_id, name: appointment.therapist_name || 'Current therapist' }, ...listed];
 
   const getDefaultDateTime = () => (appointment?.scheduled_at ? toLocalDateTimeInput(appointment.scheduled_at) : '');
 
@@ -37,6 +50,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     defaultValues: {
       scheduled_at: getDefaultDateTime(),
       duration_minutes: appointment?.duration_minutes || 30,
+      therapist_id: appointment?.therapist_id ?? '',
     },
   });
 
@@ -45,7 +59,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
   const [checking, setChecking] = React.useState(false);
   // Closing the drawer while the check runs must not move the visit.
   const session = React.useRef(0);
-  const keyOf = (values: RescheduleFormValues) => `${values.scheduled_at}|${values.duration_minutes}`;
+  const keyOf = (values: RescheduleFormValues) => `${values.scheduled_at}|${values.duration_minutes}|${values.therapist_id}`;
   const asked = question?.key === keyOf(watch()) ? question : null;
   const busy = checking || updateAppointment.isPending;
 
@@ -57,6 +71,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     reset({
       scheduled_at: getDefaultDateTime(),
       duration_minutes: appointment?.duration_minutes || 30,
+      therapist_id: appointment?.therapist_id ?? '',
     });
   }, [appointment, reset]);
 
@@ -64,6 +79,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
   const changesOf = (values: RescheduleFormValues) => ({
     ...(values.scheduled_at !== getDefaultDateTime() ? { scheduled_at: localDateTimeInputToISO(values.scheduled_at) } : {}),
     ...(values.duration_minutes !== appointment?.duration_minutes ? { duration_minutes: values.duration_minutes } : {}),
+    ...(mayReassign && values.therapist_id && values.therapist_id !== appointment?.therapist_id ? { therapist_id: values.therapist_id } : {}),
   });
 
   const onSubmit = async (values: RescheduleFormValues) => {
@@ -76,7 +92,7 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
     const current = session.current;
     setChecking(true);
     const found = await visitQuestion({
-      therapistId: appointment.therapist_id,
+      therapistId: (mayReassign && values.therapist_id) || appointment.therapist_id,
       startISO: localDateTimeInputToISO(values.scheduled_at),
       minutes: values.duration_minutes,
       exceptId: appointment.id,
@@ -133,6 +149,22 @@ export function RescheduleSlideOver({ isOpen, onClose, appointment }: Reschedule
             />
             {errors.duration_minutes && <p className="mt-1.5 text-xs font-medium text-danger">{errors.duration_minutes.message || 'Minimum 15 minutes'}</p>}
           </div>
+
+          {mayReassign && (
+            <div>
+              <FieldLabel htmlFor="rs-therapist">Therapist</FieldLabel>
+              <select {...register('therapist_id')} id="rs-therapist" className={inputClass}>
+                {therapists.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {therapistsFailed && (
+                <p className="mt-1.5 text-xs font-medium text-danger">Could not load therapists. Close and open the form again.</p>
+              )}
+            </div>
+          )}
         </div>
 
         {asked ? (

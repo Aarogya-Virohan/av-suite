@@ -241,3 +241,33 @@ describe('a visit in the past (LIVE-B7, BT-D9)', () => {
     vi.useRealTimers();
   });
 });
+
+describe('Reschedule can change the therapist (LIVE-D5)', () => {
+  it('sends only the new therapist, and checks that one for another visit', async () => {
+    existing = [visit({ id: 'v9', therapist_id: 't2', therapist_name: 'Neha Kapoor', scheduled_at: '2099-01-05T05:30:00Z' })];
+    openReschedule();
+    await screen.findByRole('option', { name: 'Neha Kapoor' });
+    expect((screen.getByLabelText('Therapist') as HTMLSelectElement).value).toBe('t1');
+    set('Therapist', 't2');
+    fireEvent.click(button('Confirm Reschedule'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('Neha Kapoor already has a visit');
+    expect(api.get.mock.calls.filter(([url]) => url === '/appointments').at(-1)?.[1].params.therapist).toBe('t2');
+    fireEvent.click(button('Book anyway'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { therapist_id: 't2' }));
+  });
+
+  it('keeps a therapist who is no longer in the list', async () => {
+    openReschedule({ therapist_id: 'gone', therapist_name: 'Old Colleague' });
+    await screen.findByRole('option', { name: 'Neha Kapoor' });
+    expect((screen.getByLabelText('Therapist') as HTMLSelectElement).value).toBe('gone');
+    set('New Date & Time *', '2099-01-06T10:00');
+    fireEvent.click(button('Confirm Reschedule'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/appointments/v2', { scheduled_at: '2099-01-06T04:30:00.000Z' }));
+  });
+
+  it('is not offered to someone with own visits only', () => {
+    useAuthStore.setState({ capabilities: { 'appointments.view': 'own', 'appointments.create': 'own', 'appointments.edit': 'own' } as never });
+    openReschedule();
+    expect(screen.queryByLabelText('Therapist')).toBeNull();
+  });
+});
