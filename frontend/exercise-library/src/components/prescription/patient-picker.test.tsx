@@ -156,7 +156,7 @@ describe("what the user sees", () => {
   it("rows with name, phone and Patient ID, and how many there are", async () => {
     const html = view((await open()).state());
     expect(html).toContain(`Patient ${tag(103)}`);
-    expect(html).toContain("+919876500103 · ASC-000103");
+    expect(html).toContain("+91 98765 00103 · ASC-000103");
     expect(html).toContain("Showing 20 of 103. Type to find others.");
   });
 

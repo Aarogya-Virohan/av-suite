@@ -8,13 +8,8 @@ import { BackToCrm } from "@/components/BackToCrm";
 import { TOOL_NAMES } from "@/lib/tool-names";
 import { hasUnsavedPrescription, SIGN_OUT_UNSAVED_PROMPT } from "@/lib/unsaved";
 import { clearSession, fetchMe, type Me } from "@/lib/api";
+import { initialsOf } from "@/lib/house-format";
 import { asset, redirectToHubLogin } from "@/lib/hub";
-
-function initials(me: Me | null): string {
-  const f = me?.user.first_name?.trim()?.[0] ?? "";
-  const l = me?.user.last_name?.trim()?.[0] ?? "";
-  return (f + l || me?.user.email?.[0] || "").toUpperCase();
-}
 
 export function Header() {
   const router = useRouter();
@@ -67,7 +62,7 @@ export function Header() {
               aria-hidden
               className="grid h-8 w-8 place-items-center rounded-full bg-grove-wash text-xs font-bold text-grove"
             >
-              {initials(me)}
+              {initialsOf(fullName)}
             </span>
             <span className="hidden min-w-0 leading-tight sm:block">
               <span className="block max-w-[180px] truncate text-sm font-semibold text-ink">{fullName}</span>

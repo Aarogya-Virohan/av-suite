@@ -15,6 +15,7 @@ import {
   searchTerm,
   type SearchState,
 } from "@/lib/patient-search";
+import { displayPhone, initialsOf } from "@/lib/house-format";
 import { cn } from "@/lib/utils";
 
 type CaseId = (displayNumber: number | null | undefined) => string;
@@ -34,14 +35,12 @@ interface PatientPickerProps {
 const LABEL_ID = "rx-patient-label";
 const LIST_ID = "patient-options";
 
-const initials = (p: Patient) => `${p.first_name?.[0] ?? ""}${p.last_name?.[0] ?? ""}`;
-
 /** Initials, name and Patient ID of the chosen patient. */
 function Chosen({ patient, caseId }: { patient: Patient; caseId: CaseId }) {
   return (
     <>
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-grove-wash text-[11px] font-bold text-grove">
-        {initials(patient)}
+        {initialsOf(patientName(patient))}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words font-semibold leading-tight text-ink">{patientName(patient)}</span>
@@ -314,7 +313,7 @@ export function PatientResults({
           >
             <span className="block break-words font-semibold">{patientName(p)}</span>
             <span className="block break-words text-xs text-muted-foreground">
-              {[p.phone, caseId(p.display_number)].filter(Boolean).join(" · ")}
+              {[displayPhone(p.phone), caseId(p.display_number)].filter(Boolean).join(" · ")}
             </span>
           </li>
         ))}
