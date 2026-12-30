@@ -147,6 +147,8 @@ async function toApiError(response: Response, fallback?: string): Promise<ApiErr
   // Plain words for the two ways a signed-in clinician can be refused.
   if (response.status === 403 && code !== "PRODUCT_NOT_ENTITLED" && message?.includes("posture.create")) {
     message = "Your account is not allowed to use Posture Analysis. Ask your admin for access."
+  } else if (response.status === 403 && message?.includes("patients.view")) {
+    message = "You do not have access to patients. Ask your admin for access."
   } else {
     // Tool not enabled for the clinic, or a raw capability key: plain words only.
     message = permissionSafeMessage(response.status, message, code)
