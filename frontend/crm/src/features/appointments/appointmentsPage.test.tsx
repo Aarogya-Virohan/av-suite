@@ -138,4 +138,15 @@ describe('list of visits', () => {
     expect(within(row('Patient b')).queryByRole('button', { name: 'Reschedule' })).toBeNull();
     expect(within(row('Patient c')).queryByRole('button', { name: 'Reschedule' })).toBeNull();
   });
+
+  it('links the name to the patient, only with Patients access (LIVE-D4)', async () => {
+    show();
+    const link = await screen.findByRole('link', { name: 'Patient a' });
+    expect(link.getAttribute('href')).toBe('/patients/p-a');
+    cleanup();
+    useAuthStore.setState({ capabilities: { ...ALL, 'patients.view': 'none' } as never });
+    show();
+    await screen.findByText('Patient a');
+    expect(screen.queryByRole('link', { name: 'Patient a' })).toBeNull();
+  });
 });

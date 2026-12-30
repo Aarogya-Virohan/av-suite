@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { AppShell } from '../../../components/layout/AppShell';
 import {
   FORM_REQUESTS_PAGE_SIZE,
@@ -103,6 +104,7 @@ function AppointmentsPageContent() {
   usePermissionSubscription(); // see Decisions.md D-013
   const role = useAuthStore((s) => s.role);
   const isAllowed = canAccessModule('appointments');
+  const canOpenPatient = canAccessModule('patients');
   // ?date=YYYY-MM-DD comes from the header calendar (C-01).
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -325,7 +327,13 @@ function AppointmentsPageContent() {
                       <Avatar name={apt.patient_name} size={40} />
                       <div className="min-w-0">
                         <h3 className="truncate text-[15px] font-semibold text-ink">
-                          {apt.patient_name || `Patient ID: ${apt.patient_id}`}
+                          {canOpenPatient ? (
+                            <Link href={`/patients/${apt.patient_id}`} className="underline-offset-2 hover:text-grove hover:underline">
+                              {apt.patient_name || 'Name not available'}
+                            </Link>
+                          ) : (
+                            apt.patient_name || 'Name not available'
+                          )}
                         </h3>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                           <span className="flex items-center gap-1">
