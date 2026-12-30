@@ -61,3 +61,25 @@ async def test_total_counts_every_request_and_pages_reach_the_oldest(client: Asy
         assert page["meta"]["total"] == 120
         names += [r["name"] for r in page["data"]]
     assert names == [f"Person {i:03d}" for i in range(120)]
+
+
+async def test_percent_and_underscore_are_plain_text(client: AsyncClient, db_session: AsyncSession):
+    clinic_id, headers = await _clinic(client)
+    db_session.add_all([
+        _request(clinic_id, "Asha Verma"),
+        _request(clinic_id, "Ravi_K 100%", phone="+919812345678"),
+    ])
+    await db_session.commit()
+
+    async def found(term: str) -> list[str]:
+        body = (await client.get(URL, headers=headers, params={"search": term})).json()
+        assert body["meta"]["total"] == len(body["data"])
+        return sorted(r["name"] for r in body["data"])
+
+    assert await found("%") == ["Ravi_K 100%"]
+    assert await found("_") == ["Ravi_K 100%"]
+    assert await found("\\") == []
+    assert await found("a%a") == []
+    assert await found(" asha ") == ["Asha Verma"]
+    assert await found("98123 45678") == ["Ravi_K 100%"]
+    assert await found("   ") == ["Asha Verma", "Ravi_K 100%"]

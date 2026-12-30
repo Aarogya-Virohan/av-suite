@@ -34,8 +34,8 @@ class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
         term = (search or "").strip()
         if term:
             conditions = [
-                AppointmentRequest.name.ilike(f"%{term}%"),
-                AppointmentRequest.phone.ilike(f"%{term}%"),
+                AppointmentRequest.name.icontains(term, autoescape=True),
+                AppointmentRequest.phone.icontains(term, autoescape=True),
             ]
             if looks_like_phone_query(term):
                 conditions.append(phone_match(AppointmentRequest.phone, term))
