@@ -469,7 +469,7 @@ export function PrescriptionBuilder({
                             {changeRefusal(me, rx) === "colleague" && " · by a colleague"}
                           </span>
                         </p>
-                        <p className="truncate text-xs capitalize text-muted-foreground">{names.join(", ")}</p>
+                        <p className="break-words text-xs capitalize text-muted-foreground">{names.join(", ")}</p>
                       </div>
                       {current ? (
                         <span className="rounded-md bg-grove-wash px-2 py-1 text-xs font-semibold text-grove">Open</span>
