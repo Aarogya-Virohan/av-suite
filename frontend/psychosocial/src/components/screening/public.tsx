@@ -90,8 +90,8 @@ export function Shell({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
           </span>
-          <p className="truncate text-sm font-semibold text-ink">{clinic || t(lang, 'shell.yourClinic')}</p>
-          <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted">
+          <p className="min-w-0 text-sm font-semibold leading-tight text-ink [overflow-wrap:anywhere]">{clinic || t(lang, 'shell.yourClinic')}</p>
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-muted">
             <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {t(lang, 'shell.private')}
           </span>
           {language ? <LanguageMenu lang={language.lang} onChange={language.onChange} label={t(language.lang, 'lang.label')} /> : null}

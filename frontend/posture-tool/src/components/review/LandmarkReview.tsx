@@ -877,12 +877,12 @@ export default function LandmarkReview({ detection, loading, onBack, onConfirm }
             )}
           </div>
 
-          {/* Point chips */}
+          {/* Point chips, all in view: a row that scrolled sideways hid the last ones (PO-06) */}
           <div className="mt-3">
             <p className="mb-2 px-1 text-[12px] font-medium uppercase tracking-[0.12em] text-[#5D6380]">
               Points
             </p>
-            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 [scrollbar-width:none]">
+            <div className="flex flex-wrap gap-1.5 pb-1">
               {current.map((p) => {
                 const flagged = p.lowConfidence && !p.notVisible && !seen.has(`${view}:${p.key}`)
                 return (
@@ -890,7 +890,7 @@ export default function LandmarkReview({ detection, loading, onBack, onConfirm }
                     key={p.key}
                     type="button"
                     onClick={() => select(p.key, zoom.on)}
-                    className={`flex h-9 flex-none items-center gap-2 rounded-full border px-3 text-[13px] transition ${
+                    className={`flex h-10 flex-none items-center gap-2 rounded-full border px-3 text-[13px] sm:h-9 transition ${
                       p.key === selected
                         ? "border-[#0B1238] bg-[#0B1238] text-white"
                         : flagged

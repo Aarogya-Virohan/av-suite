@@ -136,19 +136,23 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   const canRun = (state.me.capabilities?.["posture.create"] ?? "none") !== "none"
+  // Every assessment belongs to a patient, so without Patients access there is
+  // nothing to do here (LIVE-A1).
+  const canSeePatients = (state.me.capabilities?.["patients.view"] ?? "none") !== "none"
 
   return (
     <SessionContext.Provider value={{ me: state.me, signOut }}>
-      {canRun ? (
+      {canRun && canSeePatients ? (
         children
       ) : (
         <div className="flex min-h-screen items-center justify-center bg-[#F8F4EA] px-4">
           <div className="w-full max-w-md rounded-2xl border border-[#E3DCCB] bg-white p-6">
             <BackToCrm className="mb-4" />
-            <h1 className="font-display text-[20px] font-bold text-[#141A33]">No access to {TOOL_NAMES.posture}</h1>
+            <h1 className="font-display text-[20px] font-bold text-[#141A33]">No access to {canRun ? "patients" : TOOL_NAMES.posture}</h1>
             <p className="mt-2 text-[14px] leading-relaxed text-[#454B66]">
               You are signed in to {state.me.clinic?.name ?? "this clinic"} as {state.me.user.email}, but your
-              account is not allowed to use {TOOL_NAMES.posture}. Ask your admin for access.
+              account is not allowed to {canRun ? "see patients" : `use ${TOOL_NAMES.posture}`}.{" "}
+              {canRun && "A posture check always belongs to a patient. "}Ask your admin for access.
             </p>
             <button
               type="button"

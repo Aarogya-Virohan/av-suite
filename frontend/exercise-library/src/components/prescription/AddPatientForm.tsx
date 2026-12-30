@@ -1,9 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Patient, PatientGender } from "@/types/exercise";
-import { createPatient } from "@/lib/api";
+import { createPatient, searchPatients } from "@/lib/api";
+import { displayPhone } from "@/lib/house-format";
+import { patientName } from "@/lib/patient-search";
+import { patientsWithPhone } from "@/lib/phone-hint";
 import { cn } from "@/lib/utils";
 import {
   AGE_OR_DOB_HELP,
@@ -25,12 +28,59 @@ const label = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-mut
 
 const fieldError = "mt-1 block text-xs font-medium text-danger";
 
+/** So many known patients are listed; the rest are counted. */
+const KNOWN_SHOWN = 5;
+
+/** The number is already saved for these patients. Families share a phone, so it never blocks. */
+export function KnownPhoneHint({
+  phone,
+  patients,
+  caseId,
+  onUse,
+}: {
+  phone: string;
+  patients: Patient[];
+  caseId: (displayNumber: number | null | undefined) => string;
+  onUse: (patient: Patient) => void;
+}) {
+  return (
+    <div className="rounded-[10px] bg-info-wash p-3 text-sm text-ink">
+      <p>{displayPhone(phone)} is already saved for:</p>
+      <ul className="mt-1.5 space-y-1.5">
+        {patients.slice(0, KNOWN_SHOWN).map((p) => (
+          <li key={p.id} className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold">{patientName(p)}</span>
+              <span className="block text-xs text-ink-2">{caseId(p.display_number)}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onUse(p)}
+              aria-label={`Choose ${patientName(p)}`}
+              className="h-10 shrink-0 cursor-pointer rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink hover:border-grove hover:text-grove"
+            >
+              Choose
+            </button>
+          </li>
+        ))}
+      </ul>
+      {patients.length > KNOWN_SHOWN && <p className="mt-1.5 text-xs">and {patients.length - KNOWN_SHOWN} more</p>}
+      <p className="mt-1.5 text-xs text-ink-2">A family can share one number. You can still add the new patient.</p>
+    </div>
+  );
+}
+
 interface AddPatientFormProps {
   onCancel: () => void;
   onCreated: (patient: Patient) => void;
+  /** The patient is already there: choose that one instead of adding a new one. */
+  onUseExisting: (patient: Patient) => void;
+  /** patients.view: without it nothing is looked up. */
+  canView: boolean;
+  caseId: (displayNumber: number | null | undefined) => string;
 }
 
-export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
+export function AddPatientForm({ onCancel, onCreated, onUseExisting, canView, caseId }: AddPatientFormProps) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
@@ -43,6 +93,28 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
   const [gender, setGender] = useState<PatientGender | "">("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Who already has the typed number (LIVE-B6), for that number only.
+  const [known, setKnown] = useState<{ phone: string; patients: Patient[] } | null>(null);
+  const lookup = useRef<{ phone: string; found: Promise<Patient[]> } | null>(null);
+  const knownPatients = known && known.phone === phone ? known.patients : [];
+
+  /** One request per typed number, shared by the field and the Add button. */
+  const lookUp = useCallback((number: string) => {
+    if (lookup.current?.phone !== number) {
+      const found = patientsWithPhone(searchPatients, number);
+      lookup.current = { phone: number, found };
+      void found.then((patients) => {
+        if (lookup.current?.phone === number) setKnown({ phone: number, patients });
+      });
+    }
+    return lookup.current!.found;
+  }, []);
+
+  const phoneComplete = canView && PHONE_PATTERN.test(phone);
+  useEffect(() => {
+    if (phoneComplete) void lookUp(phone);
+  }, [phoneComplete, phone, lookUp]);
 
   const checks = ageDobErrors(age, dateOfBirth);
   const ageError = tried || touched.age ? checks.age : undefined;
@@ -64,6 +136,8 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
     setError(null);
     if (hasAgeDobError(checks)) return;
     setSaving(true);
+    // Added before the answer came: wait for it, and show the hint once.
+    if (phoneComplete && known?.phone !== phone && (await lookUp(phone)).length > 0) return setSaving(false);
     try {
       const created = await createPatient({
         first_name: first,
@@ -126,6 +200,11 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
             <option value="other">Other</option>
           </select>
         </label>
+      </div>
+      <div role="status">
+        {knownPatients.length > 0 && (
+          <KnownPhoneHint phone={phone} patients={knownPatients} caseId={caseId} onUse={onUseExisting} />
+        )}
       </div>
       <fieldset aria-describedby="new-patient-age-help">
         <legend className="sr-only">Age or date of birth (one is required)</legend>
@@ -191,7 +270,7 @@ export function AddPatientForm({ onCancel, onCreated }: AddPatientFormProps) {
           className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-grove px-3.5 text-sm font-semibold text-white shadow-primary hover:bg-grove-hover disabled:opacity-60"
         >
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Add patient
+          {knownPatients.length > 0 ? "Add anyway" : "Add patient"}
         </button>
       </div>
     </form>

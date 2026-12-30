@@ -149,7 +149,7 @@ async def test_foreign_patient_is_404_everywhere(client: AsyncClient, db_session
 
     response = await _post_report(client, headers, foreign.id)
     assert response.status_code == 404
-    assert response.json()["detail"] == "Patient not found or not in caller's clinic"
+    assert response.json()["detail"] == "This patient was not found in your clinic."
     assert (await client.get(f"{BASE}/patients/{foreign.id}", headers=headers)).status_code == 404
     assert (await client.get(f"{BASE}/patients/{foreign.id}/reports", headers=headers)).status_code == 404
     # nothing saved for the foreign patient

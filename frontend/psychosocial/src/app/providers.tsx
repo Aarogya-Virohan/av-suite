@@ -6,6 +6,8 @@ import { Toaster } from 'sonner';
 import { ApiError } from '@/lib/api';
 import { SuspendedScreen } from '@/components/SuspendedScreen';
 
+const TOAST_TOP = 84;
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = useState(
     () =>
@@ -22,7 +24,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster position="top-right" richColors closeButton />
+      {/* Below the top bar, so a message never covers the CRM link or the menu button. */}
+      <Toaster position="top-right" offset={{ top: TOAST_TOP }} mobileOffset={{ top: TOAST_TOP }} richColors closeButton />
       <SuspendedScreen />
     </QueryClientProvider>
   );
