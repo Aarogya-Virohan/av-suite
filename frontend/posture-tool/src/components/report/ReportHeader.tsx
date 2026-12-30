@@ -142,15 +142,10 @@ export function PatientBox({ patient, reportId }: Props) {
   )
 
   return (
-    <div>
-      <div className="flex flex-col gap-3 rounded-2xl border-[1.5px] border-[#D9D1BF] bg-[#FFFDF7] px-5 py-4 sm:flex-row sm:gap-6">
-        {column(left)}
-        <span aria-hidden="true" className="hidden w-px bg-[#E3DCCB] sm:block" />
-        {column(right)}
-      </div>
-      <h1 className="mt-6 text-center font-display text-[18px] font-extrabold tracking-[0.16em] text-[#0B1238] sm:text-[20px]">
-        POSTURE ASSESSMENT REPORT
-      </h1>
+    <div className="flex flex-col gap-3 rounded-2xl border-[1.5px] border-[#D9D1BF] bg-[#FFFDF7] px-5 py-4 sm:flex-row sm:gap-6">
+      {column(left)}
+      <span aria-hidden="true" className="hidden w-px bg-[#E3DCCB] sm:block" />
+      {column(right)}
     </div>
   )
 }
