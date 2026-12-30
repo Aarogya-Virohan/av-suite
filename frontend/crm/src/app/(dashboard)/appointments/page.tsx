@@ -326,7 +326,7 @@ function AppointmentsPageContent() {
                       </div>
                       <Avatar name={apt.patient_name} size={40} />
                       <div className="min-w-0">
-                        <h3 className="truncate text-[15px] font-semibold text-ink">
+                        <h3 className="text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
                           {canOpenPatient ? (
                             <Link href={`/patients/${apt.patient_id}`} className="underline-offset-2 hover:text-grove hover:underline">
                               {apt.patient_name || 'Name not available'}
