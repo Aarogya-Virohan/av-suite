@@ -1,4 +1,5 @@
 import type { Appointment } from '../../types/api';
+import { clinicToday } from '../../lib/datetime';
 
 /*
  * Appointment lists are filtered, ordered and counted by the server (D-028).
@@ -112,11 +113,13 @@ export function overlapsExisting(
   });
 }
 
-/** "1 Nov", or "25 Jan 2025" when the year is not the current one. */
+/** "1 Nov" (the day in India), or "25 Jan 2025" when the year is not the current one. */
 export function appointmentDayLabel(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  const sameYear = date.getFullYear() === now.getFullYear();
+  // India day and year, whatever zone the device is set to.
+  const sameYear = clinicToday(date).slice(0, 4) === clinicToday(now).slice(0, 4);
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: 'numeric',
     month: 'short',
     ...(sameYear ? {} : { year: 'numeric' }),
