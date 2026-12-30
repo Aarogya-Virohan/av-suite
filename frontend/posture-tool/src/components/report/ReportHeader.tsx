@@ -131,7 +131,7 @@ export function PatientBox({ patient, reportId }: Props) {
               className={
                 label === "Patient name"
                   ? "font-display text-[16px] font-bold text-[#141A33] break-words"
-                  : `min-w-0 text-[14px] font-semibold text-[#141A33] ${label === "Report ID" ? "break-all text-[13px] tabular-nums sm:whitespace-nowrap sm:text-[14px]" : "break-words"}`
+                  : `min-w-0 text-[14px] font-semibold text-[#141A33] ${label === "Report ID" ? "break-all text-[13px] tabular-nums sm:text-[14px] lg:whitespace-nowrap" : "break-words"}`
               }
             >
               {value}
