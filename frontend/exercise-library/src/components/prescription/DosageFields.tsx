@@ -156,7 +156,7 @@ export function DosageFields({ item, onChange, noteSuggestions }: DosageFieldsPr
       <input
         type="text"
         aria-label="Note for the patient"
-        placeholder="Note for the patient (optional), e.g. stop if pain increases"
+        placeholder="Note, e.g. stop if pain increases"
         value={item.note || ""}
         maxLength={500}
         onChange={(e) => update({ note: e.target.value })}
