@@ -277,8 +277,8 @@ test('physio repeats a screener, sees it due again and sends it from the Due lis
 
   // It shows in the clinic's Due list.
   await page.goto('/links');
-  await expect(page.getByRole('heading', { name: 'Due again' })).toBeVisible();
-  const row = page.getByRole('region', { name: 'Due again' }).getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
+  await expect(page.getByRole('heading', { name: 'Due list' })).toBeVisible();
+  const row = page.getByRole('region', { name: 'Due list' }).getByRole('link', { name: new RegExp(`Ritu ${c.patientLast}`) });
   await expect(row).toContainText('PHQ-9 every 4 weeks');
   await shot(page, '19-due-list');
   await row.click();

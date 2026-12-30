@@ -30,17 +30,17 @@ const rowFor = (text: string) =>
   screen.getAllByRole('row').find((r) => r.textContent?.includes(text)) as HTMLElement;
 
 describe('Links page', () => {
-  it('F07 puts link requests on top, then Due again, then the link list', async () => {
+  it('F07 puts link requests on top, then the Due list, then the link list', async () => {
     routes([sentLink()]);
     renderAs(<LinksPage />, CAPS.admin, 'admin');
     await screen.findByRole('region', { name: /New link requests/ });
     expect(screen.getByRole('heading', { level: 1, name: 'Links' })).toBeInTheDocument();
     const h = screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent);
-    expect(h.indexOf('New link requests')).toBeLessThan(h.indexOf('Due again'));
-    expect(h.indexOf('Due again')).toBeLessThan(h.indexOf('All links'));
+    expect(h.indexOf('New link requests')).toBeLessThan(h.indexOf('Due list'));
+    expect(h.indexOf('Due list')).toBeLessThan(h.indexOf('All links'));
   });
 
-  it('F14 Due again shows for send-only admin, using screening.assign only', async () => {
+  it('F14 the Due list shows for send-only admin, using screening.assign only', async () => {
     routes([sentLink()]);
     renderAs(<LinksPage />, CAPS.admin, 'admin');
     expect(await screen.findByText('Dora Due')).toBeInTheDocument();

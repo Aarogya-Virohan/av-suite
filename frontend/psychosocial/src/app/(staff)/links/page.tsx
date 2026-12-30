@@ -143,7 +143,7 @@ export default function SentLinksPage() {
       <section aria-labelledby="due-h" className="space-y-3">
         <div>
           <h2 id="due-h" className="font-display text-[15.5px] font-bold text-ink">
-            Due again
+            Due list
           </h2>
           <p className="text-sm text-muted">Screeners set to repeat that are ready to send again.</p>
         </div>
