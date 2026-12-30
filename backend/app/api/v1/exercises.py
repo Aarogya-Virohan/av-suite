@@ -483,7 +483,7 @@ async def get_exercise(
             logger.warning(f"Exercise not found: {id} for clinic {clinic_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Exercise not found or not in caller's clinic",
+                detail="This exercise could not be found.",
             )
 
         logger.info(f"Exercise found: {exercise.id}")
@@ -520,7 +520,7 @@ async def update_exercise(
     if not exercise:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Exercise not found or not in caller's clinic",
+            detail="This exercise could not be found.",
         )
     return ResponseEnvelope(data=(await _with_photos(db, clinic_id, [exercise]))[0])
 
@@ -542,7 +542,7 @@ async def delete_exercise(
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Exercise not found or not in caller's clinic",
+            detail="This exercise could not be found.",
         )
     return ResponseEnvelope(data={"message": "Exercise deleted successfully."})
 
@@ -590,7 +590,7 @@ async def _visible_exercise(db: AsyncSession, clinic_id, exercise_id: uuid.UUID)
     if not exercise:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Exercise not found or not in caller's clinic",
+            detail="This exercise could not be found.",
         )
     return exercise
 

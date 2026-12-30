@@ -156,7 +156,7 @@ async def get_prescription(
         if not prescription:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
             raise HTTPException(
@@ -194,7 +194,7 @@ async def update_prescription(
         if not existing:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         if scope == CapabilityScope.OWN and existing.physio_id != user.id:
             raise HTTPException(
@@ -214,7 +214,7 @@ async def update_prescription(
         if not prescription:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         details: dict = {
             "patient_id": str(prescription.patient_id),
@@ -251,7 +251,7 @@ async def delete_prescription(
     )
     if not prescription:
         raise HTTPException(
-            status_code=404, detail="Prescription not found or not in user's clinic"
+            status_code=404, detail="This prescription could not be found."
         )
     if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
         raise HTTPException(
@@ -265,7 +265,7 @@ async def delete_prescription(
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Prescription not found or not in user's clinic",
+            detail="This prescription could not be found.",
         )
     await log_event_safely(
         db, uuid.UUID(str(clinic_id)), user.id, "delete", "prescription", id,
@@ -292,7 +292,7 @@ async def generate_pdf(
             db, uuid.UUID(clinic_id), id
         )
         if not prescription:
-            raise HTTPException(status_code=404, detail="Prescription not found")
+            raise HTTPException(status_code=404, detail="This prescription could not be found.")
         if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -328,7 +328,7 @@ async def download_pdf(
     clinic_id = request.state.clinic_id
     rx = await prescription_service.get_prescription_by_id(db, uuid.UUID(clinic_id), id)
     if not rx or rx.pdf_key is None:
-        raise HTTPException(status_code=404, detail="PDF not found")
+        raise HTTPException(status_code=404, detail="This PDF could not be found.")
     if scope == CapabilityScope.OWN and rx.physio_id != user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -339,7 +339,7 @@ async def download_pdf(
             db, uuid.UUID(clinic_id), rx
         )
     except ValueError:
-        raise HTTPException(status_code=404, detail="PDF file not found on server")
+        raise HTTPException(status_code=404, detail="This PDF could not be found.")
     await log_event_safely(
         db, uuid.UUID(str(clinic_id)), user.id, "download", "prescription", rx.id
     )
