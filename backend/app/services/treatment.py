@@ -101,8 +101,7 @@ class TreatmentSessionService:
         if patient is None:
             raise TreatmentValidationError(PATIENT_GONE)
 
-        therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-        if therapist is None:
+        if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
             raise TreatmentValidationError(THERAPIST_GONE)
 
         if payload.appointment_id is not None:
@@ -164,9 +163,9 @@ class TreatmentSessionService:
         if payload.pain_score is not None and not (0 <= payload.pain_score <= 10):
             raise TreatmentValidationError("Pain score must be from 0 to 10.")
 
-        if payload.therapist_id is not None:
-            therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-            if therapist is None:
+        # Only a new choice is checked: the session of a colleague who left stays editable.
+        if payload.therapist_id is not None and payload.therapist_id != session.therapist_id:
+            if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
                 raise TreatmentValidationError(THERAPIST_GONE)
 
         if payload.appointment_id is not None:
