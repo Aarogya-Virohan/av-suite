@@ -54,8 +54,9 @@ export function PackageSlideOver({ item, isOpen, onClose }: Props) {
   }, [isOpen, item]);
 
   const reload = async () => {
-    const { data } = await refetch();
-    const fresh = data?.find((p) => p.id === base?.id);
+    // A failed refetch still hands back the list from before: that is not the new version.
+    const { data, isError } = await refetch();
+    const fresh = isError ? undefined : data?.find((p) => p.id === base?.id);
     if (fresh) fill(fresh);
     else toast.error('Could not load the package. Please try again.');
   };
