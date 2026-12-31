@@ -52,6 +52,7 @@ from app.services.report_letterhead import (
     clinical_footer_html,
     clinical_page_css,
     patient_box_html,
+    phone_html,
 )
 
 try:
@@ -106,8 +107,15 @@ ACTIVITIES_LINE = (
 def support_line(clinic: str, phone: str | None) -> str:
     # The phone as the letterhead shows it, when a usable number is in it.
     if svc.usable_phone(phone):
-        return SUPPORT_LINE.format(clinic=clinic, phone=(phone or "").strip())
+        return SUPPORT_LINE.format(clinic=clinic, phone=display_phone((phone or "").strip()))
     return SUPPORT_LINE_NO_PHONE.format(clinic=clinic)
+
+
+def _support_html(clinic: str, phone: str | None) -> str:
+    """The same line for the page, its number never broken over two lines."""
+    if svc.usable_phone(phone):
+        return _esc(SUPPORT_LINE).format(clinic=_esc(clinic), phone=phone_html(phone))
+    return _esc(support_line(clinic, phone))
 
 # Band tints for the chart, lightest for the lowest band. Bands are also
 # named in the chart, so colour is never the only cue (SRS 3.6).
@@ -515,7 +523,7 @@ def build_report_html(data: ReportData) -> str:
 {_referrals_table(data.referrals)}
 
 <div class="closing">
-<p class="support">{_esc(support_line(brand.name or data.clinic_name, brand.phone))}</p>
+<p class="support">{_support_html(brand.name or data.clinic_name, brand.phone)}</p>
 <p class="activities">{_esc(ACTIVITIES_LINE)}</p>
 <p class="disclaimer">{_esc(DISCLAIMER)}</p>
 <p class="disclaimer-2">{_esc(DISCLAIMER_INSTRUMENTS)}</p>
