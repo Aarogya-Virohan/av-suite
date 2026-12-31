@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { PATIENTS_QUERY_KEY, usePatientCaseId } from '../api';
 import { apiClient } from '../../../lib/api-client';
 import { hasCapability } from '../../../config/permissions';
@@ -50,10 +50,33 @@ interface PatientSearchFieldProps {
   /** react-hook-form's field.ref: a missing patient moves focus to the button. */
   buttonRef?: React.RefCallback<HTMLButtonElement>;
   error?: string;
+  /*
+   * For a filter above a list. The forms use none of these.
+   */
+  /** The name of `value` when it was not picked here (it came from the address). */
+  chosenLabel?: string;
+  /** Text while nobody is chosen. */
+  emptyLabel?: string;
+  /** Shows a button that takes the choice back. */
+  onClear?: () => void;
+  /** Looks like the other filters, and the list floats over the page below. */
+  filter?: boolean;
 }
 
 /** Patient field that searches the whole clinic on the server (D-050). */
-export function PatientSearchField({ id, label, value, onChange, onBlur, buttonRef, error }: PatientSearchFieldProps) {
+export function PatientSearchField({
+  id,
+  label,
+  value,
+  onChange,
+  onBlur,
+  buttonRef,
+  error,
+  chosenLabel,
+  emptyLabel = 'Select patient…',
+  onClear,
+  filter = false,
+}: PatientSearchFieldProps) {
   const [open, setOpen] = useState(false);
   // The whole patient, so the name stays when a later search no longer lists them.
   const [chosen, setChosen] = useState<Patient | null>(null);
@@ -96,9 +119,12 @@ export function PatientSearchField({ id, label, value, onChange, onBlur, buttonR
     };
   }, [open, closeToButton]);
 
+  const clearable = !!onClear && !!value;
+
   return (
     <div
       ref={rootRef}
+      className={filter ? 'relative min-w-0' : undefined}
       onBlur={(e) => {
         // No relatedTarget: the window lost focus (or nothing took it). Keep the typed text.
         const next = e.relatedTarget as Node | null;
@@ -107,13 +133,20 @@ export function PatientSearchField({ id, label, value, onChange, onBlur, buttonR
         onBlur?.();
       }}
     >
-      <FieldLabel htmlFor={id}>
-        <span id={`${id}-label`}>{label}</span>
-      </FieldLabel>
+      {filter ? (
+        <label htmlFor={id} className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          <span id={`${id}-label`}>{label}</span>
+        </label>
+      ) : (
+        <FieldLabel htmlFor={id}>
+          <span id={`${id}-label`}>{label}</span>
+        </FieldLabel>
+      )}
       {open ? (
         <PatientResults
           id={id}
           labelId={`${id}-label`}
+          floating={filter}
           onTab={closeToButton}
           onPick={(p) => {
             flushSync(() => {
@@ -132,7 +165,7 @@ export function PatientSearchField({ id, label, value, onChange, onBlur, buttonR
           aria-haspopup="listbox"
           aria-labelledby={`${id}-label ${id}-value`}
           aria-describedby={error ? `${id}-error` : undefined}
-          className={cn(inputClass, 'flex h-auto min-h-10 cursor-pointer items-center gap-2 py-2 text-left', error && 'border-danger')}
+          className={cn(inputClass, 'flex h-auto min-h-10 cursor-pointer items-center gap-2 py-2 text-left', error && 'border-danger', clearable && 'pr-10')}
         >
           <span id={`${id}-value`} className="min-w-0 flex-1 break-words">
             {shown ? (
@@ -140,11 +173,26 @@ export function PatientSearchField({ id, label, value, onChange, onBlur, buttonR
                 <span className="font-semibold">{patientName(shown)}</span>{' '}
                 <span className="whitespace-nowrap text-xs text-muted">{caseId(shown.display_number)}</span>
               </>
+            ) : value && chosenLabel ? (
+              chosenLabel
             ) : (
-              'Select patient…'
+              emptyLabel
             )}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+          {!clearable && <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />}
+        </button>
+      )}
+      {clearable && !open && (
+        <button
+          type="button"
+          onClick={() => {
+            onClear();
+            button.current?.focus();
+          }}
+          aria-label="Clear patient"
+          className="absolute bottom-0 right-0 grid h-10 w-10 cursor-pointer place-items-center rounded-[10px] text-muted hover:text-ink"
+        >
+          <X className="h-4 w-4" aria-hidden />
         </button>
       )}
       {error && (
@@ -160,11 +208,13 @@ export function PatientSearchField({ id, label, value, onChange, onBlur, buttonR
 function PatientResults({
   id,
   labelId,
+  floating,
   onPick,
   onTab,
 }: {
   id: string;
   labelId: string;
+  floating: boolean;
   onPick: (patient: Patient) => void;
   onTab: () => void;
 }) {
@@ -252,8 +302,13 @@ function PatientResults({
         placeholder="Name, phone or Patient ID"
         className={inputClass}
       />
-      {/* In the flow of the form, not floating: the drawer body scrolls and would cut it off. */}
-      <div className="mt-1.5 overflow-hidden rounded-[10px] border border-line bg-card">
+      {/* In the flow of a form, not floating: the drawer body scrolls and would cut it off. */}
+      <div
+        className={cn(
+          'mt-1.5 overflow-hidden rounded-[10px] border border-line bg-card',
+          floating && 'absolute inset-x-0 top-full z-20 shadow-card',
+        )}
+      >
         <ul id={listId} role="listbox" aria-labelledby={labelId} className={cn('max-h-64 overflow-y-auto', !fresh && 'opacity-50')}>
           {rows.map((p) => (
             <li

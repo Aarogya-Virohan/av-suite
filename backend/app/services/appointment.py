@@ -57,8 +57,7 @@ class AppointmentService:
                 "This patient is no longer in your patient list."
             )
 
-        therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-        if therapist is None:
+        if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
             raise AppointmentValidationError(
                 "This therapist is no longer part of your clinic."
             )
@@ -149,11 +148,9 @@ class AppointmentService:
                     "This patient is no longer in your patient list."
                 )
 
-        if payload.therapist_id is not None:
-            therapist = await self.user_repository.get_by_id(
-                payload.therapist_id, clinic_id=clinic_id
-            )
-            if therapist is None:
+        # Only a new choice is checked: the visit of a colleague who left stays editable.
+        if payload.therapist_id is not None and payload.therapist_id != appointment.therapist_id:
+            if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
                 raise AppointmentValidationError(
                     "This therapist is no longer part of your clinic."
                 )

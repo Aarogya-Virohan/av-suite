@@ -425,3 +425,18 @@ def test_av_marks_are_bigger_than_before_and_keep_their_shape():
     assert 3.4 < FOOTER_MARK_MM <= 5.5 and FOOTER_MARK_MM < BAND_BOTTOM_MM  # footer
     css = clinical_page_css(_brand())
     assert f".cl-av img {{ width: {AV_LOGO_MM}mm; height: {AV_LOGO_MM}mm" in css  # square, round mark
+
+
+def test_clinic_phone_reads_like_on_invoices_and_stays_on_one_line():
+    from app.services.psychosocial_report import _support_html, support_line
+
+    shown = '<span style="white-space: nowrap">+91 98100 12345</span>'
+    for stored in ("+919810012345", "9810012345", " +91 98100-12345 "):
+        assert shown in clinical_band_html(_brand(phone=stored)), stored
+        assert shown in _support_html("Grove & Co", stored), stored
+        assert "at Grove & Co, +91 98100 12345." in support_line("Grove & Co", stored)
+    assert "Grove &amp; Co" in _support_html("Grove & Co", "+919810012345")
+    # No valid number: as it was typed, and escaped.
+    assert "0120 4567 / 89" in clinical_band_html(_brand(phone="0120 4567 / 89"))
+    assert "&lt;i&gt;desk" in clinical_band_html(_brand(phone="<i>desk"))
+    assert "None" not in clinical_band_html(_brand(phone=None))

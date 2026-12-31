@@ -8,12 +8,14 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/billing',
   useSearchParams: () => new URLSearchParams(''),
 }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('../../components/layout/AppShell', () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('../../lib/api-client', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
   apiErrorCode: (e: { apiErrorCode?: string } | null) => e?.apiErrorCode,
 }));
 
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api-client';
 import { useAuthStore } from '../../store';
 import { clinicToday } from '../../lib/datetime';
@@ -24,6 +26,7 @@ import { CreateInvoiceSlideOver } from './components/CreateInvoiceSlideOver';
 import { InvoicePreviewModal } from './components/InvoicePreviewModal';
 import { PackageSlideOver } from './components/PackageSlideOver';
 import { RecordPaymentSlideOver } from './components/RecordPaymentSlideOver';
+import { usePackages } from './api';
 import { discountProblem } from './discountReason';
 import { formatDayTime, hasReceipt, invoiceStatusLabel, invoiceStatusQuery } from './labels';
 
@@ -203,6 +206,30 @@ describe('packages (LIVE-C2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Package' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.post).toHaveBeenCalledWith('/packages', { name: 'Neck care', total_sessions: 5, price: '4999.50', validity_days: 30 });
+  });
+  it('a reload that fails keeps the typed text and says so, although the old list is still there', async () => {
+    rows['/packages'] = [pack];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    // The Packages list behind the drawer has loaded: its rows are what a failed refetch hands back.
+    const List = () => <>{usePackages().data?.length ?? 0} packages</>;
+    render(
+      <QueryClientProvider client={client}>
+        <List />
+        <PackageSlideOver item={pack as never} isOpen onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/1 packages/);
+    type('Price (₹) *', '5500');
+    const message = 'Someone else changed this in the meantime. Reload to see the new version.';
+    api.patch.mockRejectedValueOnce(Object.assign(new Error(message), { apiErrorCode: 'CHANGED_ELSEWHERE' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await screen.findByText(message);
+    vi.mocked(toast.error).mockClear();
+    rows['/packages'] = new Error('no connection');
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not load the package. Please try again.'));
+    expect((screen.getByLabelText('Price (₹) *') as HTMLInputElement).value).toBe('5500');
+    expect(screen.getByText(message)).toBeTruthy();
   });
   it('sends only what changed, and keeps the text when someone else was faster', async () => {
     const onClose = vi.fn();

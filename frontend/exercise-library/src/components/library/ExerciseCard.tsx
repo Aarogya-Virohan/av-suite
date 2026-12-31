@@ -122,7 +122,8 @@ export function ExerciseCard({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* With large text on a phone they do not fit side by side: the last one goes below. */}
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
           {onEditCategories && !exercise.isGlobal && (
             <button
               type="button"

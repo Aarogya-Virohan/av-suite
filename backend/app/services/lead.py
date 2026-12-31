@@ -122,8 +122,7 @@ class LeadService:
         """Create a new prospective lead for a clinic."""
 
         if payload.assigned_to is not None:
-            user = await self.user_repository.get_by_id(payload.assigned_to, clinic_id=clinic_id)
-            if user is None:
+            if not await self.user_repository.is_active_member(payload.assigned_to, clinic_id):
                 raise LeadValidationError(ASSIGNEE_NOT_FOUND)
 
         lead_data = payload.model_dump()
@@ -206,9 +205,9 @@ class LeadService:
         if target_stage != LeadStage.LOST:
             update_data.update(lost_reason=None, lost_remark=None)
 
-        if payload.assigned_to is not None:
-            user = await self.user_repository.get_by_id(payload.assigned_to, clinic_id=clinic_id)
-            if user is None:
+        # Only a new choice is checked: the lead of a colleague who left stays editable.
+        if payload.assigned_to is not None and payload.assigned_to != lead.assigned_to:
+            if not await self.user_repository.is_active_member(payload.assigned_to, clinic_id):
                 raise LeadValidationError(ASSIGNEE_NOT_FOUND)
 
         if not update_data:

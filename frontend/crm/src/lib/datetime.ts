@@ -69,3 +69,23 @@ export function clinicTime(iso: string): string {
   const hours = wall.getUTCHours();
   return `${pad(hours % 12 || 12)}:${pad(wall.getUTCMinutes())} ${hours < 12 ? 'AM' : 'PM'}`;
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A calendar day moved by whole days, "2027-03-01" and -1 to "2027-02-28". */
+export function shiftDay(day: string, days: number): string {
+  const moved = new Date(`${day}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+/**
+ * An India day (YYYY-MM-DD) as two UTC moments for the API: 00:00 and the very
+ * end of 23:59, to the microsecond the database keeps. Null when there is no such day.
+ */
+export function clinicDayRange(day: string): { start: string; end: string } | null {
+  const start = new Date(`${day}T00:00:00+05:30`);
+  if (!DAY.test(day) || Number.isNaN(start.getTime()) || clinicToday(start) !== day) return null;
+  const end = new Date(start.getTime() + 86_400_000 - 1000);
+  return { start: start.toISOString(), end: end.toISOString().replace('.000Z', '.999999Z') };
+}

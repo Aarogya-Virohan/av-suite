@@ -43,6 +43,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         end_date: datetime | None = None,
         offset: int = 0,
         limit: int = 100,
+        condition: ColumnElement[bool] | None = None,
     ) -> list[AuditLog]:
         """List audit log entries with entity_type, action, user_id, and date range filters."""
 
@@ -63,6 +64,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
 
         if end_date is not None:
             statement = statement.where(AuditLog.created_at <= end_date)
+
+        if condition is not None:
+            statement = statement.where(condition)
 
         statement = self._apply_clinic_scope(statement, clinic_id).order_by(AuditLog.created_at.desc()).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)

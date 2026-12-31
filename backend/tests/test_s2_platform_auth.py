@@ -46,7 +46,10 @@ async def test_platform_login_enrollment_and_challenge_single_use(client, db_ses
     assert invalid.status_code == 401
     assert invalid.json()["meta"]["error"]["code"] == "MFA_INVALID"
     secret = __import__("app.core.platform_security", fromlist=["decrypt_mfa_secret"]).decrypt_mfa_secret(secret)
-    success = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": data["challenge_token"], "code": current_code(secret)})
+    # One step for the whole test: the 30 seconds may run out between two sign-ins.
+    step = int(time.time()) // 30
+    code = current_code_at(secret, step)
+    success = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": data["challenge_token"], "code": code})
     assert success.status_code == 200
     result = success.json()["data"]
     assert result["expires_in"] == 28800
@@ -56,16 +59,15 @@ async def test_platform_login_enrollment_and_challenge_single_use(client, db_ses
     assert claims["sub"] == str(op.id)
     assert claims["aud"] == "av-platform" and claims["typ"] == "platform" and claims["ver"] == 0
     assert claims["exp"] > int(time.time())
-    reuse = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": data["challenge_token"], "code": current_code(secret)})
+    reuse = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": data["challenge_token"], "code": code})
     assert reuse.status_code == 401
     second_login = await client.post("/api/v1/platform/auth/login", json={"email": "owner@example.com", "password": "Passw0rd!"})
     assert second_login.json()["data"]["mfa_enrolment_required"] is False
     assert second_login.json()["data"]["otpauth_uri"] is None
-    replay = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": second_login.json()["data"]["challenge_token"], "code": current_code(secret)})
+    replay = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": second_login.json()["data"]["challenge_token"], "code": code})
     assert replay.status_code == 401
     assert replay.json()["meta"]["error"]["code"] == "MFA_INVALID"
-    current_step = int(time.time()) // 30
-    second_mfa = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": second_login.json()["data"]["challenge_token"], "code": current_code_at(secret, current_step + 1)})
+    second_mfa = await client.post("/api/v1/platform/auth/mfa", json={"challenge_token": second_login.json()["data"]["challenge_token"], "code": current_code_at(secret, step + 1)})
     assert second_mfa.status_code == 200
     first_token_still_valid = await client.get("/api/v1/platform/operators", headers={"Authorization": f"Bearer {result['access_token']}"})
     assert first_token_still_valid.status_code == 200
