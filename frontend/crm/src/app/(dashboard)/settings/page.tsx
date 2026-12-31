@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -25,7 +26,7 @@ import {
   clinicProfileErrors,
 } from '../../../features/settings/profile';
 import { type ClinicForm, afterSave, changedFields, formFrom } from '../../../features/settings/clinicForm';
-import { type TabKey, settingsHeading, useNarrowTable } from '../../../features/settings/pageLayout';
+import { type TabKey, settingsHeading, tabFromAddress, useNarrowTable, writeTabToAddress } from '../../../features/settings/pageLayout';
 import { LoadError } from '../../../features/settings/components/LoadError';
 import { apiErrorCode } from '../../../lib/api-client';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
@@ -64,7 +65,7 @@ const ROLE_TONE: Record<string, BadgeTone> = {
   front_desk: 'warn',
 };
 
-// useSearchParams (the audit log's sort, filters and page live in the URL) needs a Suspense boundary.
+// useSearchParams (the open tab and the audit log's filters live in the URL) needs a Suspense boundary.
 export default function SettingsPage() {
   return (
     <React.Suspense fallback={null}>
@@ -100,10 +101,21 @@ function SettingsPageContent() {
     { key: 'account', label: 'My account', icon: UserCircle, visible: true },
   ];
   const visibleTabs = tabs.filter((t) => t.visible);
-  // ?tab=account opens My account directly (staff without Settings access reach it from the sidebar).
-  const [selectedTab, setSelectedTab] = useState<TabKey | null>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'account' ? 'account' : null,
-  );
+  // ?tab=account opens My account directly (staff without Settings access reach it from the sidebar),
+  // ?tab=audit the audit log with its filters.
+  const tabInAddress = tabFromAddress(useSearchParams().get('tab'));
+  const [selectedTab, setSelectedTab] = useState<TabKey | null>(tabInAddress);
+  const [followed, setFollowed] = useState(tabInAddress);
+  if (followed !== tabInAddress) {
+    // The address changed on its own (a link, the Back button) or was just written by selectTab.
+    setFollowed(tabInAddress);
+    if (tabInAddress) setSelectedTab(tabInAddress);
+    else if (selectedTab === 'audit') setSelectedTab(null);
+  }
+  const selectTab = (key: TabKey) => {
+    setSelectedTab(key);
+    writeTabToAddress(key);
+  };
   const activeTab: TabKey | null =
     selectedTab && visibleTabs.some((t) => t.key === selectedTab) ? selectedTab : visibleTabs[0]?.key ?? null;
 
@@ -405,7 +417,7 @@ function SettingsPageContent() {
 
         <SegmentGroup>
           {visibleTabs.map((tab) => (
-            <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => setSelectedTab(tab.key)} icon={tab.icon}>
+            <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => selectTab(tab.key)} icon={tab.icon}>
               {tab.label}
             </SegmentTab>
           ))}

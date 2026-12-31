@@ -12,6 +12,7 @@ from app.models.audit import AuditLog
 from app.models.clinic import Clinic
 from app.models.patient import Patient
 from app.models.user import User
+from tests.test_access_areas import make
 
 API = settings.API_V1_PREFIX
 
@@ -236,3 +237,11 @@ async def test_shared_reports_are_key_and_routine_events_are_not(client, auth_he
     assert {str(ids[a]) for a in key_rows} <= key
     assert not {str(ids[a]) for a in routine} & key
     assert {str(i) for i in ids.values()} <= everything
+
+    # D-051: the same for an admin without screening.view, minus the screening rows.
+    _, second = await make(client, auth_headers, "admin")
+    key = {r["id"] for r in (await _logs(client, second, view="key"))["data"]}
+    everything = {r["id"] for r in (await _logs(client, second))["data"]}
+    assert not {str(ids[a]) for a in ids} & key
+    assert {str(ids[a]) for a in routine} <= everything
+    assert not {str(ids[a]) for a in key_rows} & everything

@@ -1,8 +1,12 @@
-"""Read-only helpers for the clinic's Audit Log screen (AUD-UI).
+"""Read-only helpers for the clinic's Audit Log screen (AUD-UI, D-051).
 
-Two jobs, both reads:
-  * ``key_actions_clause`` is the filter behind the default "key actions" view,
-    applied in SQL so paging and the total stay correct.
+Only reads:
+  * ``visible_clause``, ``area_clause``, ``not_opened_clause`` and
+    ``patient_clause`` are the filters of the screen, applied in SQL so paging
+    and the total stay correct.
+  * ``key_actions_clause`` is the older "key actions" view (view=key), still
+    asked for by browser tabs opened before the filters came.
+  * ``list_people`` is the list behind the "Who" filter.
   * ``build_contexts`` looks up the names and document numbers a plain-language
     row needs. Every record lookup is limited to the caller's clinic.
 """
@@ -10,15 +14,16 @@ Two jobs, both reads:
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal, get_args
 from uuid import UUID
 
-from sqlalchemy import and_, false, or_, select
+from sqlalchemy import and_, false, not_, or_, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.models.appointment import Appointment
 from app.models.audit import AuditLog
-from app.models.billing import Invoice, Payment
+from app.models.billing import Invoice, PatientPackage, Payment
 from app.models.booking import AppointmentRequest
 from app.models.clinic import Clinic
 from app.models.clinic_fee_item import ClinicFeeItem
@@ -27,9 +32,17 @@ from app.models.lead import Lead
 from app.models.membership import Membership
 from app.models.patient import Patient
 from app.models.prescription import Prescription
-from app.models.psychosocial import PsychosocialReferralContact
+from app.models.psychosocial import (
+    PsychosocialAssignment,
+    PsychosocialConsentRequest,
+    PsychosocialReferralContact,
+    PsychosocialSchedule,
+    PsychosocialSession,
+    PsychosocialSharedReport,
+)
+from app.models.treatment import SoapAssessment, TreatmentSession
 from app.models.user import User
-from app.schemas.audit import AuditContext, AuditDiscount
+from app.schemas.audit import AuditContext, AuditDiscount, AuditPerson
 from app.services.patient_number import format_patient_id
 
 # Actions that are always in the key view, whatever they were done to.
@@ -54,6 +67,166 @@ KEY_ACTIONS = (
 # Entity types whose entity_id is a user of the clinic (written by the server
 # after it checked the membership), so a removed colleague still has a name.
 _USER_ENTITIES = ("user", "users", "user_permissions")
+
+# Every screening row, whatever it was done to: its entity_type may also be
+# "patient" or "clinic", so only the action tells.
+SCREENING_PREFIX = "psychosocial."
+
+# The "What" filter. "screening", "downloads" and "opened" go by the action.
+AuditArea = Literal[
+    "patients", "visits", "leads", "billing", "clinical", "screening",
+    "staff", "settings", "downloads", "opened",
+]
+AUDIT_AREAS: tuple[str, ...] = get_args(AuditArea)
+# The plural forms may come from POST /audit/export, which takes the name of a list.
+AREA_ENTITIES: dict[str, tuple[str, ...]] = {
+    "patients": ("patient", "patients", "document"),
+    "visits": ("appointment", "appointments", "appointment_request"),
+    "leads": ("lead", "leads"),
+    "billing": (
+        "invoice", "invoices", "payment", "payments", "package", "patient_package", "fee_item",
+    ),
+    "clinical": ("soap_assessment", "treatment_session", "prescription"),
+    "staff": _USER_ENTITIES,
+    "settings": (
+        "clinic", "workspace_product", "marketplace_product", "marketplace_bundle", "subscription",
+    ),
+}
+DOWNLOAD_ACTIONS = (
+    "download", "export", "psychosocial.report_generated", "psychosocial.aggregates_exported",
+)
+OPENED_SCREENING_ACTIONS = ("psychosocial.result_viewed", "psychosocial.report_opened")
+
+
+def _screening_rows() -> ColumnElement[bool]:
+    return AuditLog.action.startswith(SCREENING_PREFIX, autoescape=True)
+
+
+def _opened_rows() -> ColumnElement[bool]:
+    return or_(
+        and_(AuditLog.entity_type == "patient", AuditLog.action == "view"),
+        AuditLog.action.in_(OPENED_SCREENING_ACTIONS),
+    )
+
+
+def visible_clause(can_see_screening: bool) -> ColumnElement[bool]:
+    """Without screening.view nobody gets a screening row (D-051)."""
+
+    return true() if can_see_screening else not_(_screening_rows())
+
+
+def not_opened_clause() -> ColumnElement[bool]:
+    return not_(_opened_rows())
+
+
+def area_clause(area: str) -> ColumnElement[bool]:
+    """Rows of one choice of the "What" filter. A row can be in two of them."""
+
+    if area == "screening":
+        return _screening_rows()
+    if area == "downloads":
+        return AuditLog.action.in_(DOWNLOAD_ACTIONS)
+    if area == "opened":
+        return _opened_rows()
+    return and_(AuditLog.entity_type.in_(AREA_ENTITIES[area]), not_(_screening_rows()))
+
+
+# Records owned by a patient, and the entity_type their audit rows carry.
+_PATIENT_RECORDS = (
+    ("invoice", Invoice),
+    ("payment", Payment),
+    ("patient_package", PatientPackage),
+    ("appointment", Appointment),
+    ("document", PatientDocument),
+    ("prescription", Prescription),
+    ("soap_assessment", SoapAssessment),
+    ("treatment_session", TreatmentSession),
+    ("psychosocial_assignment", PsychosocialAssignment),
+    ("psychosocial_session", PsychosocialSession),
+    ("psychosocial_schedule", PsychosocialSchedule),
+    ("psychosocial_consent_request", PsychosocialConsentRequest),
+    ("psychosocial_shared_report", PsychosocialSharedReport),
+)
+# The table may no longer hold these, or (a patient form) never names the
+# patient. One row of theirs does, and that row leads to the others.
+_LINKED_BY_THE_LOG = ("appointment_request", "document", "prescription", "treatment_session")
+
+
+async def patient_clause(
+    session: AsyncSession, clinic: Clinic, patient_id: UUID
+) -> tuple[ColumnElement[bool], str | None]:
+    """Every row about one patient of this clinic, and the patient's label.
+
+    Removed patients and records count too. A patient of another clinic and an
+    unknown id give the same answer: no rows and no label."""
+
+    patient = await session.scalar(
+        select(Patient).where(Patient.id == patient_id, Patient.clinic_id == clinic.id)
+    )
+    if patient is None:
+        return false(), None
+
+    owned = [
+        select(model.id).where(model.clinic_id == clinic.id, model.patient_id == patient_id)
+        for _, model in _PATIENT_RECORDS
+    ]
+    owned.append(
+        select(Lead.id).where(Lead.clinic_id == clinic.id, Lead.converted_patient_id == patient_id)
+    )
+    in_details = AuditLog.details["patient_id"].as_string() == str(patient_id)
+    linked = AuditLog.__table__.alias("linked")
+    owned.append(
+        select(linked.c.entity_id).where(
+            linked.c.clinic_id == clinic.id,
+            linked.c.entity_type.in_(_LINKED_BY_THE_LOG),
+            linked.c.entity_id.is_not(None),
+            linked.c.details["patient_id"].as_string() == str(patient_id),
+        )
+    )
+    record_types = [entity for entity, _ in _PATIENT_RECORDS] + ["lead", "appointment_request"]
+    clause = or_(
+        and_(AuditLog.entity_type == "patient", AuditLog.entity_id == patient_id),
+        in_details,
+        # A visit that was moved from this patient to another one.
+        AuditLog.details[("changes", "patient_id", 0)].as_string() == str(patient_id),
+        and_(
+            AuditLog.entity_type.in_(record_types),
+            AuditLog.entity_id.in_(union_all(*owned)),
+        ),
+    )
+    return clause, _patient_label(clinic, patient)
+
+
+async def list_people(
+    session: AsyncSession, clinic_id: UUID, can_see_screening: bool
+) -> list[AuditPerson]:
+    """Everybody with a row in this clinic's log, and all current members.
+
+    Somebody known only from screening rows is left out for callers who may not
+    see those rows."""
+
+    members = set(
+        (await session.scalars(select(Membership.user_id).where(Membership.clinic_id == clinic_id))).all()
+    )
+    acted = (
+        select(AuditLog.user_id)
+        .where(
+            AuditLog.clinic_id == clinic_id,
+            AuditLog.user_id.is_not(None),
+            visible_clause(can_see_screening),
+        )
+        .distinct()
+    )
+    rows = await session.execute(
+        select(User.id, User.first_name, User.last_name, User.email).where(
+            or_(User.id.in_(acted), User.id.in_(members))
+        )
+    )
+    people = [
+        AuditPerson(id=user_id, name=_full_name(first, last) or email, is_member=user_id in members)
+        for user_id, first, last, email in rows.all()
+    ]
+    return sorted(people, key=lambda person: (person.name.casefold(), str(person.id)))
 
 
 def _amount(value: Any) -> Decimal:
@@ -161,6 +334,12 @@ def _full_name(first: str | None, last: str | None) -> str:
     return f"{first or ''} {last or ''}".strip()
 
 
+def _patient_label(clinic: Clinic, patient: Patient) -> str:
+    name = _full_name(patient.first_name, patient.last_name)
+    number = format_patient_id(clinic.code, patient.display_number)
+    return f"{name} ({number})" if number else name
+
+
 async def _rows(session: AsyncSession, model, clinic_id: UUID, ids: set[UUID]) -> dict[UUID, Any]:
     """Rows of one clinic-owned table by id, soft-deleted ones included (the
     log must still name what was deleted)."""
@@ -238,11 +417,7 @@ async def build_contexts(
 
     def patient_label(patient_id: UUID | None) -> str | None:
         patient = patients.get(patient_id) if patient_id else None
-        if patient is None:
-            return None
-        name = _full_name(patient.first_name, patient.last_name)
-        number = format_patient_id(clinic.code, patient.display_number)
-        return f"{name} ({number})" if number else name
+        return _patient_label(clinic, patient) if patient else None
 
     created_invoices = {
         log.entity_id for log in logs
