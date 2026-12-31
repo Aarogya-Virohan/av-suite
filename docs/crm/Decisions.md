@@ -150,7 +150,7 @@ Each entry follows this structure:
 
 ---
 
-*Last updated: 2026-12-29 (D-050 patient search) | Branch: feat/patient-search*
+*Last updated: 2026-12-31 (D-051 audit log) | Branch: fix/rest-1*
 *Add new entries at the bottom with incremented D-NNN index.*
 
 ---
@@ -650,6 +650,23 @@ Each entry follows this structure:
 - **Server rule kept**: digits match a phone number only from 7 digits on; fewer match the patient number or the name. The field says so when 3 to 6 digits find nothing.
 - **Rollback**: `git revert -m 1 <merge>`. No database step.
 - **Affected Files**: `frontend/crm/src/features/patients/components/` (`PatientSearchField.tsx`, `PatientSearchField.test.tsx`, `fakePatientServer.ts`), `features/appointments/components/AddAppointmentSlideOver.tsx`, `features/billing/components/CreateInvoiceSlideOver.tsx`
+
+---
+
+## [D-051] Audit Log: Four Filters, Screening Rows Only with the Right, People by Membership
+
+- **Date**: 2026-12-31
+- **Context**: The Audit Log opened on "key actions" with a switch "Show all activity". Nobody could ask "who did this, and when?" for one colleague, one day or one patient, and a colleague who had left could not be chosen. An admin without "See screening answers" still read the screening rows. Visits, treatment sessions and leads checked a person by `users.clinic_id` (the clinic the account was made in), so somebody working in two clinics was refused in the second one, and somebody removed from the first was still accepted there.
+- **Decision** (Onkar):
+  1. One list, newest first, four filters kept in the address: Who, When, What, Patient. The switch, "Only my actions" and the sort control are gone. When keeps the choice ("today"), not the dates; days are India days.
+  2. `GET /audit` takes `area`, `patient_id` and `include_opened`. Everything older keeps working, `view=key` too. Rows that only say a record was opened show under "Opened records" only.
+  3. A row whose action starts with `psychosocial.` needs `screening.view`, on `/audit`, `/audit-logs`, `/audit/{id}` and in every total. The check is the scope, not `require_capability`: a clinic without the Screening tool must still open its log.
+  4. `GET /audit/people` lists current members and everybody with a row, `is_member` from Membership. Who left shows as "Name (left)".
+  5. The patient's name comes with the rows (`meta.patient`). `GET /patients/{id}` is never called for it: that writes "opened the record".
+  6. Who can be put on a visit, a treatment session or a lead is decided by an active Membership of this clinic (`UserRepository.is_active_member`), as patient forms already did. On an edit only a changed person is checked, so records of a colleague who left stay editable.
+- **Consequences**: A new `entity_type` in the audit log needs a place in `AREA_ENTITIES`; a test reads the code and fails without one. No migration and no index: with 50,000 rows in one clinic every filter answers in under 100 ms (median).
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `backend/app/api/v1/audit.py`, `services/audit_views.py`, `repositories/audit.py`, `repositories/user.py`, `services/{appointment,treatment,lead,booking}.py`, `frontend/crm/src/features/audit/`, `features/settings/pageLayout.ts`, `app/(dashboard)/settings/page.tsx`, `features/patients/components/PatientSearchField.tsx`
 
 ---
 
