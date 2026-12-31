@@ -531,16 +531,18 @@ function SettingsPageContent() {
                     onModeChange={setLogoMode}
                   />
 
-                  <div className="space-y-4 border-t border-line pt-5">
+                  <div className="@container space-y-4 border-t border-line pt-5">
                     <div>
                       <h3 className="font-display text-sm font-bold text-ink">Clinic details for invoices and reports</h3>
                       <p className="mt-0.5 text-xs text-muted">
                         Printed on invoices, receipts and clinical reports. Leave a field empty to keep it off.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {/* Two columns only where half the width holds a whole phone number: next to the
+                        sidebar and the preview this form is narrow on a wide screen too. */}
+                    <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
                       {PROFILE_FIELDS.map((field) => (
-                        <div key={field.key} className={field.wide ? 'sm:col-span-2' : undefined}>
+                        <div key={field.key} className={field.wide ? '@lg:col-span-2' : undefined}>
                           <FieldLabel htmlFor={`clinic-${field.key}`}>{field.label}</FieldLabel>
                           {field.wide ? (
                             <textarea
