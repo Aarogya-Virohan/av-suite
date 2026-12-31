@@ -9,7 +9,7 @@ vi.mock('../../lib/hub', () => ({ asset: (p: string) => p }));
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
-function setup(mode: 'as_is' | 'white' | 'transparent' = 'as_is') {
+function setup(mode: 'as_is' | 'white' | 'transparent' = 'as_is', doctorName = 'Dr Asha') {
   return render(
     <LogoLetterheadField
       logo={PNG}
@@ -17,7 +17,7 @@ function setup(mode: 'as_is' | 'white' | 'transparent' = 'as_is') {
       canEdit
       savedLowContrast={false}
       isSaved
-      doctorName="Dr Asha"
+      doctorName={doctorName}
       phone="9811"
       email="a@b.in"
       onLogoChange={vi.fn()}
@@ -44,6 +44,18 @@ describe('LogoLetterheadField (N3)', () => {
     expect(loader.parentElement?.textContent).toContain('Report letterhead preview');
     finish({ logo: PNG, letterhead_logo: PNG, width: 10, height: 10, low_contrast: false });
     await waitFor(() => expect(screen.queryByTestId('logo-processing')).toBeNull());
+  });
+
+  it('names no person while "Doctor name on reports" is empty, only a lighter placeholder', () => {
+    vi.spyOn(api, 'previewLogo').mockImplementation(() => new Promise(() => {}));
+    setup('as_is', '  ');
+    const preview = screen.getByTestId('letterhead-preview');
+    expect(preview.textContent).toContain("Clinic owner's name");
+    expect(preview.textContent).not.toContain('admin');
+    expect(screen.getByText("Clinic owner's name").className).toContain('text-white/70');
+    cleanup();
+    setup();
+    expect(screen.getByText('Dr Asha').className).toContain('text-white ');
   });
 
   it('shows the loader again when the background option changes', async () => {

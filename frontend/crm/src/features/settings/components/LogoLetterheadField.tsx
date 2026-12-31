@@ -217,7 +217,10 @@ export function LogoLetterheadField({
           )}
           <div className="w-0 min-w-0 flex-1 leading-tight">
             {/* Long values wrap: on a phone the email was cut and could not be read. */}
-            <p className="text-sm font-bold text-white [overflow-wrap:anywhere]">{doctorName.trim() || 'Clinic owner admin'}</p>
+            <p className="text-sm font-bold text-white [overflow-wrap:anywhere]">
+              {/* Empty: the PDF prints the owner's real name, which this page does not have. */}
+              {doctorName.trim() || <span className="font-medium text-white/70">Clinic owner&apos;s name</span>}
+            </p>
             {contacts && <p className="text-[11px] text-[#c9d0ea] [overflow-wrap:anywhere]">{contacts}</p>}
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
