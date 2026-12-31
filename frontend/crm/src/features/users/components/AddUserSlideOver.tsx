@@ -5,7 +5,7 @@ import { PASSWORD_TOO_LONG_MESSAGE, passwordTooLong } from '../../../lib/passwor
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { SlideOver } from '../../../components/ui/SlideOver';
-import { useCreateUser } from '../api';
+import { addedMessage, useCreateUser } from '../api';
 import { apiErrorCode } from '../../../lib/api-client';
 import { Button, FieldLabel, inputClass } from '../../../components/ui/brand';
 import { cn } from '../../../lib/cn';
@@ -89,7 +89,7 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
     e.preventDefault();
     if (!validate()) return;
     try {
-      await createUser.mutateAsync({
+      const created = await createUser.mutateAsync({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         email: email.trim(),
@@ -98,7 +98,8 @@ export function AddUserSlideOver({ isOpen, onClose }: Props) {
         ...(canSetTools && tools.length ? { tools: tools.filter((t) => myTools?.available?.[t] !== false) } : {}),
         ...(canSetTools && Object.keys(changesToSend(access, tools)).length ? { access: changesToSend(access, tools) } : {}),
       });
-      toast.success(`${firstName.trim()} ${lastName.trim()} added`);
+      const message = addedMessage(created, `${firstName.trim()} ${lastName.trim()}`);
+      toast.success(message.text, message.stay ? { duration: Infinity, closeButton: true } : undefined);
       onClose();
     } catch (err: any) {
       toast.error(

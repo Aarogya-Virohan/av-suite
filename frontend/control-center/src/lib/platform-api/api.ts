@@ -56,6 +56,14 @@ import type {
   StoreSiteItemUpdate,
   StoreTool,
   StoreToolUpdate,
+  DecideRefundRequest,
+  Payment,
+  PaymentDetail,
+  PaymentListParams,
+  RefundRequest,
+  RefundResult,
+  RefundState,
+  StopAutoDebitResult,
 } from './types';
 
 /** Marketplace: platform.store.read / manage (docs/marketplace/API_CONTRACT.md). */
@@ -86,12 +94,25 @@ export interface StoreApi {
   getNewsletterCount(): Promise<ItemResponse<NewsletterCount>>;
 }
 
+/** Payments: platform.payments.read / manage (docs/marketplace/PAYMENTS_ADMIN.md). */
+export interface PaymentsApi {
+  listPayments(params: PaymentListParams): Promise<PageResponse<Payment>>;
+  getPayment(id: string): Promise<ItemResponse<PaymentDetail>>;
+  refundPayment(id: string, body: RefundRequest): Promise<ItemResponse<RefundResult>>;
+  /** Ask Razorpay now about a refund that waits. */
+  checkWaitingRefund(id: string, refundId: string): Promise<ItemResponse<RefundState>>;
+  /** For a refund with needs_decision. */
+  decideRefund(id: string, refundId: string, body: DecideRefundRequest): Promise<ItemResponse<RefundState>>;
+  /** Again, after a refund whose stop did not work. */
+  stopAutoDebit(id: string, body: StatusChangeRequest): Promise<ItemResponse<StopAutoDebitResult>>;
+}
+
 /**
  * One method per route of section 11 (all under /api/v1/platform/).
  * Every adapter (mock, http) implements this interface. Failures throw
  * PlatformApiError; successes return the backend envelope unchanged.
  */
-export interface PlatformApi extends StoreApi {
+export interface PlatformApi extends StoreApi, PaymentsApi {
   // auth (public)
   login(body: LoginRequest): Promise<ItemResponse<LoginChallenge>>;
   verifyMfa(body: MfaRequest): Promise<ItemResponse<PlatformTokenResponse>>;

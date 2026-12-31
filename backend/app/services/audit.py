@@ -139,6 +139,7 @@ class AuditLogService:
         end_date: datetime | None = None,
         offset: int = 0,
         limit: int = 100,
+        condition: ColumnElement[bool] | None = None,
     ) -> list[AuditLog]:
         """Query audit log entries for a clinic with optional filtering."""
 
@@ -151,6 +152,7 @@ class AuditLogService:
             end_date=end_date,
             offset=offset,
             limit=limit,
+            condition=condition,
         )
 
     async def get_log(self, clinic_id: UUID, log_id: UUID) -> AuditLog | None:

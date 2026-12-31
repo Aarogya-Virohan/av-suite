@@ -1,8 +1,8 @@
 from pydantic import BaseModel, ConfigDict, Field
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 import uuid
 from datetime import datetime
-from app.schemas.exercise import ExerciseRead
+from app.schemas.exercise import ExerciseRead, text_up_to
 
 class PrescriptionItemCreate(BaseModel):
     exercise_id: uuid.UUID
@@ -11,8 +11,8 @@ class PrescriptionItemCreate(BaseModel):
     sets: int = Field(default=1, ge=1, le=20)
     reps: int = Field(default=10, ge=1, le=200)
     hold: int = Field(default=0, ge=0, le=600)
-    frequency: str = "Daily"
-    hold_angle: Optional[int] = None
+    frequency: Annotated[str, text_up_to(100, "The frequency")] = "Daily"
+    hold_angle: Optional[int] = Field(default=None, ge=-(2**31), le=2**31 - 1)  # what the column holds
     note: Optional[str] = None
     # Required for exercises with requires_side (EL-D-014); ignored otherwise.
     side: Optional[Literal["left", "right"]] = None
@@ -37,7 +37,7 @@ class PrescriptionItemRead(BaseModel):
 class PrescriptionCreate(BaseModel):
     patient_id: uuid.UUID
     physio_notes: Optional[str] = None
-    status: str = "active"
+    status: Annotated[str, text_up_to(50, "The status")] = "active"
     items: List[PrescriptionItemCreate]
 
 class PrescriptionRead(BaseModel):
@@ -66,5 +66,5 @@ class PrescriptionItemPatch(BaseModel):
 
 class PrescriptionPatch(BaseModel):
     physio_notes: Optional[str] = None
-    status: Optional[str] = None
+    status: Annotated[Optional[str], text_up_to(50, "The status")] = None
     items: Optional[List[PrescriptionItemCreate]] = None

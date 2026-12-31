@@ -44,3 +44,16 @@
   background: currentColor;
   opacity: 1;
 }
+
+/*
+ * Patient pages in other languages. The heading style is made for English: it
+ * pulls letters together, and the heading font has a narrow space. In Hindi and
+ * the other scripts that font has no letters for, the words then ran together.
+ * Languages in the Latin and Cyrillic scripts keep the space of the font.
+ */
+:is(h1, h2, h3, .font-display, .tracking-tight):not(:lang(en)) {
+  letter-spacing: normal;
+}
+:is(h1, h2, h3, .font-display, .tracking-tight):not(:lang(en)):not(:lang(es)):not(:lang(fr)):not(:lang(ru)) {
+  word-spacing: 0.14em;
+}

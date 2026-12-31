@@ -5,15 +5,18 @@ import { Invoice } from '../../../types/api';
 import { usePatient, usePatientCaseId } from '../../patients/api';
 import { useClinicSettings } from '../../settings/api';
 import { downloadInvoicePdf, useInvoicePayments } from '../api';
+import { formatDay, invoiceStatusLabel, invoiceStatusTone } from '../labels';
+import { loadFailed } from './LoadError';
 import { documentFileStem } from '../../../lib/download-name';
 import { hasCapability } from '../../../config/permissions';
 import { useAuthStore } from '../../../store';
 import { formatMoney } from '../../../lib/money';
 import { displayPhone } from '../../../lib/phone';
+import { formatPersonName } from '../../../lib/person-name';
 import { Download, Loader2, MessageSquare, Printer, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { openWhatsApp } from '../../../components/ui/WhatsAppButton';
-import { Badge, type BadgeTone, Button } from '../../../components/ui/brand';
+import { Badge, Button } from '../../../components/ui/brand';
 
 interface InvoicePreviewModalProps {
   isOpen: boolean;
@@ -24,16 +27,6 @@ interface InvoicePreviewModalProps {
 
 const money = (value: number | string | null | undefined) => formatMoney(value == null ? '0' : String(value));
 
-const STATUS_TONE: Record<string, BadgeTone> = {
-  paid: 'ok',
-  partial: 'warn',
-  unpaid: 'danger',
-  overdue: 'danger',
-  issued: 'info',
-  draft: 'neutral',
-  cancelled: 'neutral',
-};
-
 const METHOD_LABEL: Record<string, string> = {
   cash: 'Cash',
   upi: 'UPI',
@@ -42,13 +35,6 @@ const METHOD_LABEL: Record<string, string> = {
   insurance: 'Insurance',
   other: 'Other',
 };
-
-const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-function formatDate(value: string | null | undefined) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
-}
 
 interface LineItem {
   description: string;
@@ -80,10 +66,8 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
   const clinic = authClinic || clinicSettings;
   const isReceipt = mode === 'receipt';
   // A receipt must say how and when the money came in (Decisions.md L-30).
-  const { data: invoicePayments = [], isLoading: isLoadingPayments } = useInvoicePayments(
-    invoice?.id,
-    isOpen && isReceipt,
-  );
+  const paymentsQuery = useInvoicePayments(invoice?.id, isOpen && isReceipt);
+  const { data: invoicePayments = [], isLoading: isLoadingPayments } = paymentsQuery;
 
   const [downloading, setDownloading] = React.useState(false);
   const [receiptBusy, setReceiptBusy] = React.useState<string | null>(null);
@@ -101,7 +85,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
 
   const patientName =
     invoice.patient_name?.trim() ||
-    (patient ? `${patient.first_name} ${patient.last_name}` : 'Unnamed patient');
+    (patient ? formatPersonName(null, patient.first_name, patient.last_name) : 'Unnamed patient');
   const clinicName = clinic?.name || 'Clinic';
   // "ADP-000003"; empty until the patient has loaded (then the line is left out).
   const patientIdText = patient ? caseId(patient.display_number) : '';
@@ -118,7 +102,9 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
     ? (invoice.items as LineItem[])
     : ((invoice.line_items as unknown as LineItem[] | undefined) ?? []);
 
-  const balance = Number(invoice.total_amount || 0) - Number(invoice.paid_amount || 0);
+  const isCancelled = invoice.status === 'cancelled';
+  // Nothing is due on a cancelled invoice (same as the PDF, BT-B2).
+  const balance = isCancelled ? 0 : Number(invoice.total_amount || 0) - Number(invoice.paid_amount || 0);
   const docTitle = isReceipt ? 'Payment Receipt' : 'Invoice';
 
   // D-043: one receipt per payment, with its own RCP number. Payments made
@@ -173,6 +159,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
       `Total: ${money(invoice.total_amount)}`,
       `Paid: ${money(invoice.paid_amount)}`,
     ];
+    if (isCancelled) lines.push('This invoice is cancelled. No amount is due.');
     if (!isReceipt && balance > 0) lines.push(`Balance due: ${money(balance)}`);
     lines.push('', `The ${isReceipt ? 'receipt' : 'invoice'} PDF is attached.`, '', 'Thank you.');
     openWhatsApp(patient?.phone, patientName, lines.join('\n'), clinicName);
@@ -193,15 +180,16 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
     >
       <div className="mx-auto w-full max-w-2xl space-y-5 rounded-2xl border border-line bg-card p-4 shadow-2xl sm:p-6 dark:border-slate-800 dark:bg-slate-900">
         {/* Header Actions (not printed) */}
-        <div className="no-print sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col gap-3 rounded-t-2xl border-b border-line bg-card px-4 py-3 sm:-top-8 sm:-mx-6 sm:-mt-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4 dark:bg-slate-900">
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <h2 className="min-w-0 truncate font-display text-base font-bold text-ink sm:text-lg">
+        <div className="no-print sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col gap-3 rounded-t-2xl border-b border-line bg-card px-4 py-3 sm:-top-8 sm:-mx-6 sm:-mt-6 sm:px-6 sm:py-4 dark:bg-slate-900">
+          {/* Title and X share the first line, the buttons have the second (LIVE-E4). */}
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <h2 className="min-w-0 self-center font-display text-base font-bold text-ink sm:text-lg">
               {docTitle} · {invoice.invoice_number}
             </h2>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink sm:hidden"
+              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink max-md:p-2.5"
             >
               <X className="h-5 w-5" />
             </button>
@@ -224,24 +212,17 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
               <Printer className="h-4 w-4" />
               <span className="hidden sm:inline">Print</span>
             </Button>
-            <Button onClick={() => void downloadPdf()} disabled={downloading} title="Download the PDF made by the server">
+            <Button onClick={() => void downloadPdf()} disabled={downloading} title={`Download the ${isReceipt ? 'receipt' : 'invoice'} as a PDF file`}>
               {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               <span><span className="hidden sm:inline">Download </span>PDF</span>
             </Button>
-            <button
-              onClick={onClose}
-              aria-label="Close"
-              className="hidden cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-ink sm:block"
-            >
-              <X className="h-5 w-5" />
-            </button>
           </div>
         </div>
 
         {/* Printable document */}
         <div className="print-area space-y-6 overflow-x-auto rounded-xl border border-line bg-white p-4 sm:p-8 font-sans text-xs text-[#141a33]">
-          <div className="flex items-start justify-between gap-6 border-b-2 border-[#0b1238] pb-4">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b-2 border-[#0b1238] pb-4">
+            <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
               {clinic?.branding_logo_url && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={clinic.branding_logo_url} alt="" className="h-12 w-12 rounded object-contain" />
@@ -259,7 +240,7 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
                 )}
               </div>
             </div>
-            <div className="text-right">
+            <div className="ml-auto text-right">
               <span className="block font-display text-lg font-extrabold uppercase text-[#0b1238]">
                 {isReceipt ? 'Receipt' : 'Invoice'}
               </span>
@@ -267,10 +248,17 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
             </div>
           </div>
 
+          {isCancelled && (
+            <p className="rounded border-2 border-[#141a33] px-4 py-2 text-sm">
+              <strong className="mr-3 tracking-[0.12em]">CANCELLED</strong>
+              This invoice is cancelled. No amount is due.
+            </p>
+          )}
+
           <div className="grid grid-cols-2 gap-4 rounded-lg bg-[#f6f2ea] p-4">
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#767b93]">Billed To</p>
-              <p className="mt-0.5 text-sm font-bold">{patientName}</p>
+              <p className="mt-0.5 text-sm font-bold [overflow-wrap:anywhere]">{patientName}</p>
               {patientIdText && (
                 <p className="text-[#5d6380]">
                   Patient ID <span className="whitespace-nowrap font-mono font-semibold text-[#0b1238]">{patientIdText}</span>
@@ -281,19 +269,19 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
             <div className="space-y-1 text-right">
               <p>
                 <span className="text-[#5d6380]">Date: </span>
-                {formatDate(invoice.issue_date)}
+                {formatDay(invoice.issue_date)}
               </p>
               {/* A due date means nothing on a receipt for money already received. */}
               {invoice.due_date && !isReceipt && (
                 <p>
                   <span className="text-[#5d6380]">Due: </span>
-                  {formatDate(invoice.due_date)}
+                  {formatDay(invoice.due_date)}
                 </p>
               )}
               <p>
                 <span className="text-[#5d6380]">Status: </span>
-                <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'} className="capitalize">
-                  {invoice.status}
+                <Badge tone={invoiceStatusTone(invoice.status)} className="whitespace-nowrap">
+                  {invoiceStatusLabel(invoice.status)}
                 </Badge>
               </p>
             </div>
@@ -381,6 +369,17 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#767b93]">Payments received</p>
               {isLoadingPayments ? (
                 <p className="text-[#767b93]">Loading payments...</p>
+              ) : loadFailed(paymentsQuery) ? (
+                <p role="alert" className="text-[#454b66]">
+                  Could not load payments.{' '}
+                  <button
+                    type="button"
+                    onClick={() => void paymentsQuery.refetch()}
+                    className="cursor-pointer font-semibold text-[#1b4a54] underline max-md:min-h-10 print:hidden"
+                  >
+                    Try again
+                  </button>
+                </p>
               ) : invoicePayments.length === 0 ? (
                 <p className="italic text-[#767b93]">No payments recorded against this invoice.</p>
               ) : (
@@ -400,17 +399,25 @@ export function InvoicePreviewModal({ isOpen, onClose, invoice, mode = 'invoice'
                       .sort((a, b) => String(a.payment_date).localeCompare(String(b.payment_date)))
                       .map((p) => (
                         <tr key={p.id}>
-                          <td className="p-2">{formatDate(p.payment_date)}</td>
+                          <td className="p-2">{formatDay(p.payment_date)}</td>
                           <td className="p-2">{METHOD_LABEL[p.payment_method] ?? p.payment_method}</td>
                           <td className="p-2 font-mono text-[11px]">{p.transaction_reference || '-'}</td>
-                          <td className="p-2 text-right tabular-nums">{money(p.amount)}</td>
+                          <td className="p-2 text-right tabular-nums">
+                            {p.status === 'voided' ? (
+                              <>
+                                <s>{money(p.amount)}</s> <span className="font-semibold">Voided</span>
+                              </>
+                            ) : (
+                              money(p.amount)
+                            )}
+                          </td>
                           <td className="p-2 text-right print:hidden">
                             <button
                               type="button"
                               onClick={() => downloadReceipt(p.id, p.receipt_number)}
                               disabled={receiptBusy !== null}
                               aria-label={`Download receipt ${p.receipt_number || invoice.invoice_number}`}
-                              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#ebe5d8] px-2 py-1 font-mono text-[11px] text-[#1b4a54] hover:bg-[#f6f3ec] disabled:cursor-wait disabled:opacity-60"
+                              className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[#ebe5d8] px-2 py-1 font-mono max-md:min-h-10 text-[11px] text-[#1b4a54] hover:bg-[#f6f3ec] disabled:cursor-wait disabled:opacity-60"
                             >
                               {receiptBusy === p.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
                               {p.receipt_number || invoice.invoice_number}

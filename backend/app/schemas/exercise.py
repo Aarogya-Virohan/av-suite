@@ -1,9 +1,35 @@
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import AfterValidator, BaseModel, ConfigDict, computed_field, field_validator
+from pydantic_core import PydanticCustomError
 import uuid
-from typing import Optional
+from typing import Annotated, Optional
 from datetime import datetime
 
 from app.services import exercise_media
+
+
+def text_up_to(limit: int, name: str, trim: bool = False) -> AfterValidator:
+    """At most as many letters as the column holds; without it the save ended in a 500 (BT-D7)."""
+
+    def check(value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if trim:
+            value = value.strip()
+        if len(value) > limit:
+            raise PydanticCustomError(
+                "text_too_long",
+                "{name} is too long. Please use at most {limit} characters.",
+                {"name": name, "limit": limit},
+            )
+        return value
+
+    return AfterValidator(check)
+
+
+# New input only. ExerciseRead keeps plain text, so stored rows always load.
+_Title = text_up_to(255, "The exercise name", trim=True)
+_BodyPart = text_up_to(100, "The body part", trim=True)
+_VideoUrl = text_up_to(1024, "The video link", trim=True)
 
 class ExerciseBase(BaseModel):
     title: str
@@ -12,16 +38,28 @@ class ExerciseBase(BaseModel):
     is_free: bool = False
     video_url: Optional[str] = None
 
-class ExerciseCreate(ExerciseBase):
+class _ExerciseInput(BaseModel):
+    @field_validator("title", check_fields=False)
+    @classmethod
+    def _title_not_blank(cls, v: Optional[str]) -> str:
+        if not v:
+            raise PydanticCustomError("title_blank", "Please enter a name for the exercise.")
+        return v
+
+
+class ExerciseCreate(_ExerciseInput, ExerciseBase):
+    title: Annotated[str, _Title]
+    body_part: Annotated[Optional[str], _BodyPart] = None
+    video_url: Annotated[Optional[str], _VideoUrl] = None
     # Category ids (GET /exercises/categories). Omitted or empty: none.
     category_ids: Optional[list[uuid.UUID]] = None
 
-class ExerciseUpdate(BaseModel):
-    title: Optional[str] = None
+class ExerciseUpdate(_ExerciseInput):
+    title: Annotated[Optional[str], _Title] = None
     description: Optional[str] = None
-    body_part: Optional[str] = None
+    body_part: Annotated[Optional[str], _BodyPart] = None
     is_free: Optional[bool] = None
-    video_url: Optional[str] = None
+    video_url: Annotated[Optional[str], _VideoUrl] = None
     # Omitted: categories unchanged. A list (also empty) replaces them.
     category_ids: Optional[list[uuid.UUID]] = None
 

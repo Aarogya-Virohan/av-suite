@@ -177,6 +177,8 @@ def _rearfoot_label(value: float, side_label: str) -> str:
 router = APIRouter()
 IST = ZoneInfo("Asia/Kolkata")
 _CAN_RUN = [Depends(require_capability("posture.create"))]
+# LIVE-A1: a route that lists or names patients also needs Patients access.
+_CAN_SEE_PATIENTS = [*_CAN_RUN, Depends(require_capability("patients.view"))]
 POSTURE_PRODUCT_KEY = "posture-tool"
 
 
@@ -991,6 +993,9 @@ async def report_from_review(
     side_level_calibrated: bool = Form(False),
     back_level_calibrated: bool = Form(False),
 ):
+    # The report names the patient, so it needs Patients access too (LIVE-A1).
+    require_capability("patients.view")(perm_ctx)
+
     if not 50 <= patient_height_cm <= 250:
         raise HTTPException(
             status_code=422,
@@ -1356,6 +1361,8 @@ async def export_posture_pdf(
 async def _saved_report_pdf_response(
     perm_ctx, db: AsyncSession, report_id: str, photos=None
 ) -> Response:
+    # The PDF names the patient, so it needs Patients access too (LIVE-A1).
+    require_capability("patients.view")(perm_ctx)
     # Looked up by the signed-in clinic's id: another clinic's report is a 404.
     row = await store.get_saved_report(db, perm_ctx.clinic.id, report_id)
     report = dict(row.report_json or {})
@@ -1383,7 +1390,7 @@ async def _saved_report_pdf_response(
 # clinic's CRM patients, and every report is saved against that patient.
 
 
-@router.get("/patients", dependencies=_CAN_RUN)
+@router.get("/patients", dependencies=_CAN_SEE_PATIENTS)
 async def pick_patients(
     perm_ctx: PermissionContextDep,
     search: str = "",
@@ -1391,12 +1398,12 @@ async def pick_patients(
 ):
     """Patients of the signed-in clinic for the picker: name, age, sex and CRM ID only."""
     clinic = perm_ctx.clinic
-    rows = await store.search_clinic_patients(db, clinic.id, search)
+    rows = await store.search_clinic_patients(db, clinic.id, search, code=clinic.code)
     today = datetime.now(IST).date()
     return {"patients": [store.patient_summary(p, clinic, today) for p in rows]}
 
 
-@router.get("/patients/{patient_id}", dependencies=_CAN_RUN)
+@router.get("/patients/{patient_id}", dependencies=_CAN_SEE_PATIENTS)
 async def pick_one_patient(
     perm_ctx: PermissionContextDep,
     patient_id: uuid.UUID,
@@ -1408,7 +1415,7 @@ async def pick_one_patient(
     return store.patient_summary(patient, clinic, datetime.now(IST).date())
 
 
-@router.get("/patients/{patient_id}/reports", dependencies=_CAN_RUN)
+@router.get("/patients/{patient_id}/reports", dependencies=_CAN_SEE_PATIENTS)
 async def patient_reports(
     perm_ctx: PermissionContextDep,
     patient_id: uuid.UUID,
@@ -1421,7 +1428,7 @@ async def patient_reports(
     return {"reports": [store.report_listing(r) for r in rows]}
 
 
-@router.get("/reports/{report_id}", dependencies=_CAN_RUN)
+@router.get("/reports/{report_id}", dependencies=_CAN_SEE_PATIENTS)
 async def open_saved_report(
     perm_ctx: PermissionContextDep,
     report_id: str,
@@ -1438,7 +1445,7 @@ async def open_saved_report(
     return report
 
 
-@router.get("/reports/{report_id}/pdf", dependencies=_CAN_RUN)
+@router.get("/reports/{report_id}/pdf", dependencies=_CAN_SEE_PATIENTS)
 async def saved_report_pdf(
     perm_ctx: PermissionContextDep,
     report_id: str,

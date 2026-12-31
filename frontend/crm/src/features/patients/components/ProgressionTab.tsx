@@ -1,10 +1,13 @@
 'use client';
 
 import React from 'react';
-import { Activity, ClipboardList, Minus, Printer, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, ClipboardList, Loader2, Minus, Printer, TrendingDown, TrendingUp } from 'lucide-react';
 import { useTreatments } from '../../treatments/api';
-import { useAssessments } from '../../assessments/api';
-import type { SoapAssessment } from '../../../types/api';
+import { useAssessments, type SoapNote } from '../../assessments/api';
+import { LoadError } from '../../treatments/LoadError';
+import { dayText } from '../../treatments/when';
+import { painByDay, painReadings, type PainReading } from '../../treatments/pain';
+import { hasCapability, usePermissionSubscription } from '../../../config/permissions';
 import { Badge, Button, Card, KpiCard } from '../../../components/ui/brand';
 
 /*
@@ -20,12 +23,20 @@ import { Badge, Button, Card, KpiCard } from '../../../components/ui/brand';
  *   "latest" is the most recent re-assessment.
  * - Sessions are sorted by date before taking initial/current pain (the API
  *   does not order them, Decisions.md D-012).
+ * - Pain comes from sessions and from SOAP notes, each with its source (LIVE-B9).
  */
 
-const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-const fmt = (v?: string | null) => (v ? dateFmt.format(new Date(v)) : '');
+/** Under a pain number: when it was recorded and where. */
+function From({ reading }: { reading: PainReading | null }) {
+  if (!reading) return null;
+  return (
+    <span className="text-muted">
+      {dayText(reading.at)} · {reading.source}
+    </span>
+  );
+}
 
-function NoteSummary({ note, empty }: { note: SoapAssessment | null; empty: string }) {
+function NoteSummary({ note, empty }: { note: SoapNote | null; empty: string }) {
   if (!note) return <p className="text-sm italic text-muted">{empty}</p>;
   const f = (note.form_data || {}) as Record<string, any>;
   const rows: [string, string][] = [
@@ -38,7 +49,9 @@ function NoteSummary({ note, empty }: { note: SoapAssessment | null; empty: stri
   return (
     <div className="space-y-1.5 text-sm">
       <p className="text-xs text-muted">
-        {fmt(note.created_at)} · {note.finalized ? 'Finalized' : 'Draft'}
+        {dayText(note.created_at)} · {note.finalized ? 'Finalized' : 'Draft'}
+        {note.author_name && ` · Written by ${note.author_name}`}
+        {note.finished_by_name && `, finished by ${note.finished_by_name}`}
       </p>
       {rows.map(([label, value]) => (
         <p key={label} className="text-ink-2">
@@ -51,26 +64,20 @@ function NoteSummary({ note, empty }: { note: SoapAssessment | null; empty: stri
 }
 
 export function ProgressionTab({ patientId, patientName }: { patientId: string; patientName?: string }) {
-  const { data: treatmentsResponse } = useTreatments(patientId);
-  const sessions = treatmentsResponse?.data || [];
+  usePermissionSubscription();
+  // Not asked for without access: the server refuses it.
+  const seesNotes = hasCapability('assessments.view');
+  const treatmentsQuery = useTreatments(patientId);
+  const notesQuery = useAssessments(seesNotes ? patientId : '');
+  const sessions = treatmentsQuery.data?.data ?? [];
+  const assessments = [...(notesQuery.data?.data ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 
-  const { data: assessmentsResponse } = useAssessments(patientId);
-  const assessments = ((assessmentsResponse?.data || []) as SoapAssessment[])
-    .slice()
-    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-
-  const painScores = [...sessions]
-    .sort(
-      (a: any, b: any) =>
-        String(a.treatment_date ?? '').localeCompare(String(b.treatment_date ?? '')) ||
-        String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')),
-    )
-    .filter((s: any) => s.pain_score != null)
-    .map((s: any) => s.pain_score as number);
-
-  const initialPain = painScores.length > 0 ? painScores[0] : null;
-  const currentPain = painScores.length > 0 ? painScores[painScores.length - 1] : null;
-  const delta = initialPain !== null && currentPain !== null && painScores.length > 1 ? initialPain - currentPain : null;
+  const readings = painReadings(sessions, assessments);
+  const first = readings[0] ?? null;
+  const last = readings[readings.length - 1] ?? null;
+  const initialPain = first?.score ?? null;
+  const currentPain = last?.score ?? null;
+  const delta = first && last && readings.length > 1 ? first.score - last.score : null;
 
   const baseline = assessments.find((a) => !a.is_reassessment) ?? null;
   const latestReassessment = [...assessments].reverse().find((a) => a.is_reassessment) ?? null;
@@ -79,11 +86,24 @@ export function ProgressionTab({ patientId, patientName }: { patientId: string; 
     delta === null ? 'Not enough data' : delta > 0 ? `Improved by ${delta}` : delta < 0 ? `Worse by ${-delta}` : 'No change';
   const ChangeIcon = delta === null || delta === 0 ? Minus : delta > 0 ? TrendingDown : TrendingUp;
 
+  // Numbers only from complete data: half of it would show a wrong first or last pain.
+  if (treatmentsQuery.isLoading || notesQuery.isLoading) {
+    return (
+      <Card className="flex items-center gap-2 p-6 text-sm text-muted">
+        <Loader2 className="h-4 w-4 animate-spin text-grove" /> Loading progression...
+      </Card>
+    );
+  }
+  const failed = [treatmentsQuery, notesQuery].filter((q) => q.isError && !q.data);
+  if (failed.length) {
+    return <LoadError what="progression" onRetry={() => failed.forEach((q) => void q.refetch())} busy={failed.some((q) => q.isFetching)} />;
+  }
+
   return (
     <div className="print-area space-y-5">
       {/* Printed reports must identify the patient. */}
       <p className="hidden text-sm text-ink print:block">
-        <strong>{patientName || 'Patient'}</strong> · Progression report printed {fmt(new Date().toISOString())}
+        <strong>{patientName || 'Patient'}</strong> · Progression report printed {dayText(new Date().toISOString())}
       </p>
       <div className="flex items-center justify-between gap-3 max-sm:flex-wrap">
         <div>
@@ -98,9 +118,9 @@ export function ProgressionTab({ patientId, patientName }: { patientId: string; 
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <KpiCard label="Sessions" value={sessions.length} icon={Activity} tone="teal" />
-        <KpiCard label="Assessments" value={assessments.length} icon={ClipboardList} tone="info" />
-        <KpiCard label="Initial pain" value={initialPain !== null ? `${initialPain}/10` : 'N/A'} icon={Activity} tone="danger" />
-        <KpiCard label="Current pain" value={currentPain !== null ? `${currentPain}/10` : 'N/A'} icon={Activity} tone="grove" />
+        <KpiCard label="Assessments" value={seesNotes ? assessments.length : 'N/A'} icon={ClipboardList} tone="info" />
+        <KpiCard label="Initial pain" value={initialPain !== null ? `${initialPain}/10` : 'N/A'} icon={Activity} tone="danger" footer={first && <From reading={first} />} />
+        <KpiCard label="Current pain" value={currentPain !== null ? `${currentPain}/10` : 'N/A'} icon={Activity} tone="grove" footer={last && <From reading={last} />} />
         <Card className="col-span-2 flex flex-col justify-between p-5 md:col-span-1">
           <span className="text-[12.5px] font-medium text-muted">Pain change</span>
           <div className="mt-3 flex items-center gap-2">
@@ -110,16 +130,36 @@ export function ProgressionTab({ patientId, patientName }: { patientId: string; 
         </Card>
       </div>
 
+      {readings.length > 0 && (
+        <Card className="space-y-3 p-6">
+          <h4 className="font-display text-sm font-bold text-ink">Pain values by date</h4>
+          <ul className="divide-y divide-line-soft">
+            {painByDay(readings).map((d) => (
+              <li key={d.day} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2 text-sm">
+                <span className="w-28 shrink-0 text-xs font-semibold text-muted">{dayText(d.values[0].at)}</span>
+                <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
+                  {d.values.map((v) => (
+                    <span key={v.id} className="text-ink-2">
+                      <strong className="font-semibold tabular-nums text-ink">{v.score}/10</strong> {v.source}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <Card className="space-y-4 p-6">
         <h4 className="font-display text-sm font-bold text-ink">Baseline vs latest re-assessment</h4>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="space-y-2 rounded-xl border border-line bg-canvas p-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-grove">Initial SOAP assessment</p>
-            <NoteSummary note={baseline} empty="No SOAP assessment recorded yet." />
+            <NoteSummary note={baseline} empty={seesNotes ? 'No SOAP assessment recorded yet.' : 'Ask your admin for access to SOAP notes.'} />
           </div>
           <div className="space-y-2 rounded-xl border border-logo-teal/30 bg-logo-teal-wash/50 p-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-logo-teal-ink">Latest re-assessment</p>
-            <NoteSummary note={latestReassessment} empty="No re-assessments recorded yet." />
+            <NoteSummary note={latestReassessment} empty={seesNotes ? 'No re-assessments recorded yet.' : 'Ask your admin for access to SOAP notes.'} />
           </div>
         </div>
       </Card>

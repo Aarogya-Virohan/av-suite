@@ -17,7 +17,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.core.database import AsyncSessionLocal, engine
+<<<<<<< HEAD
 from app.services.aether_runtime import cleanup_expired
+=======
+from app.middleware.save_once import delete_old_keys
+>>>>>>> origin/dev
 from app.services.login_invites import send_unsent
 from app.services.request_document_cleanup import run_cleanup
 from app.services.subscriptions.reconcile import reconcile
@@ -59,11 +63,16 @@ async def _login_details_mail(apply: bool) -> JobOutcome:
     return JobOutcome(counts, failed=counts["not_sent"])
 
 
+async def _save_once_cleanup(apply: bool) -> JobOutcome:
+    return JobOutcome({"old_keys": await delete_old_keys(AsyncSessionLocal, apply=apply)})
+
+
 JOBS: list[Job] = [
     Job("request_document_cleanup", _request_document_cleanup),
     Job("aether_cleanup", _aether_cleanup),
     Job("subscription_reconciliation", _subscription_reconciliation),
     Job("login_details_mail", _login_details_mail),
+    Job("save_once_cleanup", _save_once_cleanup),
 ]
 
 

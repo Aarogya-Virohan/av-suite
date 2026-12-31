@@ -37,3 +37,21 @@ describe('hub helpers (HUB-1)', () => {
     expect(h.hubLoginUrl({ next: '/crm/login?next=/x' })).toBe('/crm/login');
   });
 });
+
+describe('who used this tab (LIVE-D26)', () => {
+  const token = (sub: string, n = 1) => `h.${btoa(JSON.stringify({ sub, n }))}.s`;
+
+  it('a page of one person is not opened for the next one', async () => {
+    const h = await load({ NEXT_PUBLIC_BASE_PATH: '/crm' });
+    window.sessionStorage.clear();
+    expect(h.pageBelongsToSomeoneElse(token('u1'))).toBe(false); // a new tab with a link: as before
+    h.rememberPageOwner(token('u1'));
+    expect(h.pageBelongsToSomeoneElse(token('u1', 2))).toBe(false);
+    expect(h.pageBelongsToSomeoneElse(token('u2'))).toBe(true);
+    h.rememberPageOwner('not-a-token');
+    expect(h.pageBelongsToSomeoneElse(token('u2'))).toBe(true);
+    h.rememberPageOwner(token('u2'));
+    expect(h.pageBelongsToSomeoneElse(token('u2'))).toBe(false);
+    window.sessionStorage.clear();
+  });
+});

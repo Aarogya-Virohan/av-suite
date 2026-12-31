@@ -13,7 +13,8 @@ from app.services.patient_number import format_patient_id
 from app.services.pdf_fonts import pdf_language
 from app.services.pdf_text import label
 from app.utils.whatsapp import build_whatsapp_link
-from app.services import exercise_images, exercise_media, exercise_photos
+from app import i18n
+from app.services import exercise_images, exercise_media, exercise_photos, exercise_translations
 from app.services.clinic_brand import display_doctor_name
 from app.services.document_numbers import RX, next_clinical_number
 from app.services.download_names import document_disposition, document_filename
@@ -146,6 +147,10 @@ async def patch_prescription(
             repo = PrescriptionRepository(db)
             await repo.update_prescription_items(prescription_id, patch)
 
+        if rx.pdf_key and (patch.physio_notes is not None or patch.items is not None):
+            # Notes and exercises are printed: the stored file is the old one now.
+            rx.pdf_key = PDF_OUTDATED
+
         await db.commit()
         # Fetch again to ensure all relationships are fresh and loaded. The
         # loaded rx still held the old items in the session, so the response
@@ -160,6 +165,9 @@ async def patch_prescription(
 
 PDF_LOCAL_DIR = os.path.join("static", "prescriptions")
 PDF_STORAGE_PREFIX = "prescriptions"
+# pdf_key after a printed change (BT-B11): a PDF was made before, but it has to be
+# made again on the next download. None still means "never made" (download = 404).
+PDF_OUTDATED = ""
 
 
 def _storage_key(rx: Prescription) -> str:
@@ -216,6 +224,7 @@ def _rx_doc(rx: Prescription) -> RxDoc:
                 exercise_id=(str(ex.id) if ex else None),
                 rx_mode=(ex.rx_mode if ex and ex.rx_mode else "PATIENT"),
                 side=item.side,
+                part_as_written=bool(ex and ex.clinic_id and ex.body_part),
             )
         )
     return RxDoc(
@@ -247,6 +256,19 @@ def _rx_doc(rx: Prescription) -> RxDoc:
         physio_notes=rx.physio_notes,
         items=items,
     )
+
+
+async def _attach_translations(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
+    """Names and instructions in the patient's language, where a translation fits (EL-D-023).
+    English needs none, so nothing is looked up."""
+    if doc.lang == i18n.DEFAULT_LANGUAGE:
+        return
+    exercises = [item.exercise for item in rx.items]
+    found = await exercise_translations.translations_for(db, [ex for ex in exercises if ex], doc.lang)
+    for ex, it in zip(exercises, doc.items):  # _rx_doc keeps the order
+        translation = found.get(ex.id) if ex else None
+        if translation:
+            it.translated_title, it.translated_instructions = translation
 
 
 async def _attach_library_images(db: AsyncSession, rx: Prescription, doc: RxDoc) -> None:
@@ -331,6 +353,7 @@ async def generate_prescription_pdf(
         await db.flush()
     doc = _rx_doc(rx)
     doc.display_doctor_name = await display_doctor_name(db, rx.clinic)
+    await _attach_translations(db, rx, doc)
     await _attach_library_images(db, rx, doc)
     await _attach_clinic_photos(db, rx.clinic_id, doc)
     pdf_bytes = await render_prescription_pdf(doc)
@@ -383,7 +406,8 @@ async def load_prescription_pdf(
     """
     Bytes of the stored PDF. A key with a "/" lives in the bucket, a bare
     filename on the local disk (older prescriptions). If the file is gone
-    (redeploy, storage outage) it is generated again rather than failing.
+    (redeploy, storage outage) or outdated (PDF_OUTDATED) it is generated again
+    rather than failing.
     """
     key = rx.pdf_key
     if key and "/" in key:

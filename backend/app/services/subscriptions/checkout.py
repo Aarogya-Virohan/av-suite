@@ -35,7 +35,15 @@ from app.services import login_invites
 from app.services.credentials import add_audit
 from app.services.mail import mail_available, mail_config
 from app.services.platform_audit import record_platform_audit
-from app.services.subscriptions import cart, entitlements, errors, plans, razorpay, replacements
+from app.services.subscriptions import (
+    cart,
+    entitlements,
+    errors,
+    plans,
+    razorpay,
+    refund_state,
+    replacements,
+)
 from app.services.subscriptions.settings import require_config
 from app.services.subscriptions.settle import (
     FINAL_STATUSES,
@@ -330,6 +338,8 @@ async def _paid_ahead(db: AsyncSession, clinic_id: UUID) -> set[str]:
             # The flag: cancelled at the end of the cycle, before PAY-d.
             or_(Subscription.status == "cancelled", Subscription.cancel_at_period_end.is_(True)),
             Subscription.current_end > _now(),
+            # Money that was given back paid for no days.
+            ~refund_state.latest_payment_refunded(),
         )
     )
     return {product for ids in rows for product in ids}

@@ -17,12 +17,15 @@ export const DEFAULT_TOOL_LABELS = Object.fromEntries(
 ) as Record<ToolKey, string>;
 DEFAULT_TOOL_LABELS['ai-assistant'] = 'Assistant';
 
+/** The tool alone does not decide this; the switch has its own line under Additional permissions. */
+const ANSWERS_HINT = 'Patient answers can be seen only while "See screening answers" is on.';
+
 /** One line under each checkbox. Front desk gets Psychosocial as assign only (S-D-036). */
 export function toolHint(key: ToolKey, role: string | null | undefined): string {
   if (key === 'psycho-social-screening') {
     if (role === 'front_desk') return 'Can send questionnaires to patients. Cannot see the answers.';
-    if (role === 'admin') return 'Send questionnaires, set clinic defaults and see anonymised statistics. Patient answers are not included.';
-    return 'Send questionnaires and see results of patients in this clinic.';
+    if (role === 'admin') return `Send questionnaires, set clinic defaults and see anonymised statistics. ${ANSWERS_HINT}`;
+    return `Send questionnaires to patients. ${ANSWERS_HINT}`;
   }
   if (key === 'exercise-library') return 'Browse and manage exercises and write prescriptions.';
   if (key === 'ai-assistant') return 'Use the clinic assistant for navigation, evidence search and permitted appointment lookup.';

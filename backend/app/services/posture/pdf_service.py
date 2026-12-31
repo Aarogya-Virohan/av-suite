@@ -291,7 +291,7 @@ def _measurement_rows(measurements: list[dict], lang: str | None = None) -> str:
                 <td class="param">{param_cell}</td>
                 <td class="value">{value_text}</td>
                 <td class="range">{_range_html(str(m.get("paramId") or ""), lang)}</td>
-                <td class="severity">
+                <td class="severity{' long' if severity == 'insufficient_data' else ''}">
                     <span style="color:{colour};background:{background};">
                         {_severity_text(severity, m.get('severityLabel'), lang)}
                     </span>
@@ -850,6 +850,11 @@ def build_report_html(report: dict, clinic: dict | None = None, lang: str | None
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.4px;
+    }}
+    /* "INSUFFICIENT DATA - RETAKE PHOTO" is wider than the column and ran
+       over the edge of the frame; it takes two lines (BT-E1). */
+    .measurements .severity.long span {{
+        white-space: normal;
     }}
     .measurements .empty {{
         color: {MUTED};

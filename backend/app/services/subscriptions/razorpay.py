@@ -1,6 +1,7 @@
 """Small Razorpay API client on httpx.
 
-Only GET is retried: a repeated POST could create a second subscription.
+Only GET is retried: a repeated POST could create a second subscription. A refund
+carries an idempotency key, and its caller decides about a retry (refunds.py).
 Request and response bodies, keys, emails and phone numbers are never logged.
 """
 
@@ -22,6 +23,8 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 GET_ATTEMPTS = 3
 RETRY_DELAY = 0.3
 PAGE = 100
+# The note that ties a refund at Razorpay to our row.
+REFUND_NOTE = "av_refund_id"
 # Subscription states after which Razorpay never debits again.
 FINAL_STATUSES = frozenset({"cancelled", "completed", "expired"})
 
@@ -32,7 +35,15 @@ _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 
 class RazorpayError(Exception):
-    """Any failed call. The message never holds a body or a secret."""
+    """Any failed call. The message never holds a body or a secret.
+
+    status is the HTTP status, None when there was no answer. description is
+    Razorpay's own text of a refusal: only to choose our words, never logged."""
+
+    def __init__(self, message: str = "", *, status: int | None = None, description: str = ""):
+        super().__init__(message)
+        self.status = status
+        self.description = description
 
 
 class RazorpayUnavailable(RazorpayError):
@@ -54,8 +65,21 @@ def _checked(value: str) -> str:
     return value
 
 
+def _description(response: httpx.Response) -> str:
+    try:
+        text = response.json()["error"]["description"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return text[:500] if isinstance(text, str) else ""
+
+
 async def _request(
-    method: str, path: str, *, json: dict | None = None, params: dict | None = None
+    method: str,
+    path: str,
+    *,
+    json: dict | None = None,
+    params: dict | None = None,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     config = require_config_for_call()
     attempts = GET_ATTEMPTS if method == "GET" else 1
@@ -67,16 +91,24 @@ async def _request(
             if attempt:
                 await asyncio.sleep(RETRY_DELAY * attempt)
             try:
-                response = await client.request(method, path, json=json, params=params)
+                response = await client.request(
+                    method, path, json=json, params=params, headers=headers
+                )
             except httpx.HTTPError as exc:
                 failure = RazorpayUnavailable(type(exc).__name__)
                 continue
             if response.status_code == 429 or response.status_code >= 500:
-                failure = RazorpayUnavailable(f"HTTP {response.status_code}")
+                failure = RazorpayUnavailable(
+                    f"HTTP {response.status_code}", status=response.status_code
+                )
                 continue
             if response.status_code >= 400:
                 logger.warning("Razorpay refused %s: HTTP %s", method, response.status_code)
-                raise RazorpayRejected(f"HTTP {response.status_code}")
+                raise RazorpayRejected(
+                    f"HTTP {response.status_code}",
+                    status=response.status_code,
+                    description=_description(response),
+                )
             try:
                 data = response.json()
             except ValueError as exc:
@@ -170,6 +202,30 @@ async def fetch_invoice(invoice_id: str) -> dict:
 
 async def fetch_payment(payment_id: str) -> dict:
     return await _request("GET", f"payments/{_checked(payment_id)}")
+
+
+async def refund_payment(payment_id: str, *, amount: int, key: str) -> dict:
+    """Send one refund. The body depends only on the arguments, because a retry
+    must carry the same key and the same body."""
+    return await _request(
+        "POST",
+        f"payments/{_checked(payment_id)}/refund",
+        json={"amount": amount, "speed": "normal", "notes": {REFUND_NOTE: key}},
+        headers={"X-Refund-Idempotency": key},
+    )
+
+
+async def payment_refunds(payment_id: str) -> list[dict]:
+    """Every refund of the payment, whoever made it."""
+    path = f"payments/{_checked(payment_id)}/refunds"
+    items: list[dict] = []
+    while True:
+        page = (
+            await _request("GET", path, params={"count": PAGE, "skip": len(items)})
+        ).get("items") or []
+        items.extend(page)
+        if len(page) < PAGE:
+            return items
 
 
 async def _recent(path: str, since: int, until: int) -> list[dict]:

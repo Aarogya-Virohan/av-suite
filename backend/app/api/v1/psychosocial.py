@@ -77,6 +77,11 @@ from app.screening.aggregates import MIN_CELL
 
 router = APIRouter()
 
+# Results and answers name a patient, so they also need Patients access, like the
+# patient's own page. Every standard role with "See screening answers" has it. The
+# priority list stays open without it: it is a safety alert and shows no answer.
+PatientsAccess = Depends(require_capability("patients.view"))
+
 
 # --- serialisers ------------------------------------------------------------
 def _scales(result: dict | None) -> list[ScaleOut]:
@@ -259,6 +264,7 @@ async def share_with_patient(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     """Provider shares the result after the consultation. Never automatic."""
     row, token = await sharing.create_share(
@@ -283,6 +289,7 @@ async def patient_shares(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     rows = await sharing.list_shares(db, clinic_id=ctx.clinic.id, patient_id=patient_id, scope=scope, user_id=ctx.user.id)
     names = await svc.user_names(db, {r.shared_by for r in rows if r.shared_by})
@@ -497,6 +504,7 @@ async def list_patient_screeners(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     assignments = await svc.list_patient_assignments(
         db, clinic_id=ctx.clinic.id, patient_id=patient_id, scope=scope, user_id=ctx.user.id
@@ -514,6 +522,7 @@ async def patient_screening_summary(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     latest = await svc.patient_summary(
         db, clinic_id=ctx.clinic.id, patient_id=patient_id, scope=scope, user_id=ctx.user.id
@@ -542,6 +551,7 @@ async def clinic_worklist(
     flagged: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     rows, total = await svc.list_clinic_sessions(
         db,
@@ -661,6 +671,7 @@ async def session_detail(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     session = await svc.get_session_for_staff(
         db, clinic_id=ctx.clinic.id, session_id=session_id, scope=scope, user_id=ctx.user.id
@@ -735,6 +746,7 @@ async def log_referral(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.refer")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     session = await svc.get_session_for_staff(
         db, clinic_id=ctx.clinic.id, session_id=session_id, scope=scope, user_id=ctx.user.id
@@ -766,6 +778,7 @@ async def patient_referral_history(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     assignments = await svc.list_patient_assignments(
         db, clinic_id=ctx.clinic.id, patient_id=patient_id, scope=scope, user_id=ctx.user.id
@@ -819,6 +832,7 @@ async def patient_trend(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     sessions = await svc.completed_sessions(
         db, clinic_id=ctx.clinic.id, patient_id=patient_id, scope=scope, user_id=ctx.user.id
@@ -850,6 +864,7 @@ async def patient_report_pdf(
     ctx: AuthenticatedContextDep,
     db: SessionDep,
     scope: CapabilityScope = Depends(require_capability("screening.view")),
+    _patients: CapabilityScope = PatientsAccess,
 ):
     """Screening summary PDF, rendered on request and never stored."""
     data = await report.build_report_data(

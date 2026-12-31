@@ -1,8 +1,10 @@
 import { Exercise, ExercisePhoto, GenderImages, Patient, PatientGender, PhotoAngle, RxMode, SavedPrescription, Side } from "@/types/exercise";
-import { BASE_PATH, redirectToHubLogin } from "@/lib/hub";
+import { BASE_PATH, redirectToHubLogin, rememberPageOwner } from "@/lib/hub";
+import { IDEMPOTENCY_HEADER, answerLeavesOpen, joinSame, startSave } from "./api-errors-once";
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors";
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended";
 import { filenameFromDisposition } from "@/lib/download-name";
+import { searchTerm, type PatientPage } from "@/lib/patient-search";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const API = `${BASE_URL}/api/v1`;
@@ -141,11 +143,30 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     headers.set("Content-Type", "application/json");
   }
   const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+    rememberPageOwner(token);
+  }
 
+  // BT-B5, BT-B6: a double click is sent once, a repeated save carries the key of the first one.
+  const method = init.method ?? "GET";
+  const text = init.body === undefined || init.body === null ? "" : typeof init.body === "string" ? init.body : null;
   let response: Response;
   try {
-    response = await fetch(`${API}${path}`, { ...init, headers });
+    const answer = await joinSame(method, path, text, token, async () => {
+      const save = startSave(method, path, text, token);
+      if (save) headers.set(IDEMPOTENCY_HEADER, save.key);
+      try {
+        const first = await fetch(`${API}${path}`, { ...init, headers });
+        if (save && (await answerLeavesOpen(first))) save.lost();
+        return first;
+      } catch (err) {
+        save?.lost();
+        throw err;
+      }
+    });
+    // An answer can be read once; two joined callers each need their own. Reads are never joined.
+    response = method === "GET" ? answer : answer.clone();
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw networkError();
@@ -194,8 +215,9 @@ export async function login(email: string, password: string, clinicId?: string):
 }
 
 export interface Me {
-  user: { first_name?: string | null; last_name?: string | null; email: string };
-  clinic: { name: string } | null;
+  user: { id?: string; first_name?: string | null; last_name?: string | null; email: string };
+  /** code is the Patient ID prefix (clinics.code). */
+  clinic: { name: string; code?: string | null } | null;
   /** Capability key to scope ("none", "own" or "all"). */
   capabilities?: Record<string, string>;
 }
@@ -356,8 +378,22 @@ export async function fetchCategories(): Promise<CategoryGroup[]> {
 
 // --------------------------------------------------------------- patients
 
-export async function fetchPatients(): Promise<Patient[]> {
-  return (await json<Patient[]>("/patients?page_size=100")) || [];
+export const PATIENT_PAGE_SIZE = 20;
+
+/** The newest patients, or those matching the text, with how many match (EL-D-028). */
+export async function searchPatients(text: string, signal?: AbortSignal): Promise<PatientPage> {
+  const params = new URLSearchParams();
+  const term = searchTerm(text);
+  if (term) params.set("search", term);
+  params.set("page", "1");
+  params.set("page_size", String(PATIENT_PAGE_SIZE));
+  params.set("sort", "created");
+  params.set("order", "desc");
+  const response = await request(`/patients?${params}`, { signal });
+  const body = await response.json();
+  const patients = (body.data as Patient[]) || [];
+  const total = typeof body.meta?.total === "number" ? body.meta.total : patients.length;
+  return { patients, total };
 }
 
 /** One patient of this clinic, for the patient the CRM opened the library for. */
@@ -476,7 +512,7 @@ export function saveBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-// --------------------------------------------------------------- templates (EL-D-009)
+// ------------------------------------- saved lists, "templates" in the API (EL-D-009, EL-D-027)
 
 export interface TemplateItem {
   id: string;
@@ -514,6 +550,14 @@ export async function fetchTemplates(): Promise<ExerciseTemplate[]> {
 export function createTemplate(template: TemplatePayload): Promise<ExerciseTemplate> {
   return json<ExerciseTemplate>("/exercise-templates", {
     method: "POST",
+    body: JSON.stringify(template),
+  });
+}
+
+/** Replace a list's name, description and exercises. */
+export function updateTemplate(id: string, template: TemplatePayload): Promise<ExerciseTemplate> {
+  return json<ExerciseTemplate>(`/exercise-templates/${id}`, {
+    method: "PUT",
     body: JSON.stringify(template),
   });
 }

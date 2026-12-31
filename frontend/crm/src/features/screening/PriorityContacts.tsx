@@ -47,11 +47,12 @@ export function PriorityContactsCard() {
       <p className="mb-3 text-sm text-muted">{PRIORITY_TEXT.dashboard}</p>
       <ul className="divide-y divide-line">
         {items.map((item: PriorityItem) => (
-          <li key={item.session_id} className="flex items-center justify-between gap-3 py-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <li key={item.session_id} className="flex flex-wrap items-center gap-3 py-2.5">
+            {/* The whole name, on as many lines as it needs. The button goes below when there is no room next to 12 rem of name. */}
+            <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
               <PhoneCall className="h-4 w-4 shrink-0 text-grove" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-ink">{item.patient_name}</p>
+                <p className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{item.patient_name}</p>
                 <p className="text-xs text-muted">{formatPriorityTime(item.activity_at)}</p>
               </div>
             </div>

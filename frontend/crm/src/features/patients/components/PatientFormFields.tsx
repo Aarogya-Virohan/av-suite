@@ -12,6 +12,9 @@ import { cn } from '../../../lib/cn';
 import { STAFF_FIELDS_COPY, type PatientFieldsCopy } from '../patientFieldsCopy';
 
 const errorText = 'mt-1.5 text-xs font-medium text-danger';
+// Two fields side by side only while both have room. In rem, so larger text puts
+// them under each other instead of cutting the date or the language.
+const pair = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4';
 const sectionTitle = 'border-b border-line pb-1.5 text-xs font-bold uppercase tracking-wider text-grove';
 
 /**
@@ -60,7 +63,7 @@ export function PatientFormFields({
         {copy.nameHint && <p className="!mt-1.5 text-xs text-slate-500">{copy.nameHint}</p>}
 
         <div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className={pair}>
             <div>
               <FieldLabel htmlFor={id('age')}>{copy.age}</FieldLabel>
               <input
@@ -107,7 +110,7 @@ export function PatientFormFields({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className={pair}>
           <div>
             <FieldLabel htmlFor={id('gender')}>{copy.gender}</FieldLabel>
             <select id={id('gender')} {...register('gender')} className={inputClass}>

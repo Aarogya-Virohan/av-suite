@@ -347,6 +347,7 @@ def test_the_real_job_is_registered():
         "aether_cleanup",
         "subscription_reconciliation",
         "login_details_mail",
+        "save_once_cleanup",
     ]
 
 

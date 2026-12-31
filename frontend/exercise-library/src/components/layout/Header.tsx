@@ -8,13 +8,8 @@ import { BackToCrm } from "@/components/BackToCrm";
 import { TOOL_NAMES } from "@/lib/tool-names";
 import { hasUnsavedPrescription, SIGN_OUT_UNSAVED_PROMPT } from "@/lib/unsaved";
 import { clearSession, fetchMe, type Me } from "@/lib/api";
+import { initialsOf } from "@/lib/house-format";
 import { asset, redirectToHubLogin } from "@/lib/hub";
-
-function initials(me: Me | null): string {
-  const f = me?.user.first_name?.trim()?.[0] ?? "";
-  const l = me?.user.last_name?.trim()?.[0] ?? "";
-  return (f + l || me?.user.email?.[0] || "").toUpperCase();
-}
 
 export function Header() {
   const router = useRouter();
@@ -43,7 +38,7 @@ export function Header() {
     : "";
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 [@media(max-height:500px)]:static z-30 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-line bg-card/95 px-4 backdrop-blur sm:px-6">
       <div className="flex min-w-0 items-center gap-3 sm:gap-4">
       <BackToCrm />
       <Link href="/" className="flex min-w-0 items-center gap-3">
@@ -55,7 +50,7 @@ export function Header() {
           <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-logo-teal-ink">
             AV Suite
           </span>
-          <span className="block truncate font-display text-[15px] font-bold text-ink">{TOOL_NAMES.exercises}</span>
+          <span className="block font-display text-[15px] font-bold leading-tight text-ink">{TOOL_NAMES.exercises}</span>
         </span>
       </Link>
       </div>
@@ -67,7 +62,7 @@ export function Header() {
               aria-hidden
               className="grid h-8 w-8 place-items-center rounded-full bg-grove-wash text-xs font-bold text-grove"
             >
-              {initials(me)}
+              {initialsOf(fullName)}
             </span>
             <span className="hidden min-w-0 leading-tight sm:block">
               <span className="block max-w-[180px] truncate text-sm font-semibold text-ink">{fullName}</span>

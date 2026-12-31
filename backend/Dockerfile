@@ -45,6 +45,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Fonts for the patient PDFs (WeasyPrint finds them through fontconfig).
 COPY --from=noto-fonts /noto/ /usr/share/fonts/truetype/av-noto/
+# Debian's Noto Sans Oriya 2.000 puts the vowel sign after a joined letter in the
+# wrong place. These 2.007 files have the same names, so they replace it (EL-D-025).
+COPY fonts/noto/ /usr/share/fonts/truetype/av-noto/
 
 # Copy dependency manifests and README.md (required by hatchling build backend)
 COPY requirements.txt pyproject.toml README.md ./

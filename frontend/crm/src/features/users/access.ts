@@ -93,6 +93,26 @@ export function viewItem(item: AccessItem, changes: AccessChanges, ctx: ToolCont
   return { item, state: changed ?? item.state, locked: false, note: item.note ?? null };
 }
 
+/**
+ * Areas that cannot do their work without Patients (LIVE-D20). Only a hint:
+ * nothing is switched on or refused because of it.
+ */
+export const PATIENTS_ITEM = 'patients';
+const NEEDS_PATIENTS: Record<string, string> = {
+  appointments: 'Needs Patients. Without it no patient can be chosen when booking a visit.',
+  billing: 'Needs Patients. Without it no patient can be chosen for an invoice.',
+  clinical: 'Needs Patients. Without it the patient page, where the records are, does not open.',
+};
+
+/** The hint for one item as the form stands now; null when all is well. */
+export function patientsHint(item: AccessItem, options: AccessOptions, changes: AccessChanges, ctx: ToolContext): string | null {
+  const text = NEEDS_PATIENTS[item.key];
+  const patients = options.areas.find((i) => i.key === PATIENTS_ITEM);
+  if (!text || !patients) return null;
+  if (viewItem(item, changes, ctx).state === 'off') return null;
+  return viewItem(patients, changes, ctx).state === 'off' ? text : null;
+}
+
 export function visibleItems(items: AccessItem[], ctx: ToolContext): AccessItem[] {
   return items.filter((i) => i.key !== SCREENING_ITEM || ctx.toolsAvailable?.[SCREENING_TOOL] !== false);
 }

@@ -21,6 +21,11 @@ class AppointmentValidationError(Exception):
     """Raised when appointment business validation fails."""
 
 
+# A visit in one of these states is over; it is moved only after it is set to Scheduled again.
+CLOSED_STATUSES = (AppointmentStatus.CANCELLED, AppointmentStatus.COMPLETED)
+MOVE_FIELDS = ("scheduled_at", "duration_minutes", "therapist_id")
+
+
 class AppointmentService:
     """Service layer managing clinic-scoped appointment business operations."""
 
@@ -49,13 +54,12 @@ class AppointmentService:
         patient = await self.patient_repository.get_by_patient_id(payload.patient_id, clinic_id=clinic_id)
         if patient is None:
             raise AppointmentValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient is no longer in your patient list."
             )
 
-        therapist = await self.user_repository.get_by_id(payload.therapist_id, clinic_id=clinic_id)
-        if therapist is None:
+        if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
             raise AppointmentValidationError(
-                f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This therapist is no longer part of your clinic."
             )
 
         obj_in = payload.model_dump()
@@ -75,7 +79,7 @@ class AppointmentService:
         appointment = await self.appointment_repository.get_by_id(appointment_id, clinic_id=clinic_id)
         if appointment is None:
             raise AppointmentNotFoundError(
-                f"Appointment '{appointment_id}' not found for clinic '{clinic_id}'."
+                "This visit could not be found."
             )
 
         return appointment
@@ -121,6 +125,16 @@ class AppointmentService:
         appointment = await self.get_appointment(clinic_id, appointment_id)
         update_data = payload.model_dump(exclude_unset=True)
 
+        next_status = payload.status or appointment.status
+        moved = any(
+            update_data.get(field) is not None and update_data[field] != getattr(appointment, field)
+            for field in MOVE_FIELDS
+        )
+        if moved and appointment.status in CLOSED_STATUSES and next_status in CLOSED_STATUSES:
+            raise AppointmentValidationError(
+                f"This visit is {appointment.status.value}. Set it to Scheduled first, then reschedule it."
+            )
+
         if payload.duration_minutes is not None:
             if payload.duration_minutes <= 0:
                 raise AppointmentValidationError("duration_minutes must be greater than 0.")
@@ -131,16 +145,14 @@ class AppointmentService:
             )
             if patient is None:
                 raise AppointmentValidationError(
-                    f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This patient is no longer in your patient list."
                 )
 
-        if payload.therapist_id is not None:
-            therapist = await self.user_repository.get_by_id(
-                payload.therapist_id, clinic_id=clinic_id
-            )
-            if therapist is None:
+        # Only a new choice is checked: the visit of a colleague who left stays editable.
+        if payload.therapist_id is not None and payload.therapist_id != appointment.therapist_id:
+            if not await self.user_repository.is_active_member(payload.therapist_id, clinic_id):
                 raise AppointmentValidationError(
-                    f"Therapist '{payload.therapist_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This therapist is no longer part of your clinic."
                 )
 
 

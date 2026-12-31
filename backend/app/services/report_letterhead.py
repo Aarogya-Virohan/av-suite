@@ -36,6 +36,7 @@ from app.services.brand import (
     brand_data_uri,
 )
 from app.services.pdf_text import bdi, bdi_html, label, text_direction
+from app.utils.phone import display_phone, normalize_phone
 
 logger = logging.getLogger(__name__)
 
@@ -602,6 +603,14 @@ table.grid th {{ background: {BAND_TINT}; color: {INK}; font-weight: 600; font-s
 """
 
 
+def phone_html(phone: str | None) -> str:
+    """The clinic phone for a report, "+91 98100 12345" as on invoices, never
+    broken over two lines. Text that is no valid number stays as it was typed."""
+
+    text = html.escape(_filled(display_phone(phone)))
+    return f'<span style="white-space: nowrap">{text}</span>' if normalize_phone(phone) else text
+
+
 def clinical_band_html(brand: ClinicBrand) -> str:
     """Top band: clinic logo box + doctor / phone / email left, AV round logo right."""
     logo = ""
@@ -611,7 +620,7 @@ def clinical_band_html(brand: ClinicBrand) -> str:
         w, h = _fit_box(brand.logo_src, LOGO_BOX_W_MM, LOGO_BOX_H_MM)
         img = f'<img src="{brand.logo_src}" alt="" style="width: {w}mm; height: {h}mm" />'
         logo = f'<td class="cl-logo"><div class="box">{img}</div></td>'
-    contacts = [html.escape(v) for v in (_filled(brand.phone), _filled(brand.email)) if v]
+    contacts = [v for v in (phone_html(brand.phone), html.escape(_filled(brand.email))) if v]
     contact_html = (
         '<p class="cl-contact">' + '<span class="sep">&middot;</span>'.join(contacts) + "</p>" if contacts else ""
     )

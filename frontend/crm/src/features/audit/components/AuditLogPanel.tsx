@@ -1,99 +1,121 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, Users } from 'lucide-react';
 import { DataTable, Column } from '../../../components/ui/DataTable';
-import { ListToolbar, SortControl } from '../../../components/ui/ListControls';
-import { SegmentGroup, SegmentTab } from '../../../components/ui/brand';
-import { orderForSort, useListState, type ListStateConfig } from '../../../lib/list-state';
+import { DateRangeFilter, FilterSelect, ListToolbar } from '../../../components/ui/ListControls';
+import { hasCapability } from '../../../config/permissions';
+import { useListState } from '../../../lib/list-state';
+import { useAuthStore } from '../../../store';
 import { AuditLog } from '../../../types/api';
-import { useAuditLogs } from '../api';
+import { PatientSearchField } from '../../patients/components/PatientSearchField';
+import { LoadError } from '../../settings/components/LoadError';
+import { useAuditLogs, useAuditPeople, type AuditPerson } from '../api';
+import { WHEN_OPTIONS, auditListConfig, auditQuery, whatOptions } from '../filters';
 import { AuditRow } from './AuditRow';
 
-const AUDIT_LIST: ListStateConfig = {
-  prefix: 'audit',
-  sorts: ['created', 'action', 'entity'],
-  defaultSort: 'created',
-  defaultOrder: 'desc',
-  orderFor: { created: 'desc', action: 'asc', entity: 'asc' },
-  filters: { mine: ['1'], all: ['1'] },
-  pageSizes: [50],
-  defaultSize: 50,
-};
-const SORT_OPTIONS = [
-  { value: 'created', label: 'Time' },
-  { value: 'action', label: 'Action' },
-  { value: 'entity', label: 'Record type' },
-];
-
+const PAGE_SIZE = 50;
 const COLUMNS: Column<AuditLog>[] = [{ key: 'activity', header: 'Activity', render: (log) => <AuditRow log={log} /> }];
 
-/** Settings > Audit Log. Opens on the key actions; the switch shows everything. */
-export function AuditLogPanel({ userId }: { userId: string | null }) {
-  const list = useListState(AUDIT_LIST);
-  const onlyMine = list.state.filters.mine === '1';
-  const showAll = list.state.filters.all === '1';
+/** "Me", then the others by name. Somebody the list does not hold (yet) keeps a place, so the box never says "Everyone" for them. */
+function whoOptions(people: AuditPerson[], userId: string | null, chosen: string | undefined) {
+  const others = people.filter((p) => p.id !== userId);
+  const options = others.map((p) => ({ value: p.id, label: p.is_member ? p.name : `${p.name} (left)` }));
+  if (chosen && chosen !== userId && !others.some((p) => p.id === chosen)) {
+    options.push({ value: chosen, label: 'Chosen person' });
+  }
+  return userId ? [{ value: userId, label: 'Me' }, ...options] : options;
+}
 
-  const { data, isLoading, isError } = useAuditLogs(
-    list.state.page,
-    50,
-    onlyMine ? userId : null,
-    true,
-    { sort: list.state.sort, order: list.state.order },
-    showAll ? 'all' : 'key',
-  );
-  const logs = data?.data || [];
-  const total = data?.meta?.total ?? logs.length;
+/** Settings > Audit Log: who did this, and when? One list, newest first, four filters (D-051). */
+export function AuditLogPanel({ userId }: { userId: string | null }) {
+  // Not one of the CRM's own permission keys, so it is read as the server sent it.
+  const screening = useAuthStore((s) => s.capabilities?.['screening.view']);
+  const canSeeScreening = screening === 'all' || screening === 'own';
+  const canSeePatients = hasCapability('patients.view');
+
+  const list = useListState(auditListConfig(canSeeScreening, canSeePatients));
+  const filters = list.state.filters;
+  const query = auditQuery(filters);
+  const { page } = list.state;
+
+  const { data, isLoading, isError, isFetching, refetch } = useAuditLogs(page, PAGE_SIZE, query);
+  const people = useAuditPeople();
+  const logs = data?.data ?? [];
+
+  // The patient's name comes with the rows. Kept, so it stays while another filter loads.
+  const names = React.useRef<Record<string, string | null>>({});
+  const patient = query.patient_id ?? '';
+  if (patient && data?.meta?.patient !== undefined) names.current[patient] = data.meta.patient;
+  const patientName =
+    names.current[patient] === null ? 'Patient not found' : names.current[patient] ?? 'Chosen patient';
+
+  const active = [query.user_id, filters.when, filters.what, patient].filter(Boolean).length;
 
   return (
     <div className="max-w-4xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentGroup aria-label="Audit log scope">
-          <SegmentTab active={!onlyMine} onClick={() => list.update({ filters: { mine: '' } })} icon={Users}>
-            All users
-          </SegmentTab>
-          <SegmentTab active={onlyMine} onClick={() => list.update({ filters: { mine: '1' } })} icon={ShieldCheck}>
-            Only my actions
-          </SegmentTab>
-        </SegmentGroup>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-ink-2">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={showAll}
-            onChange={(e) => list.update({ filters: { all: e.target.checked ? '1' : '' } })}
-            className="h-4 w-4 cursor-pointer accent-[var(--brand-navy)]"
-          />
-          Show all activity
-        </label>
-      </div>
-      <p className="text-xs text-muted">
-        {showAll
-          ? 'Everything recorded in this clinic. Times are in IST.'
-          : 'Key actions: passwords, discounts, deletes, voids, downloads, exports, shared reports, and changes to users and access. Times are in IST.'}
-      </p>
-      <ListToolbar active={list.active} onClear={list.clear}>
-        <SortControl
-          options={SORT_OPTIONS}
-          sort={list.state.sort}
-          order={list.state.order}
-          onChange={(sort, order) =>
-            list.update({ sort, order: sort === list.state.sort ? order : orderForSort(AUDIT_LIST, sort) })
-          }
+      <ListToolbar active={active} onClear={list.clear}>
+        <FilterSelect
+          label="Who"
+          allLabel="Everyone"
+          value={query.user_id ?? ''}
+          options={whoOptions(people.data ?? [], userId, query.user_id)}
+          onChange={(who) => list.update({ filters: { who } })}
         />
+        <FilterSelect
+          label="When"
+          allLabel="All time"
+          value={filters.when ?? ''}
+          options={WHEN_OPTIONS}
+          onChange={(when) => list.update({ filters: { when, from: '', to: '' } })}
+        />
+        {filters.when === 'dates' && (
+          <DateRangeFilter
+            label="Date"
+            from={filters.from ?? ''}
+            to={filters.to ?? ''}
+            onChange={(range) => list.update({ filters: range })}
+          />
+        )}
+        <FilterSelect
+          label="What"
+          wide
+          allLabel="Everything"
+          value={filters.what ?? ''}
+          options={whatOptions(canSeeScreening)}
+          onChange={(what) => list.update({ filters: { what } })}
+        />
+        {canSeePatients && (
+          <div className="col-span-2 min-w-0 sm:w-64">
+            <PatientSearchField
+              id="audit-patient"
+              label="Patient"
+              filter
+              emptyLabel="All patients"
+              value={patient}
+              chosenLabel={patientName}
+              onChange={(id) => list.update({ filters: { patient: id } })}
+              onClear={() => list.update({ filters: { patient: '' } })}
+            />
+          </div>
+        )}
       </ListToolbar>
-      <DataTable
-        columns={COLUMNS}
-        data={logs}
-        isLoading={isLoading}
-        totalItems={total}
-        currentPage={list.state.page}
-        pageSize={50}
-        onPageChange={(page) => list.update({ page })}
-        emptyMessage={
-          isError ? 'The audit log could not be loaded.' : showAll ? 'No audit entries yet.' : 'No key actions yet.'
-        }
-      />
+      <p className="text-xs text-muted">
+        Times are in India time. To see who only opened a record, choose Opened records.
+      </p>
+      {isError && !data ? (
+        <LoadError what="the audit log" onRetry={() => void refetch()} busy={isFetching} />
+      ) : (
+        <DataTable
+          columns={COLUMNS}
+          data={logs}
+          isLoading={isLoading}
+          totalItems={data?.meta?.total ?? logs.length}
+          currentPage={page}
+          pageSize={PAGE_SIZE}
+          onPageChange={(next) => list.update({ page: next })}
+          emptyMessage={active > 0 ? 'Nothing found for these filters.' : 'No audit entries yet.'}
+        />
+      )}
     </div>
   );
 }

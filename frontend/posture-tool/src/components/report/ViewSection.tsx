@@ -65,13 +65,15 @@ export default function ViewSection({ viewName, data }: Props) {
           )}
         </div>
 
-        <div className="min-w-0 flex-1">
-          {/* Phone: one row per parameter, name on its own line and the
-              value and grade under it. Three columns at phone width
-              squeezed the names to one word a line and pushed the longest
-              badge past the card's edge. */}
+        <div className="@container min-w-0 flex-1">
+          {/* Less than 600 px of room (a phone, or beside a photograph on a
+              tablet or laptop): one row per parameter, name on its own line
+              and the value and grade under it. The four columns do not fit
+              there: headings and values printed over each other and badges
+              ran past the edge (PO-01). It is the room of this block that
+              counts, not the width of the screen. */}
           {data.measurements.length > 0 && (
-            <ul className="sm:hidden">
+            <ul className="@min-[600px]:hidden">
               {data.measurements.map((m) => {
                 const showSide =
                   m.sideLabel !== null &&
@@ -101,12 +103,12 @@ export default function ViewSection({ viewName, data }: Props) {
           ) : (
             // Fixed column widths, the same in every view, as on the PDF
             // (17 November 2026); headers stay on one line.
-            <table className="hidden w-full table-fixed border-collapse sm:table">
+            <table className="hidden w-full table-fixed border-collapse @min-[600px]:table">
               <colgroup>
-                <col className="w-[38%]" />
-                <col className="w-[16%]" />
-                <col className="w-[18%]" />
-                <col className="w-[28%]" />
+                <col className="w-[35%]" />
+                <col className="w-[15%]" />
+                <col className="w-[21%]" />
+                <col className="w-[29%]" />
               </colgroup>
               <thead>
                 <tr className="whitespace-nowrap text-[10.5px] uppercase tracking-[0.1em] text-[#5D6380]">
@@ -132,7 +134,7 @@ export default function ViewSection({ viewName, data }: Props) {
                         {formatValue(m.value, m.unit)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-[14px] text-[#141A33]">{m.screeningRange ?? ""}</td>
-                      <td className="w-px whitespace-nowrap rounded-r-lg px-3 py-3">
+                      <td className="rounded-r-lg py-3 pl-3 pr-1">
                         <SeverityBadge severity={m.severity} label={m.severityLabel} />
                       </td>
                     </tr>

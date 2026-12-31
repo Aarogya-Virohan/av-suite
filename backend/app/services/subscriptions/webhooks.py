@@ -14,7 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -25,7 +25,7 @@ from app.core.database import AsyncSessionLocal
 from app.models.subscription import CheckoutSession, SubscriptionPayment, WebhookEvent
 from app.services import login_invites
 from app.services.platform_audit import record_platform_audit
-from app.services.subscriptions import razorpay
+from app.services.subscriptions import razorpay, refunds
 from app.services.subscriptions.settle import cut, settle
 
 logger = logging.getLogger(__name__)
@@ -102,6 +102,7 @@ class _Outcome:
     note: str | None = None
     payment_status: str | None = None
     audit_action: str | None = None
+    refunds: list[dict] = field(default_factory=list)  # all of the payment, as Razorpay has them
 
 
 async def _subscription_of_payment(payment_id: str, payment: dict | None) -> str | None:
@@ -131,7 +132,9 @@ async def _handle(kind: str, entity_id: str | None) -> _Outcome:
         status = cut(payment.get("status"))
         if dispute and not kind.endswith((".won", ".closed")):
             status = "disputed"
+        found = [] if dispute else await refunds.of_known_payment(entity_id)
         return _Outcome(
+            refunds=found,
             payment_status=status,
             audit_action="subscription.dispute" if dispute else "subscription.refund",
         )
@@ -176,13 +179,12 @@ async def process(event_pk: UUID) -> bool:
             if row is None:
                 return True
             if outcome.audit_action:
-                payment = await db.scalar(
-                    select(SubscriptionPayment)
-                    .where(SubscriptionPayment.razorpay_payment_id == entity_id)
-                    .with_for_update()
+                payment = await refunds.lock_payment(
+                    db, SubscriptionPayment.razorpay_payment_id == entity_id
                 )
                 if payment is not None:
                     payment.status = outcome.payment_status
+                    await refunds.apply_remote(db, payment, outcome.refunds)
                 record_platform_audit(
                     db,
                     action=outcome.audit_action,
@@ -194,6 +196,8 @@ async def process(event_pk: UUID) -> bool:
             row.processed_at = datetime.now(timezone.utc)
             row.attempts += 1
             row.last_error = outcome.note
+        if kind.startswith("refund.") and entity_id:
+            await refunds.release(entity_id)  # never raises
         return True
     except Exception as exc:  # recorded and retried; the text may hold personal data
         logger.warning("Webhook event not processed: %s", type(exc).__name__)
