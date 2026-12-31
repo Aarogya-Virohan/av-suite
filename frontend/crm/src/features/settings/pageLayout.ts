@@ -34,6 +34,9 @@ export function settingsHeading(tabs: TabKey[]): { title: string; subtitle: stri
   return { title: 'Clinic Settings', subtitle: text.charAt(0).toUpperCase() + text.slice(1) };
 }
 
+/** An email cut where a line may end: after "@" and after ".". */
+export const emailParts = (email: string): string[] => email.match(/[^@.]*[@.]|[^@.]+/g) ?? [];
+
 /** The tabs a link can open; the others start fresh, as ever. */
 export function tabFromAddress(tab: string | null): TabKey | null {
   return tab === 'account' || tab === 'audit' ? tab : null;

@@ -26,7 +26,7 @@ import {
   clinicProfileErrors,
 } from '../../../features/settings/profile';
 import { type ClinicForm, afterSave, changedFields, formFrom } from '../../../features/settings/clinicForm';
-import { type TabKey, settingsHeading, tabFromAddress, useNarrowTable, writeTabToAddress } from '../../../features/settings/pageLayout';
+import { type TabKey, emailParts, settingsHeading, tabFromAddress, useNarrowTable, writeTabToAddress } from '../../../features/settings/pageLayout';
 import { LoadError } from '../../../features/settings/components/LoadError';
 import { apiErrorCode } from '../../../lib/api-client';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
@@ -272,7 +272,15 @@ function SettingsPageContent() {
                 </Badge>
               )}
             </p>
-            <p className="text-xs text-muted [overflow-wrap:anywhere]">{u.email}</p>
+            <p className="text-xs text-muted [overflow-wrap:anywhere]">
+              {/* A long email breaks after "@" or "." first, inside a word only when it must. */}
+              {emailParts(u.email).map((part, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && <wbr />}
+                  {part}
+                </React.Fragment>
+              ))}
+            </p>
           </div>
         </div>
       ),
