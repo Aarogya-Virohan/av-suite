@@ -346,6 +346,7 @@ def test_the_real_job_is_registered():
         "request_document_cleanup",
         "subscription_reconciliation",
         "login_details_mail",
+        "save_once_cleanup",
     ]
 
 
