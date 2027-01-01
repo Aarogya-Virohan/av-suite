@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -33,7 +33,7 @@ import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
 import { TOOLS, TOOL_STATE_TEXT, useEnabledProducts, visibleToolState, type ToolDef } from '../../features/hub/tools';
 import { crmOnlyNavHidden } from '../../features/hub/home';
-import { isAssistantExplicitlyDenied } from '../../features/assistant/api';
+import { assistantAccessState, fetchAetherStatus } from '../../features/assistant/api';
 
 const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
   exercises: Dumbbell,
@@ -100,6 +100,23 @@ export function SidebarNavigation() {
   const capabilities = useAuthStore((s) => s.capabilities);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { data: enabledProducts } = useEnabledProducts(isAuthenticated);
+  const [available, setAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAetherStatus()
+      .then((status) => {
+        if (!cancelled) setAvailable(Boolean(status.available));
+      })
+      .catch(() => {
+        // Keep available unknown so the link stays hidden until the status
+        // endpoint can be reached; it will be rechecked on next load.
+        if (!cancelled) setAvailable(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const effectiveClinic = clinic || clinicSettings;
   const clinicName = effectiveClinic?.name || 'Your clinic';
@@ -110,7 +127,10 @@ export function SidebarNavigation() {
         // Home is open to every signed-in user; CRM-only pages go when CRM is not in the plan.
         if (item.moduleKey === 'home') return true;
         if (item.moduleKey === 'assistant') {
-          return !isAssistantExplicitlyDenied(capabilities) && !crmOnlyNavHidden('dashboard', enabledProducts);
+          return (
+            assistantAccessState(capabilities, available) === 'available' &&
+            !crmOnlyNavHidden('dashboard', enabledProducts)
+          );
         }
         return canAccessModule(item.moduleKey) && !crmOnlyNavHidden(item.moduleKey, enabledProducts);
       },

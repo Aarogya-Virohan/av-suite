@@ -9,12 +9,14 @@ import { SidebarNavigation } from '../../components/layout/SidebarNavigation';
 import {
   ASSISTANT_DISCLAIMER,
   ASSISTANT_MESSAGES,
-  isAssistantExplicitlyDenied,
+  assistantAccessState,
+  assistantMessageLength,
   mapAssistantError,
   parseAssistantAnswer,
   validateAssistantDateRange,
 } from './api';
 import { useAuthStore, useUiStore } from '../../store';
+import type { UserRole } from '../../types/api';
 
 const mockPost = vi.fn();
 const mockGet = vi.fn();
@@ -57,10 +59,25 @@ function renderWithQuery(node: React.ReactNode) {
 beforeEach(() => {
   mockPost.mockReset();
   mockGet.mockReset();
-  mockGet.mockResolvedValue({
-    data: {
-      data: [{ product_key: 'crm', status: 'enabled', is_effective: true }],
-    },
+  mockGet.mockImplementation((url) => {
+    const u = String(url);
+    if (u.includes('/aether/status')) {
+      return Promise.resolve({ data: { available: true, max_question_characters: 1000 } });
+    }
+    if (u.includes('/marketplace/installed')) {
+      return Promise.resolve({ data: [{ product_key: 'crm', status: 'enabled', is_effective: true }] });
+    }
+    if (u.includes('/marketplace/products')) {
+      return Promise.resolve({ data: [] });
+    }
+    if (u.includes('/subscriptions/public/tool-prices')) {
+      return Promise.resolve({ data: [] });
+    }
+    return Promise.resolve({
+      data: {
+        data: [{ product_key: 'crm', status: 'enabled', is_effective: true }],
+      },
+    });
   });
   useAuthStore.setState({
     isAuthenticated: true,
@@ -116,14 +133,56 @@ describe('Assistant helpers and contract parsing', () => {
     expect(parsed.sources).toEqual([{ title: 'Unsafe link', url: null }]);
   });
 
-  it('evaluates explicit denial consistently', () => {
-    expect(isAssistantExplicitlyDenied({ 'assistant.use': 'none' })).toBe(true);
-    expect(isAssistantExplicitlyDenied({ 'assistant.use': 'all' })).toBe(false);
-    expect(isAssistantExplicitlyDenied({ 'patients.view': 'all' })).toBe(false);
-    expect(isAssistantExplicitlyDenied(null)).toBe(false);
+  it('requires both an explicit permission grant and explicit Aether availability', () => {
+    for (const role of ['admin', 'therapist', 'front_desk'] as UserRole[]) {
+      useAuthStore.setState({ role });
+      expect(assistantAccessState({ 'assistant.use': 'all' }, true)).toBe('available');
+      expect(assistantAccessState({ 'assistant.use': 'own' }, true)).toBe('available');
+      expect(assistantAccessState({ 'assistant.use': 'all' }, false)).toBe('unavailable');
+      expect(assistantAccessState({ 'assistant.use': 'all' }, null)).toBe('unavailable');
+      expect(assistantAccessState({ 'assistant.use': 'all' })).toBe('unavailable');
+      expect(assistantAccessState({ 'assistant.use': 'none' }, true)).toBe('no_access');
+    }
+
+    expect(assistantAccessState({}, true)).toBe('no_access');
+    expect(assistantAccessState(null, true)).toBe('no_access');
   });
 
-  it('maps 503, 429 usage limit, 403, and failures to calm messages without leaking internals', () => {
+  it('counts Unicode code points against the backend-supported message limit', () => {
+    expect(assistantMessageLength('नमस्ते')).toBe(Array.from('नमस्ते').length);
+    expect(assistantMessageLength('😀')).toBe(1);
+    expect(assistantMessageLength('न'.repeat(1001))).toBe(1001);
+    expect(assistantMessageLength('Hello world!')).toBe(12);
+  });
+
+  it('enforces exactly 1000 characters for English input', () => {
+    expect(assistantMessageLength('a'.repeat(1000))).toBe(1000);
+    expect(assistantMessageLength('a'.repeat(1001))).toBe(1001);
+  });
+
+  it('enforces exactly 1000 characters for Hindi input', () => {
+    expect(assistantMessageLength('न'.repeat(1000))).toBe(1000);
+    expect(assistantMessageLength('न'.repeat(1001))).toBe(1001);
+  });
+
+  it('normalizes simple and unsupported Markdown without rendering HTML', () => {
+    expect(parseAssistantAnswer('**Important** and *helpful*.').text).toBe('Important and helpful.');
+    expect(parseAssistantAnswer('### Heading\n- item\n~~removed~~\n[label](https://example.test)')).toEqual({
+      text: 'Heading\n• item\nremoved\nlabel (https://example.test)',
+      sources: [],
+    });
+    expect(parseAssistantAnswer('<img src=x onerror=alert(1)>**Safe**').text).toBe('Safe');
+  });
+
+  it('maps 413, busy, 503, 429 usage limit, 403, and failures to clinic-safe messages', () => {
+    expect(mapAssistantError({ response: { status: 413, data: { detail: 'request too large' } } })).toEqual({
+      kind: 'too_long',
+      message: ASSISTANT_MESSAGES.tooLong,
+    });
+    expect(mapAssistantError({ response: { status: 503, data: { detail: 'Assistant is busy' } } })).toEqual({
+      kind: 'busy',
+      message: ASSISTANT_MESSAGES.busy,
+    });
     expect(
       mapAssistantError({
         response: { status: 503, data: { detail: 'Aether provider_key invalid stacktrace' } },
@@ -186,19 +245,23 @@ describe('Assistant helpers and contract parsing', () => {
 });
 
 describe('Opening the assistant from the CRM hub and sidebar', () => {
-  it('renders an accessible Assistant tile on the CRM Home hub linking to /assistant', async () => {
-    renderWithQuery(<HomePage />);
-    const tile = await screen.findByRole('link', { name: /Assistant/i });
-    expect(tile.getAttribute('href')).toBe('/assistant');
-  });
+  it.each(['admin', 'therapist', 'front_desk'] as UserRole[])(
+    '%s cannot see the home tile or sidebar link when availability is missing',
+    async (role) => {
+      useAuthStore.setState({
+        role,
+        capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
+      });
+      renderWithQuery(<HomePage />);
+      await waitFor(() => {
+        expect(document.querySelector('[data-tool="assistant"]')).toBeNull();
+      });
+      renderWithQuery(<SidebarNavigation />);
+      expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
+    },
+  );
 
-  it('renders an Assistant link in the CRM sidebar', async () => {
-    renderWithQuery(<SidebarNavigation />);
-    const link = await screen.findByRole('link', { name: 'Assistant' });
-    expect(link.getAttribute('href')).toBe('/assistant');
-  });
-
-  it('hides the sidebar link and disables the hub tile when assistant.use is explicitly none', async () => {
+  it('hides the sidebar link and home tile when assistant.use is explicitly none', async () => {
     useAuthStore.setState({
       capabilities: { 'assistant.use': 'none', 'patients.view': 'all' },
     });
@@ -208,10 +271,7 @@ describe('Opening the assistant from the CRM hub and sidebar', () => {
 
     renderWithQuery(<HomePage />);
     await waitFor(() => {
-      const tile = document.querySelector('[data-tool="assistant"]');
-      expect(tile).not.toBeNull();
-      expect(tile?.getAttribute('aria-disabled')).toBe('true');
-      expect(tile?.textContent).toContain('Ask your admin for access');
+      expect(document.querySelector('[data-tool="assistant"]')).toBeNull();
     });
   });
 
@@ -223,6 +283,54 @@ describe('Opening the assistant from the CRM hub and sidebar', () => {
     expect(screen.getByText('Not part of your access')).toBeTruthy();
     expect(screen.getByText(ASSISTANT_MESSAGES.noAccess)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Back to CRM/i }).getAttribute('href')).toBe('/dashboard');
+  });
+
+  it('blocks direct route access when the permitted user has no availability value', () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'all' },
+    });
+    renderWithQuery(<AssistantPage />);
+    expect(screen.getByText('Assistant unavailable')).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_MESSAGES.disabled)).toBeTruthy();
+    expect(screen.queryByText('Welcome to your clinic assistant')).toBeNull();
+  });
+
+  it('allows an authorized user to open the assistant when /aether/status reports available', async () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
+    });
+    renderWithQuery(<AssistantPage />);
+    await waitFor(() => {
+      expect(screen.getByText('Welcome to your clinic assistant')).toBeTruthy();
+    });
+    expect(screen.queryByText('Assistant unavailable')).toBeNull();
+  });
+
+  it('shows the home tile and sidebar link when /aether/status reports available', async () => {
+    useAuthStore.setState({
+      role: 'admin',
+      capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
+    });
+    renderWithQuery(<HomePage />);
+    await waitFor(() => {
+      expect(document.querySelector('[data-tool="assistant"]')).not.toBeNull();
+    });
+    renderWithQuery(<SidebarNavigation />);
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Assistant' })).not.toBeNull();
+    });
+  });
+
+  it('hides the assistant while availability is still loading', async () => {
+    mockGet.mockResolvedValueOnce(new Promise(() => {}));
+    useAuthStore.setState({
+      role: 'admin',
+      capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
+    });
+    renderWithQuery(<HomePage />);
+    expect(document.querySelector('[data-tool="assistant"]')).toBeNull();
+    renderWithQuery(<SidebarNavigation />);
+    expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
   });
 });
 
@@ -316,6 +424,18 @@ describe('AssistantChat experience', () => {
     const input = screen.getByLabelText('Your question');
     fireEvent.change(input, { target: { value: 'नमस्ते' } });
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('validates multilingual input by code points and keeps an over-limit draft', () => {
+    renderWithQuery(<AssistantChat />);
+    const question = 'न'.repeat(1001);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: question } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(screen.getByRole('alert').textContent).toContain(ASSISTANT_MESSAGES.tooLong);
+    expect(input.value).toBe(question);
     expect(mockPost).not.toHaveBeenCalled();
   });
 
@@ -430,6 +550,37 @@ describe('AssistantChat experience', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the specific length message on HTTP 413 and preserves the unsent draft', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 413, data: { detail: 'request too large' } },
+    });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'A supported-length question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(ASSISTANT_MESSAGES.tooLong);
+    expect(input.value).toBe('A supported-length question');
+    expect(screen.getByText('Not sent')).toBeTruthy();
+  });
+
+  it('shows a retry message for a busy assistant and preserves the draft', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 503, data: { detail: 'Assistant is busy' } },
+    });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Please help' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.busy);
+    expect(alert.textContent).not.toContain('Assistant is busy');
+    expect(input.value).toBe('Please help');
   });
 
   it('requires starting a new conversation after an expired history token instead of continuing silently', async () => {
@@ -566,5 +717,98 @@ describe('AssistantChat experience', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain("We couldn't complete that request. Please try again.");
     expect(alert.textContent).not.toMatch(/ECONNREFUSED|internal\.service/i);
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe('Hello');
+  });
+
+  it('rejects input above the backend character limit and keeps the draft', () => {
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    const overLimit = 'x'.repeat(1001);
+    fireEvent.change(input, { target: { value: overLimit } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(screen.getByRole('alert').textContent).toContain(ASSISTANT_MESSAGES.tooLong);
+    expect(input.value).toBe(overLimit);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('allows input at exactly the 1000-character boundary', async () => {
+    mockPost.mockResolvedValueOnce({
+      data: {
+        answer: `Fine.\n\n${ASSISTANT_DISCLAIMER}`,
+        disclaimer: ASSISTANT_DISCLAIMER,
+        history_token: null,
+      },
+    });
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'a'.repeat(1000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Fine.');
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a structured CONVERSATION_EXPIRED code as session expiry and clears the token', async () => {
+    mockPost
+      .mockResolvedValueOnce({
+        data: {
+          answer: `First reply.\n\n${ASSISTANT_DISCLAIMER}`,
+          disclaimer: ASSISTANT_DISCLAIMER,
+          history_token: 'turn-1',
+        },
+      })
+      .mockRejectedValueOnce({
+        response: { status: 400 },
+        apiErrorCode: 'CONVERSATION_EXPIRED',
+      });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+
+    fireEvent.change(input, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('First reply.');
+
+    fireEvent.change(input, { target: { value: 'Second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.sessionExpired);
+    expect(alert.textContent).not.toMatch(/token/i);
+    expect(input.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start new conversation' }));
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('Second');
+  });
+
+  it('treats a structured ASSISTANT_DAILY_LIMIT code as the daily-limit message', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 429 },
+      apiErrorCode: 'ASSISTANT_DAILY_LIMIT',
+    });
+
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.dailyLimit);
+    expect(alert.textContent).not.toMatch(/daily_limit|429/i);
+  });
+
+  it('maps structured 403 no_access without leaking the capability key', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { status: 403, data: { detail: 'Missing required capability: assistant.use' } },
+      apiErrorCode: 'PERMISSION_DENIED',
+    });
+
+    renderWithQuery(<AssistantChat />);
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(ASSISTANT_MESSAGES.noAccess);
+    expect(alert.textContent).not.toContain('assistant.use');
   });
 });
