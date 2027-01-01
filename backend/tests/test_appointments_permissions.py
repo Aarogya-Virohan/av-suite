@@ -81,9 +81,6 @@ async def _clear_permissions(db: AsyncSession, user_id) -> None:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-<<<<<<< HEAD
-=======
 @pytest.fixture
 async def seeded_patient(db_session: AsyncSession) -> Patient:
     """Return (or create) a test patient in the seeded clinic."""
@@ -185,7 +182,6 @@ async def appointments(
     return appt_own, appt_other
 
 
->>>>>>> origin/dev
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------

@@ -109,6 +109,17 @@ describe('one field definition', () => {
 });
 
 describe('age and date of birth on the public form', () => {
+  // The age filled from a date of birth is relative to clinicToday(), so pin
+  // 'now' to a fixed moment; otherwise this assertion goes stale as real
+  // today moves on (2006-01-01 is 20 on 2026-12-09, 21 on 2027-01-01).
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-09T06:30:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('stops a mismatch in the patient own language, and fills the age from the date of birth', async () => {
     browser(['hi']);
     const { container } = await open();
