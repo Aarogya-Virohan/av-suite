@@ -16,7 +16,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.aether_settings import aether_settings
@@ -28,6 +28,7 @@ from app.models.aether import AetherRuntimeControl
 from app.models.audit import AuditLog
 from app.models.patient import Patient
 from app.models.platform import PlatformOperator
+from app.models.membership import Membership
 from app.models.user import User
 from app.services.aether_provider import (
     PreparedProviderRequest,
@@ -552,10 +553,8 @@ def _restore_history(
         if sum(len(item["content"]) for item in history) > HISTORY_MAX_CHARS:
             raise ValueError
         return history
-    except Exception as exc:
-        raise HTTPException(
-            400, "Conversation history token is invalid or expired."
-        ) from exc
+    except Exception:
+        aether_error("CONVERSATION_EXPIRED", "Conversation history token is invalid or expired.", 400)
 
 
 def _safe_question(text: str | None, names: tuple[str, ...] = ()) -> str:
@@ -843,7 +842,10 @@ async def assistant_request(
         clinician_names = (
             await db.execute(
                 select(User.first_name, User.last_name).where(
-                    User.clinic_id == clinic_id
+                    or_(
+                        User.clinic_id == clinic_id,
+                        User.id.in_(select(Membership.user_id).where(Membership.clinic_id == clinic_id)),
+                    )
                 )
             )
         ).all()
@@ -939,6 +941,7 @@ async def assistant_request(
                         },
                         sort_keys=True,
                         separators=(",", ":"),
+                        ensure_ascii=False,
                     ),
                 },
             ]
@@ -964,7 +967,7 @@ async def assistant_request(
         except RuntimeError as exc:
             if str(exc) == "budget_exhausted":
                 aether_error(
-                    "ASSISTANT_UNAVAILABLE", "The clinic assistant usage limit has been reached.", 429
+                    "ASSISTANT_DAILY_LIMIT", "The clinic assistant usage limit has been reached.", 429
                 )
             if str(exc) == "question_budget_exhausted":
                 aether_error(
@@ -1039,10 +1042,8 @@ async def assistant_request(
         reservation_id = None
         if not await assistant_enabled():
             aether_error("ASSISTANT_UNAVAILABLE", "Assistant is temporarily unavailable.", 503)
-        safe_provider_answer = _truncate_unicode(
-            safe_output_text(provider_result.text),
-            HISTORY_ASSISTANT_MAX_CHARS,
-        )
+        full_answer = safe_output_text(provider_result.text)
+        safe_provider_answer = _truncate_unicode(full_answer, HISTORY_ASSISTANT_MAX_CHARS)
         updated_history = (
             history
             + [
@@ -1058,7 +1059,7 @@ async def assistant_request(
         while sum(len(item["content"]) for item in updated_history) > HISTORY_MAX_CHARS:
             updated_history = updated_history[2:]
         return _checked_answer(
-            safe_provider_answer,
+            full_answer,
             _sign_history(updated_history, user_id, clinic_id),
             appointment_truncated=body.intent == "appointments"
             and result.get("truncated") is True,

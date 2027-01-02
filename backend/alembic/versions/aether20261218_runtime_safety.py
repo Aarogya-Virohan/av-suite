@@ -1,7 +1,7 @@
 """Add Aether runtime controls, accounting and provider leases.
 
 Revision ID: aether20261218
-Revises: elfix20261224
+Revises: saveonce20261230
 Create Date: 2026-12-18
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision: str = "aether20261218"
-down_revision: Union[str, Sequence[str], None] = "elfix20261224"
+down_revision: Union[str, Sequence[str], None] = "saveonce20261230"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

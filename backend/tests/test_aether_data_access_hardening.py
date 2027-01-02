@@ -488,7 +488,7 @@ async def test_long_multilingual_answers_match_display_and_signed_history(
             "content": expected_answer,
         }
         displayed = response.json()["answer"].removesuffix(f"\n\n{DISCLAIMER}")
-        assert displayed == expected_answer
+        assert displayed == long_answer
 
     assert len(provider_calls) == 3
 

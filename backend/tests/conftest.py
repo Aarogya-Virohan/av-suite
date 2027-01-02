@@ -225,6 +225,8 @@ async def other_therapist(db_session: AsyncSession) -> User:
             is_active=True,
         )
         db_session.add(t)
+        await db_session.flush()
+        db_session.add(Membership(user_id=t.id, clinic_id=clinic.id, role=UserRole.THERAPIST))
         await db_session.commit()
     return t
 
