@@ -296,6 +296,18 @@ export function mapAssistantError(error: unknown): AssistantErrorInfo {
     };
   }
 
+  if (code === 'ASSISTANT_BUSY') {
+    return { kind: 'busy', message: ASSISTANT_MESSAGES.busy };
+  }
+
+  if (code === 'ASSISTANT_UNAVAILABLE') {
+    return { kind: 'disabled', message: ASSISTANT_MESSAGES.disabled };
+  }
+
+  if (code === 'RATE_LIMITED') {
+    return { kind: 'rate_limit', message: ASSISTANT_MESSAGES.rateLimit };
+  }
+
   const rawDetail =
     typeof err?.response?.data?.detail === 'string'
       ? err.response.data.detail
