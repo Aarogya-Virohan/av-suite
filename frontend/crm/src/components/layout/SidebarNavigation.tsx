@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -33,7 +33,8 @@ import { ROLE_LABEL } from '../../lib/workspaces';
 import { asset } from '../../lib/hub';
 import { TOOLS, TOOL_STATE_TEXT, useEnabledProducts, visibleToolState, type ToolDef } from '../../features/hub/tools';
 import { crmOnlyNavHidden } from '../../features/hub/home';
-import { assistantAccessState, fetchAetherStatus } from '../../features/assistant/api';
+import { assistantAccessState } from '../../features/assistant/api';
+import { useAetherStatus } from '../../features/assistant/useAetherStatus';
 
 const TOOL_ICONS: Record<ToolDef['key'], React.ElementType> = {
   exercises: Dumbbell,
@@ -100,23 +101,7 @@ export function SidebarNavigation() {
   const capabilities = useAuthStore((s) => s.capabilities);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { data: enabledProducts } = useEnabledProducts(isAuthenticated);
-  const [available, setAvailable] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAetherStatus()
-      .then((status) => {
-        if (!cancelled) setAvailable(Boolean(status.available));
-      })
-      .catch(() => {
-        // Keep available unknown so the link stays hidden until the status
-        // endpoint can be reached; it will be rechecked on next load.
-        if (!cancelled) setAvailable(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { available } = useAetherStatus();
 
   const effectiveClinic = clinic || clinicSettings;
   const clinicName = effectiveClinic?.name || 'Your clinic';

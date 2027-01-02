@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { Loader2, MessageSquareText } from 'lucide-react';
 import { AuthGuard } from '../../components/auth/AuthGuard';
@@ -12,7 +12,8 @@ import { PageHeader } from '../../components/ui/brand';
 import { useAuthStore } from '../../store';
 import { useEnabledProducts } from '../../features/hub/tools';
 import { crmKnownMissing, homeTiles } from '../../features/hub/home';
-import { assistantAccessState, fetchAetherStatus } from '../../features/assistant/api';
+import { assistantAccessState } from '../../features/assistant/api';
+import { useAetherStatus } from '../../features/assistant/useAetherStatus';
 
 function AssistantHubTile() {
   const body = (
@@ -47,23 +48,7 @@ function HomeContent() {
   // Wait until the plan is known (or the request failed) so tiles do not flicker.
   const known = !isPending || isError;
   const tiles = homeTiles(enabledProducts, capabilities);
-  const [available, setAvailable] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAetherStatus()
-      .then((status) => {
-        if (!cancelled) setAvailable(Boolean(status.available));
-      })
-      .catch(() => {
-        // Keep available unknown so the tile stays hidden until the status
-        // endpoint can be reached; it will be rechecked on next load.
-        if (!cancelled) setAvailable(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { available } = useAetherStatus();
 
   const showAssistant =
     known &&

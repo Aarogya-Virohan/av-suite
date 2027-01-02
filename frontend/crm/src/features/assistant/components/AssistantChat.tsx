@@ -25,7 +25,6 @@ import {
   assistantMessageLength,
   createAssistantId,
   defaultDateRange,
-  fetchAetherStatus,
   HELP_SECTION_OPTIONS,
   isRequestAborted,
   mapAssistantError,
@@ -39,6 +38,7 @@ import {
   type AssistantPubMedTopic,
   type AssistantSource,
 } from '../api';
+import { useAetherStatus } from '../useAetherStatus';
 
 export interface AssistantMessage {
   id: string;
@@ -105,7 +105,7 @@ export function AssistantChat() {
   const [historyToken, setHistoryToken] = useState<string | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [disclaimer, setDisclaimer] = useState<string>(ASSISTANT_DISCLAIMER);
-  const [maxQuestionCharacters, setMaxQuestionCharacters] = useState<number>(1000);
+  const { maxQuestionCharacters } = useAetherStatus();
 
   const [intent, setIntent] = useState<AssistantIntent>('help');
   const [section, setSection] = useState<AssistantHelpSection>('appointments');
@@ -133,22 +133,6 @@ export function AssistantChat() {
       abortRef.current?.abort();
       abortRef.current = null;
       inFlightRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAetherStatus()
-      .then((status) => {
-        if (!cancelled && mountedRef.current) {
-          setMaxQuestionCharacters(status.max_question_characters);
-        }
-      })
-      .catch(() => {
-        // Keep the default 1000-character limit if the status endpoint is unreachable.
-      });
-    return () => {
-      cancelled = true;
     };
   }, []);
 
