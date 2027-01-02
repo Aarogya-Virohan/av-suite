@@ -20,7 +20,7 @@ import sys
 import textwrap
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -514,7 +514,7 @@ async def test_patient_edit_cannot_remove_the_last_of_age_and_dob(client, db_ses
     assert cleared.status_code == 422
     assert "Age or date of birth is required" in str(cleared.json())
     # Clearing age is fine when a date of birth stays (and the other way round).
-    both = await client.patch(url, headers=auth_headers, json={"date_of_birth": "1975-01-01"})
+    both = await client.patch(url, headers=auth_headers, json={"date_of_birth": f"{date.today().year - 50}-01-01"})
     assert both.status_code == 200
     assert (await client.patch(url, headers=auth_headers, json={"age": None})).status_code == 200
     assert (await client.patch(url, headers=auth_headers, json={"date_of_birth": None})).status_code == 422
