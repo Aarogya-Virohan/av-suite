@@ -49,7 +49,7 @@ export interface AssistantMessage {
   status?: 'sent' | 'failed';
 }
 
-const CHAR_COUNTER_THRESHOLD = 1000;
+const CHAR_COUNTER_THRESHOLD = 800;
 
 const INTENT_ICONS: Record<AssistantIntent, React.ElementType> = {
   help: HelpCircle,
