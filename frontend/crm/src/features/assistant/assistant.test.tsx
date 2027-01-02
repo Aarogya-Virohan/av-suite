@@ -49,10 +49,29 @@ vi.mock('../../components/layout/AppShell', () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div data-testid="app-shell">{children}</div>,
 }));
 
-function renderWithQuery(node: React.ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+const statusRequests = () => mockGet.mock.calls.filter(([url]) => String(url).includes('/aether/status'));
+
+/** Everything answers as usual, only the assistant status request fails. */
+function failStatusRequest() {
+  const answer = mockGet.getMockImplementation()!;
+  mockGet.mockImplementation((url: unknown) =>
+    String(url).includes('/aether/status') ? Promise.reject(new Error('status unavailable')) : answer(url),
+  );
+}
+
+/** Waits until the plan is known and the status request has failed. */
+async function statusFailed(client: QueryClient) {
+  await waitFor(() => {
+    expect(client.getQueryState(['hub', 'enabled-products'])?.status).toBe('success');
+    expect(client.getQueryState(['aether-status', useAuthStore.getState().clinicId])?.status).toBe('error');
   });
+}
+
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderWithQuery(node: React.ReactNode, client = newClient()) {
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 
@@ -229,6 +248,16 @@ describe('Assistant helpers and contract parsing', () => {
     });
   });
 
+  it.each([
+    ['ASSISTANT_BUSY', 'busy', ASSISTANT_MESSAGES.busy],
+    ['ASSISTANT_UNAVAILABLE', 'disabled', ASSISTANT_MESSAGES.disabled],
+    ['RATE_LIMITED', 'rate_limit', ASSISTANT_MESSAGES.rateLimit],
+  ])('maps the code %s without reading the text', (code, kind, message) => {
+    const response = { status: 500, data: { detail: 'Some other wording' } };
+    expect(mapAssistantError({ response }).kind).toBe('network'); // the text alone says nothing
+    expect(mapAssistantError({ response, apiErrorCode: code })).toEqual({ kind, message });
+  });
+
   it('validates inclusive calendar date ranges with a 31-day maximum', () => {
     expect(validateAssistantDateRange('2026-12-01', '2026-12-01')).toBeNull();
     expect(validateAssistantDateRange('2026-12-01', '2026-12-31')).toBeNull();
@@ -252,14 +281,71 @@ describe('Opening the assistant from the CRM hub and sidebar', () => {
         role,
         capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
       });
-      renderWithQuery(<HomePage />);
-      await waitFor(() => {
-        expect(document.querySelector('[data-tool="assistant"]')).toBeNull();
-      });
-      renderWithQuery(<SidebarNavigation />);
+      failStatusRequest();
+      const homeClient = newClient();
+      renderWithQuery(<HomePage />, homeClient);
+      await statusFailed(homeClient);
+      expect(document.querySelector('[data-tool="assistant"]')).toBeNull();
+      const sidebarClient = newClient();
+      renderWithQuery(<SidebarNavigation />, sidebarClient);
+      await statusFailed(sidebarClient);
       expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
     },
   );
+
+  it.each<Record<string, string>>([{}, { 'assistant.use': 'none' }])('asks for no status without assistant.use: %o', async (grant) => {
+    useAuthStore.setState({ capabilities: { 'patients.view': 'all', 'settings.view': 'all', ...grant } });
+    const client = newClient();
+    renderWithQuery(
+      <>
+        <SidebarNavigation />
+        <HomePage />
+        <AssistantPage />
+        <AssistantChat />
+      </>,
+      client,
+    );
+    await waitFor(() => {
+      expect(client.getQueryState(['hub', 'enabled-products'])?.status).toBe('success');
+    });
+    expect(statusRequests()).toHaveLength(0);
+  });
+
+  it('asks for the status once when the sidebar and the page share one QueryClient', async () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'all', 'patients.view': 'all', 'settings.view': 'all' },
+    });
+    const client = newClient();
+    const shell = (
+      <>
+        <SidebarNavigation />
+        <AssistantPage />
+      </>
+    );
+    const first = renderWithQuery(shell, client);
+    expect(await screen.findByText('Welcome to your clinic assistant')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Assistant' })).toBeTruthy();
+    expect(statusRequests()).toHaveLength(1);
+
+    // The shell mounts again on every page: the known answer is used.
+    first.unmount();
+    renderWithQuery(shell, client);
+    expect(screen.getByText('Welcome to your clinic assistant')).toBeTruthy();
+    expect(statusRequests()).toHaveLength(1);
+  });
+
+  it('keeps the sidebar link hidden when the status request fails', async () => {
+    useAuthStore.setState({
+      capabilities: { 'assistant.use': 'own', 'patients.view': 'all', 'settings.view': 'all' },
+    });
+    failStatusRequest();
+    const client = newClient();
+    renderWithQuery(<SidebarNavigation />, client);
+    await statusFailed(client);
+    expect(statusRequests()).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
+  });
 
   it('hides the sidebar link and home tile when assistant.use is explicitly none', async () => {
     useAuthStore.setState({
@@ -730,6 +816,15 @@ describe('AssistantChat experience', () => {
     expect(screen.getByRole('alert').textContent).toContain(ASSISTANT_MESSAGES.tooLong);
     expect(input.value).toBe(overLimit);
     expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('hides the character counter at 799 characters and shows it at 800', () => {
+    renderWithQuery(<AssistantChat />);
+    const input = screen.getByLabelText('Your question');
+    fireEvent.change(input, { target: { value: 'a'.repeat(799) } });
+    expect(screen.queryByText(/799\s*\/\s*1,?000/)).toBeNull();
+    fireEvent.change(input, { target: { value: 'a'.repeat(800) } });
+    expect(screen.getByText(/800\s*\/\s*1,?000/)).toBeTruthy();
   });
 
   it('allows input at exactly the 1000-character boundary', async () => {
