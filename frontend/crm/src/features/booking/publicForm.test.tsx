@@ -109,6 +109,9 @@ describe('one field definition', () => {
 });
 
 describe('age and date of birth on the public form', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-09T06:30:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('stops a mismatch in the patient own language, and fills the age from the date of birth', async () => {
     browser(['hi']);
     const { container } = await open();
