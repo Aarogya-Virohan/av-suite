@@ -36,7 +36,7 @@ describe('access rules in the form', () => {
     const options = { role: 'front_desk', areas: [item('patients', 'Patients', 'on'), item('leads', 'Leads', 'partial'), item('clinical', 'Clinical records', 'off', { available: false })], additional: [item('export_data', 'Export data')] };
     expect(summarise(options, { export_data: true }, { role: 'front_desk', tools: [], toolsBefore: [], toolsAvailable: { 'posture-tool': false, 'exercise-library': false, 'psycho-social-screening': false } })).toEqual({
       can: ['Patients', 'Leads (partly)', 'Export data'],
-      cannot: ['Clinical records'],
+      cannot: ['Clinical records', 'Assistant'],
     });
   });
 });

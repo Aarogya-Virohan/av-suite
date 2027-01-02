@@ -177,7 +177,7 @@ class Settings(BaseSettings):
     # Default: localhost:6379 (local development ke liye)
     # Production mein proper Redis instance use karo
     REDIS_URL: str = "redis://localhost:6379"
-    
+
     # Supabase Configuration
     SUPABASE_URL: str
     SUPABASE_SECRET_KEY: str

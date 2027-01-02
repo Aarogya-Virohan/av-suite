@@ -37,6 +37,7 @@ from app.api.v1 import (
     screener,
     i18n,
     posture,
+    aether,
     subscription_invoices,
     subscriptions,
     # memory,
@@ -51,6 +52,8 @@ api_router.include_router(platform_clinic_admin.router, prefix="/platform", tags
 api_router.include_router(platform_auth.router, prefix="/platform", tags=["Platform authentication"])
 api_router.include_router(platform_two_step.router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_store.router, prefix="/platform/store", tags=["Platform API"])
+api_router.include_router(aether.router, prefix="/aether", tags=["AI Assistant"])
+api_router.include_router(aether.platform_router, prefix="/platform", tags=["Platform API"])
 api_router.include_router(platform_payments.router, prefix="/platform/payments", tags=["Platform API"])
 
 # --- Existing routers (unchanged) ---

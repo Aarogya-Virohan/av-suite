@@ -89,9 +89,9 @@ def test_screening_answers_follow_the_role_with_the_switch_on():
 
 
 def test_admin_default_matches_the_checkbox():
-    """Before D3 a default admin showed Psychosocial unticked while its keys worked."""
+    """Legacy admin tools match the template; assistant requires explicit opt-in."""
     state = tools_state(UserRole.ADMIN, {})
-    assert state == {t: True for t in TOOL_KEYS}
+    assert state == {**{t: True for t in TOOL_KEYS if t != "ai-assistant"}, "ai-assistant": False}
 
 
 # --- through the API ------------------------------------------------------------
@@ -189,7 +189,10 @@ async def test_admin_can_switch_psychosocial_off_and_on_again(client: AsyncClien
     caps = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["capabilities"]
     assert all(caps[k] == "none" for k, t in TOOL_OF_KEY.items() if t == "psycho-social-screening")
 
-    on = await client.put(f"{API}/users/{admin_id}/tools", json={"tools": list(TOOL_KEYS)}, headers=headers)
+    # The assistant is intentionally unavailable while the platform switch is
+    # off in the shared test fixture; keep this round-trip focused on screening.
+    enabled_tools = [tool for tool in TOOL_KEYS if tool != "ai-assistant"]
+    on = await client.put(f"{API}/users/{admin_id}/tools", json={"tools": enabled_tools}, headers=headers)
     assert on.status_code == 200, on.text
     caps = (await client.get(f"{API}/auth/me", headers=headers)).json()["data"]["capabilities"]
     assert caps["screening.assign"] == "all"

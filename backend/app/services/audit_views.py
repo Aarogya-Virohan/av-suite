@@ -87,7 +87,7 @@ AREA_ENTITIES: dict[str, tuple[str, ...]] = {
         "invoice", "invoices", "payment", "payments", "package", "patient_package", "fee_item",
     ),
     "clinical": ("soap_assessment", "treatment_session", "prescription"),
-    "staff": _USER_ENTITIES,
+    "staff": (*_USER_ENTITIES, "assistant_tool"),
     "settings": (
         "clinic", "workspace_product", "marketplace_product", "marketplace_bundle", "subscription",
     ),

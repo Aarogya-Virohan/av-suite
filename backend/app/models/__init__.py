@@ -152,11 +152,15 @@ __all__ = [
     "PlatformAuditLog",
     "PlatformAuthRateLimit",
     "UsageEvent",
+    "AetherRuntimeControl",
+    "AetherTokenReservation",
+    "AetherProviderLease",
     "SaveOnceKey",
 ]
 
 from app.models.platform import PlatformOperator, PlatformAuditLog, PlatformAuthRateLimit
 from app.models.usage_event import UsageEvent
+from app.models.aether import AetherRuntimeControl, AetherTokenReservation, AetherProviderLease
 
 from datetime import datetime
 from uuid import UUID

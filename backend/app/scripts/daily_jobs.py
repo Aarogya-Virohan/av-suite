@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.core.database import AsyncSessionLocal, engine
+from app.services.aether_runtime import cleanup_expired
 from app.middleware.save_once import delete_old_keys
 from app.services.login_invites import send_unsent
 from app.services.request_document_cleanup import run_cleanup
@@ -42,6 +43,12 @@ async def _request_document_cleanup(apply: bool) -> JobOutcome:
     return JobOutcome(result.as_counts(), failed=result.requests_failed)
 
 
+async def _aether_cleanup(apply: bool) -> JobOutcome:
+    """Apply/count Aether operational retention without exposing row contents."""
+    counts = await cleanup_expired(apply=apply)
+    return JobOutcome(counts)
+
+
 async def _subscription_reconciliation(apply: bool) -> JobOutcome:
     counts = await reconcile(apply=apply)  # all zero while payments are off
     failed = counts.pop("errors")
@@ -59,6 +66,7 @@ async def _save_once_cleanup(apply: bool) -> JobOutcome:
 
 JOBS: list[Job] = [
     Job("request_document_cleanup", _request_document_cleanup),
+    Job("aether_cleanup", _aether_cleanup),
     Job("subscription_reconciliation", _subscription_reconciliation),
     Job("login_details_mail", _login_details_mail),
     Job("save_once_cleanup", _save_once_cleanup),
