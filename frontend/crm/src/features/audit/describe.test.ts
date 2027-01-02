@@ -162,4 +162,68 @@ describe('audit rows in plain language', () => {
     expect(plainValue('notes', 'knee_pain follow up')).toBe('knee_pain follow up');
     expect(plainValue('notes', '')).toBe('empty');
   });
+
+  it('describes assistant tool executions in plain language without leaking request ids', () => {
+    const byUnderscore = describeAudit(log('aether_tool_execution', 'assistant_tool', {
+      tool_key: 'pubmed',
+      outcome: 'success',
+      request_id: ID,
+    }));
+    expect(byUnderscore.heading).toBe('Assistant activity');
+    expect(byUnderscore.action).toBe('used the assistant: Research lookup');
+    expect(byUnderscore.changes).toEqual([
+      { label: 'Task', after: 'Research lookup' },
+      { label: 'Result', after: 'Completed' },
+    ]);
+    expect(JSON.stringify(byUnderscore)).not.toMatch(UUID);
+
+    const byBackendAction = describeAudit(log('aether.tool_execution', 'assistant_tool', {
+      tool_key: 'appointments',
+      outcome: 'refused',
+      request_id: ID,
+    }));
+    expect(byBackendAction.heading).toBe('Assistant activity');
+    expect(byBackendAction.action).toBe('used the assistant: Appointments overview');
+    expect(byBackendAction.changes).toEqual([
+      { label: 'Task', after: 'Appointments overview' },
+      { label: 'Result', after: 'Declined' },
+    ]);
+    expect(JSON.stringify(byBackendAction)).not.toMatch(UUID);
+
+    const unknown = describeAudit(log('aether_tool_execution', 'assistant_tool', {
+      tool_key: 'internal_secret_tool',
+      outcome: `provider_timeout ${ID}`,
+      request_id: ID,
+    }));
+    expect(unknown.heading).toBe('Assistant activity');
+    expect(unknown.action).toBe('used the assistant');
+    expect(unknown.changes).toEqual([
+      { label: 'Result', after: 'Recorded' },
+    ]);
+    expect(JSON.stringify(unknown)).not.toMatch(UUID);
+    expect(JSON.stringify(unknown)).not.toMatch(/internal_secret_tool|provider_timeout/i);
+
+    const prototypeKey = describeAudit(log('aether_tool_execution', 'assistant_tool', {
+      tool_key: 'constructor',
+      outcome: 'toString',
+      request_id: ID,
+    }));
+    expect(prototypeKey.changes).toEqual([
+      { label: 'Result', after: 'Recorded' },
+    ]);
+
+    const malformed = describeAudit(log('aether_tool_execution', 'assistant_tool', {
+      tool_key: { nested: ID },
+      outcome: 503,
+      request_id: ID,
+    }));
+    expect(malformed.heading).toBe('Assistant activity');
+    expect(malformed.action).toBe('used the assistant');
+    expect(malformed.changes).toEqual([]);
+    expect(JSON.stringify(malformed)).not.toMatch(UUID);
+
+    const missing = describeAudit(log('aether_tool_execution', 'assistant_tool'));
+    expect(missing.action).toBe('used the assistant');
+    expect(missing.changes).toEqual([]);
+  });
 });
