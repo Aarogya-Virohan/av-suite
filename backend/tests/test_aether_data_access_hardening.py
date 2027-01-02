@@ -17,6 +17,7 @@ from app.api.v1 import aether as aether_api
 from app.core.aether_settings import aether_settings
 from app.core.database import AsyncSessionLocal
 from app.enums.permission import CapabilityScope
+from app.enums.user import UserRole
 from app.models.aether import (
     AetherProviderLease,
     AetherRuntimeControl,
@@ -24,6 +25,7 @@ from app.models.aether import (
 )
 from app.models.audit import AuditLog
 from app.models.clinic import Clinic
+from app.models.membership import Membership
 from app.models.platform import PlatformAuditLog, PlatformOperator
 from app.models.user import User
 from app.models.user_permission import UserPermission
@@ -2535,3 +2537,181 @@ async def test_structured_error_shapes(client, db_session, auth_headers, monkeyp
     detail = response.json()["detail"]
     assert detail["code"] == "ASSISTANT_UNAVAILABLE"
     assert "message" in detail
+
+
+_REAL_LIMIT_ENDPOINT = "https://synthetic.invalid/v1"
+_REAL_LIMIT_MODEL = "synthetic-test-model"
+
+
+def _use_real_size_limit(monkeypatch, tool_result):
+    """Keep the real provider checks; replace only the tool and the network call.
+
+    Returns the list that collects every prepared provider request.
+    """
+    monkeypatch.setattr(aether_settings, "AETHER_API_BASE_URL", _REAL_LIMIT_ENDPOINT)
+    monkeypatch.setattr(aether_settings, "AETHER_API_KEY", "synthetic-test-key")
+    monkeypatch.setattr(aether_settings, "AETHER_MODEL", _REAL_LIMIT_MODEL)
+    monkeypatch.setitem(
+        aether_provider.SUPPORTED_PROVIDER_PROFILES,
+        (_REAL_LIMIT_ENDPOINT, _REAL_LIMIT_MODEL),
+        ProviderProfile(_REAL_LIMIT_ENDPOINT, _REAL_LIMIT_MODEL, 8192),
+    )
+    sent = []
+
+    async def fake_tool(*args, **kwargs):
+        return tool_result
+
+    async def fake_complete(request):
+        sent.append(request)
+        return ProviderResult("Synthetic answer.", 10, 4)
+
+    monkeypatch.setattr(aether_api, "execute_tool", fake_tool)
+    monkeypatch.setattr(aether_api, "complete", fake_complete)
+    return sent
+
+
+def _assistant_body(**fields):
+    return {
+        "conversation_id": str(uuid4()),
+        "idempotency_key": str(uuid4()),
+        "intent": "help",
+        "section": "appointments",
+        **fields,
+    }
+
+
+async def test_long_hindi_pubmed_question_fits_the_real_size_limit(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    ids = [str(40_000_001 + index) for index in range(5)]
+    articles = aether_tools.format_pubmed_results(
+        {
+            pmid: {"uid": pmid, "title": ("Rehabilitation review " * 30)[:500], "pubdate": "2025"}
+            for pmid in ids
+        },
+        ids,
+    )
+    assert [len(article["title"]) for article in articles["articles"]] == [500] * 5
+    sent = _use_real_size_limit(monkeypatch, articles)
+    question = ("घुटने के व्यायाम पर नए शोध लेख दिखाइए " * 40)[:999] + "?"
+    assert len(question) == 1000
+
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json=_assistant_body(intent="pubmed", section=None, topic="knee_osteoarthritis", message=question),
+    )
+    assert response.status_code == 200, response.text
+    assert len(sent) == 1
+    assert len(sent[0].body) <= 8192
+    content = json.loads(json.loads(sent[0].body)["messages"][-1]["content"])
+    assert content["question"] == question
+    assert len(content["result"]["articles"]) == 5
+
+
+async def test_changed_history_token_returns_conversation_expired(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    sent = _use_real_size_limit(monkeypatch, {"result": "synthetic"})
+    token = aether_api._sign_history(
+        [
+            {"role": "user", "content": "How do I open Billing?"},
+            {"role": "assistant", "content": "Open the Billing page."},
+        ],
+        user.id,
+        user.clinic_id,
+    )
+    encoded, signature = token.split(".")
+    changed = f"{encoded}.{'A' if signature[0] != 'A' else 'B'}{signature[1:]}"
+
+    response = await client.post(
+        "/api/v1/aether/assistant",
+        headers=auth_headers,
+        json=_assistant_body(message="And invoices?", history_token=changed),
+    )
+    assert response.status_code == 400, response.text
+    assert isinstance(response.json()["detail"], dict), response.text
+    assert response.json()["detail"]["code"] == "CONVERSATION_EXPIRED"
+    assert sent == []
+
+
+async def test_used_up_token_budget_returns_daily_limit(
+    client, db_session, auth_headers, monkeypatch
+):
+    # The runtime row is shared by every test: remember it before _identity changes it.
+    async with AsyncSessionLocal() as session:
+        control = await session.get(AetherRuntimeControl, 1)
+        before = (control.enabled, control.daily_token_budget)
+    try:
+        user = await _identity(db_session)
+        await _clean(db_session, user.clinic_id, user.id)
+        sent = _use_real_size_limit(monkeypatch, {"result": "synthetic"})
+        async with AsyncSessionLocal() as session:
+            control = await session.get(AetherRuntimeControl, 1)
+            control.daily_token_budget = 10
+            await session.commit()
+
+        response = await client.post(
+            "/api/v1/aether/assistant",
+            headers=auth_headers,
+            json=_assistant_body(message="How do I open Billing?"),
+        )
+        assert response.status_code == 429, response.text
+        assert response.json()["detail"]["code"] == "ASSISTANT_DAILY_LIMIT"
+        assert sent == []
+    finally:
+        async with AsyncSessionLocal() as session:
+            control = await session.get(AetherRuntimeControl, 1)
+            control.enabled, control.daily_token_budget = before
+            await session.commit()
+
+
+async def test_name_of_therapist_from_another_home_clinic_is_not_sent(
+    client, db_session, auth_headers, monkeypatch
+):
+    user = await _identity(db_session)
+    await _clean(db_session, user.clinic_id, user.id)
+    sent = _use_real_size_limit(monkeypatch, {"result": "synthetic"})
+    home_clinic = Clinic(name=f"Aether Home Clinic {uuid4().hex[:6]}")
+    db_session.add(home_clinic)
+    await db_session.flush()
+    therapist = User(
+        id=uuid4(),
+        clinic_id=home_clinic.id,
+        email=f"aether-visiting-{uuid4().hex[:8]}@avtest.com",
+        password_hash="hash",
+        role=UserRole.THERAPIST,
+        first_name="Zubeidana",
+        last_name="Quillfeather",
+        is_active=True,
+    )
+    db_session.add(therapist)
+    await db_session.flush()
+    db_session.add(
+        Membership(user_id=therapist.id, clinic_id=user.clinic_id, role=UserRole.THERAPIST)
+    )
+    await db_session.commit()
+    home_clinic_id, therapist_id = home_clinic.id, therapist.id
+    try:
+        response = await client.post(
+            "/api/v1/aether/assistant",
+            headers=auth_headers,
+            json=_assistant_body(
+                message="Where do I see the calendar of Zubeidana Quillfeather?"
+            ),
+        )
+        assert response.status_code == 200, response.text
+        assert len(sent) == 1
+        body = sent[0].body.decode("utf-8")
+        assert "Zubeidana" not in body
+        assert "Quillfeather" not in body
+        assert "[redacted]" in body
+    finally:
+        await db_session.execute(delete(Membership).where(Membership.user_id == therapist_id))
+        await db_session.execute(delete(User).where(User.id == therapist_id))
+        await db_session.execute(delete(Clinic).where(Clinic.id == home_clinic_id))
+        await db_session.commit()
