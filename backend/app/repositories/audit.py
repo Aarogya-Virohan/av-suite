@@ -43,6 +43,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         end_date: datetime | None = None,
         offset: int = 0,
         limit: int = 100,
+        condition: ColumnElement[bool] | None = None,
     ) -> list[AuditLog]:
         """List audit log entries with entity_type, action, user_id, and date range filters."""
 
@@ -63,6 +64,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
 
         if end_date is not None:
             statement = statement.where(AuditLog.created_at <= end_date)
+
+        if condition is not None:
+            statement = statement.where(condition)
 
         statement = self._apply_clinic_scope(statement, clinic_id).order_by(AuditLog.created_at.desc()).offset(offset).limit(effective_limit)
         result = await self.session.scalars(statement)
@@ -110,15 +114,16 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         if end_date is not None:
             statement = statement.where(AuditLog.created_at <= end_date)
 
-        if search:
-            search_pattern = f"%{search.strip()}%"
+        term = search.strip() if search else ""
+        if term:
+            # autoescape: "%" and "_" are looked for as typed, they match nothing else.
             statement = statement.where(
                 or_(
-                    AuditLog.action.ilike(search_pattern),
-                    AuditLog.entity_type.ilike(search_pattern),
-                    cast(AuditLog.user_id, String).ilike(search_pattern),
-                    cast(AuditLog.entity_id, String).ilike(search_pattern),
-                    cast(AuditLog.details, String).ilike(search_pattern),
+                    AuditLog.action.icontains(term, autoescape=True),
+                    AuditLog.entity_type.icontains(term, autoescape=True),
+                    cast(AuditLog.user_id, String).icontains(term, autoescape=True),
+                    cast(AuditLog.entity_id, String).icontains(term, autoescape=True),
+                    cast(AuditLog.details, String).icontains(term, autoescape=True),
                 )
             )
 

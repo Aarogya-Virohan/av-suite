@@ -150,7 +150,7 @@ Each entry follows this structure:
 
 ---
 
-*Last updated: 2026-08-21 | Branch: feature/frontend-redesign-impl*
+*Last updated: 2026-12-31 (D-051 audit log) | Branch: fix/rest-1*
 *Add new entries at the bottom with incremented D-NNN index.*
 
 ---
@@ -638,6 +638,38 @@ Each entry follows this structure:
 
 ---
 
+## [D-050] Patient Fields Search the Whole Clinic on the Server (closes L-35)
+
+- **Date**: 2026-12-29
+- **Context**: Book Appointment and Create Invoice loaded 100 patients into a fixed list, so in a larger clinic some patients could not be chosen. The Exercise Library picker had the same limit (its own record: EL-D-028).
+- **Decision**:
+  - One field, `PatientSearchField`, in both forms. It searches `GET /patients` (20 rows, newest first) by name, phone or Patient ID, 250 ms after typing; the older request is cancelled. No backend change.
+  - A wrong patient must not be chosen by accident: nobody is chosen from rows that do not yet answer the text in the box; no row is marked until an arrow key is used; Enter chooses a marked row, or the only match of typed text; hovering never does.
+  - The first Escape closes the list, the next one the drawer. The chosen patient is kept whole, so the name stays when a later search does not list them.
+  - The list sits in the flow of the form, not floating, because the drawer body scrolls.
+- **Server rule kept**: digits match a phone number only from 7 digits on; fewer match the patient number or the name. The field says so when 3 to 6 digits find nothing.
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `frontend/crm/src/features/patients/components/` (`PatientSearchField.tsx`, `PatientSearchField.test.tsx`, `fakePatientServer.ts`), `features/appointments/components/AddAppointmentSlideOver.tsx`, `features/billing/components/CreateInvoiceSlideOver.tsx`
+
+---
+
+## [D-051] Audit Log: Four Filters, Screening Rows Only with the Right, People by Membership
+
+- **Date**: 2026-12-31
+- **Context**: The Audit Log opened on "key actions" with a switch "Show all activity". Nobody could ask "who did this, and when?" for one colleague, one day or one patient, and a colleague who had left could not be chosen. An admin without "See screening answers" still read the screening rows. Visits, treatment sessions and leads checked a person by `users.clinic_id` (the clinic the account was made in), so somebody working in two clinics was refused in the second one, and somebody removed from the first was still accepted there.
+- **Decision** (Onkar):
+  1. One list, newest first, four filters kept in the address: Who, When, What, Patient. The switch, "Only my actions" and the sort control are gone. When keeps the choice ("today"), not the dates; days are India days.
+  2. `GET /audit` takes `area`, `patient_id` and `include_opened`. Everything older keeps working, `view=key` too. Rows that only say a record was opened show under "Opened records" only.
+  3. A row whose action starts with `psychosocial.` needs `screening.view`, on `/audit`, `/audit-logs`, `/audit/{id}` and in every total. The check is the scope, not `require_capability`: a clinic without the Screening tool must still open its log.
+  4. `GET /audit/people` lists current members and everybody with a row, `is_member` from Membership. Who left shows as "Name (left)".
+  5. The patient's name comes with the rows (`meta.patient`). `GET /patients/{id}` is never called for it: that writes "opened the record".
+  6. Who can be put on a visit, a treatment session or a lead is decided by an active Membership of this clinic (`UserRepository.is_active_member`), as patient forms already did. On an edit only a changed person is checked, so records of a colleague who left stay editable.
+- **Consequences**: A new `entity_type` in the audit log needs a place in `AREA_ENTITIES`; a test reads the code and fails without one. No migration and no index: with 50,000 rows in one clinic every filter answers in under 100 ms (median).
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `backend/app/api/v1/audit.py`, `services/audit_views.py`, `repositories/audit.py`, `repositories/user.py`, `services/{appointment,treatment,lead,booking}.py`, `frontend/crm/src/features/audit/`, `features/settings/pageLayout.ts`, `app/(dashboard)/settings/page.tsx`, `features/patients/components/PatientSearchField.tsx`
+
+---
+
 ## Known Limitations and Deferred Questions
 > Keep this list current. Remove an item only when it is resolved, and note where.
 
@@ -677,7 +709,7 @@ Each entry follows this structure:
 | L-32 | `patient_service.py` never filtered `deleted_at` | Fixed 2026-10-17 in `integration/crm-merge` 8665504 (verified by running it): deleted patients are hidden from the list and search, and GET and PATCH by id return 404 | - |
 | L-33 | `GET /patients` had no status filter, so the Patients page filtered only the loaded page | Fixed 2026-10-17 in `integration/crm-merge` 8665504 (verified by running it): `?status=` on the API (invalid value returns 422); the Patients page sends it and resets to page 1 | - |
 | L-34 | Exercise Library: an account in several clinics picks the clinic at login, but there is no switcher after that (sign out to change) | Open; comes with the marketplace SSO phase | Frontend |
-| L-35 | Exercise Library loads at most 100 exercises and 100 patients per request (`page_size=100`), and the body part chips come from the first unfiltered load. Fine for today's library (13 exercises), wrong once it grows | Open; add paging or a body part list endpoint before the library passes 100 | Frontend + backend |
+| L-35 | Exercise Library loads at most 100 exercises and 100 patients per request (`page_size=100`), and the body part chips come from the first unfiltered load. Fine for today's library (13 exercises), wrong once it grows | Fixed 2026-12-29: exercises page through the whole library (EL-D-005); patient fields search on the server (D-050, EL-D-028) | Frontend + backend |
 | L-36 | Prescription PDF letterhead shows the clinic name with initials; the clinic logo and contact details are not printed (no clinic profile fields yet, see L-14) | Open | Frontend + Sparsh |
 | L-37 | "Therapist guidance" on a prescription is the fixed default text from the builder; there is no field to write it | Open, product decision | Onkar |
 | L-38 | Exercise images are cached in the server's memory only; the first PDF after a deploy downloads them again (parallel, 6 s cap). An image that fails prints "Image not available" | Accepted for now; move images into our own storage with the exercise image pipeline | Backend |

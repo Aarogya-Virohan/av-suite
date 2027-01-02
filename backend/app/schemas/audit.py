@@ -71,6 +71,14 @@ class AuditLogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AuditPerson(BaseModel):
+    """One choice of the "Who" filter."""
+
+    id: UUID
+    name: str
+    is_member: bool
+
+
 class AuditLogListResponse(BaseModel):
     """Schema representing a paginated list of audit logs."""
 

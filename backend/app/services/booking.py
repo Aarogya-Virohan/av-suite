@@ -17,13 +17,12 @@ from app.models.appointment import Appointment
 from app.models.booking import AppointmentRequest, RequestDocument
 from app.models.clinic import Clinic
 from app.models.document import PatientDocument
-from app.models.membership import Membership
 from app.models.patient import Patient
-from app.models.user import User
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.booking import AppointmentRequestRepository
 from app.repositories.clinic import ClinicRepository
 from app.repositories.patient import PatientRepository
+from app.repositories.user import UserRepository
 from app.services import booking_documents as files
 from app.services.audit import log_event_safely
 from app.services.clinic_status import is_clinic_active
@@ -271,6 +270,17 @@ class BookingService:
             limit=limit,
         )
 
+    async def count_requests(
+        self,
+        clinic_id: UUID,
+        *,
+        status: AppointmentRequestStatus | None = None,
+        search: str | None = None,
+    ) -> int:
+        """How many requests match the filters, over all pages."""
+
+        return await self.request_repository.count_requests(clinic_id=clinic_id, status=status, search=search)
+
     @staticmethod
     def _build_approval_message(
         patient_name: str, scheduled_at: datetime, patient_id: str = ""
@@ -291,16 +301,8 @@ class BookingService:
         # AUD-06: an appointment needs a real therapist of this clinic.
         if therapist_id is None:
             raise BookingValidationError("Select a therapist to book the visit.")
-        is_member = await self.request_repository.session.scalar(
-            select(Membership.id)
-            .join(User, User.id == Membership.user_id)
-            .where(
-                Membership.user_id == therapist_id,
-                Membership.clinic_id == clinic_id,
-                User.is_active.is_(True),
-            )
-        )
-        if is_member is None:
+        people = UserRepository(self.request_repository.session)
+        if not await people.is_active_member(therapist_id, clinic_id):
             raise BookingValidationError("Selected therapist is not an active member of this clinic.")
         return therapist_id
 

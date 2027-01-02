@@ -25,8 +25,9 @@ from app.models.posture_session import PostureSession
 from app.services.clinic_code import derive_clinic_code
 from app.services.document_numbers import POS, next_clinical_number
 from app.services.patient_number import format_patient_id
+from app.utils.phone import looks_like_phone_query, phone_match
 
-PATIENT_NOT_FOUND = "Patient not found or not in caller's clinic"
+PATIENT_NOT_FOUND = "This patient was not found in your clinic."
 REPORT_NOT_FOUND = "Report not found"
 
 def clinic_code(code: str | None, clinic_name: str | None = None) -> str:
@@ -91,24 +92,57 @@ async def get_clinic_patient(
     return patient
 
 
+# A Patient ID as people type it, the forms the CRM accepts (normalizePatientSearch
+# in frontend/crm/src/lib/patientNumber.ts): "#123"; a code of letters with or
+# without a separator ("SPC-000123", "spc12"); a code with a digit in it only
+# with a separator ("ASC2-000004", "asc2 4"). The code needs a letter, so a
+# phone number typed with a space ("90000 00001") is never read as an ID.
+_ID_FORMS = (
+    re.compile(r"#\s*([0-9]{1,18})"),
+    re.compile(r"#?\s*[A-Za-z]{1,6}\s*[-#]?\s*([0-9]{1,18})"),
+    re.compile(r"#?\s*(?=[0-9]*[A-Za-z])[A-Za-z0-9]{1,6}\s*[-#\s]\s*([0-9]{1,18})"),
+)
+
+
+def _typed_id_number(term: str, code: str | None) -> int | None:
+    """The display number when the term is a Patient ID, else None."""
+    for form in _ID_FORMS:
+        found = form.fullmatch(term)
+        if found:
+            return int(found.group(1))
+    # A clinic code may be digits only; then only this clinic's own full ID counts.
+    own = (code or "").strip()
+    if own.isdigit():
+        found = re.fullmatch(re.escape(own) + r"-([0-9]{6,18})", term)
+        if found:
+            return int(found.group(1))
+    return None
+
+
 async def search_clinic_patients(
     db: AsyncSession,
     clinic_id: uuid.UUID,
     term: str,
     limit: int = 20,
+    code: str | None = None,
 ) -> list[Patient]:
-    """Live patients of the clinic whose name or CRM ID matches the term."""
+    """Live patients of the clinic whose name, phone or CRM ID matches the term.
+
+    Same rules as the CRM's patient search (patient_service.search_patients).
+    """
     query = select(Patient).where(Patient.clinic_id == clinic_id, Patient.deleted_at.is_(None))
     term = (term or "").strip()
     if term:
-        # "SPC-000123", "ASC2-000123" (codes can hold digits), "#123" or "123" all find
-        # CRM ID 123; anything else is a name.
-        digits = re.fullmatch(
-            r"\s*#?\s*(?:[A-Za-z0-9]{1,6}\s*[-#\s]\s*|[A-Za-z]{1,6})?(\d{1,18})\s*", term
-        )
-        matches = [Patient.full_name.ilike(f"%{term}%")]
-        if digits:
-            matches.append(Patient.display_number == int(digits.group(1)))
+        matches = [Patient.full_name.icontains(term, autoescape=True)]
+        number = _typed_id_number(term, code)
+        if looks_like_phone_query(term):
+            plain_digits = term.isascii() and term.isdecimal()
+            if not plain_digits or len(term) >= 7:
+                matches.append(phone_match(Patient.phone, term))
+            if plain_digits and len(term) <= 18:
+                number = int(term)
+        if number is not None:
+            matches.append(Patient.display_number == number)
         query = query.where(or_(*matches))
     query = query.order_by(Patient.first_name, Patient.last_name, Patient.display_number).limit(limit)
     return list((await db.execute(query)).scalars().all())
@@ -166,11 +200,16 @@ async def save_report(
 
 
 async def get_saved_report(db: AsyncSession, clinic_id: uuid.UUID, report_id: str) -> PostureSession:
+    # A removed patient's reports are not found, like the patient; they are kept
+    # and open again after a restore (BT-D12).
     row = (
         await db.execute(
-            select(PostureSession).where(
+            select(PostureSession)
+            .join(Patient, Patient.id == PostureSession.patient_id)
+            .where(
                 PostureSession.clinic_id == clinic_id,
                 PostureSession.report_id == report_id,
+                Patient.deleted_at.is_(None),
                 PostureSession.report_json.is_not(None),
             )
         )

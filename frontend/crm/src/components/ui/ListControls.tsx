@@ -124,6 +124,7 @@ export function FilterSelect({
   options,
   allLabel,
   onChange,
+  wide = false,
 }: {
   label: string;
   value: string;
@@ -131,9 +132,11 @@ export function FilterSelect({
   /** Text of the "no filter" choice, e.g. "All statuses". */
   allLabel: string;
   onChange: (value: string) => void;
+  /** For choices too long for the usual width. */
+  wide?: boolean;
 }) {
   return (
-    <Field label={label} className="sm:w-44">
+    <Field label={label} className={wide ? 'col-span-2 sm:w-64' : 'sm:w-44'}>
       <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={cn(control, 'cursor-pointer')}>
         <option value="">{allLabel}</option>
         {options.map((o) => (

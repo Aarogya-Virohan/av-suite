@@ -8,6 +8,8 @@ import type {
 } from "@/types/posture"
 import type { CaptureLevel } from "@/lib/tilt"
 import { handlePasswordChangeRequired, permissionSafeMessage } from "./api-errors"
+import { IDEMPOTENCY_HEADER, answerLeavesOpen, joinSame, startSave } from "./api-errors-once"
+import { rememberPageOwner } from "./hub"
 import { SUSPENDED_CODE, reportSuspended } from "@/lib/suspended"
 import { documentFileName, filenameFromDisposition } from "@/lib/download-name"
 import { pdfRequestBody } from "@/lib/pdf-request"
@@ -147,6 +149,8 @@ async function toApiError(response: Response, fallback?: string): Promise<ApiErr
   // Plain words for the two ways a signed-in clinician can be refused.
   if (response.status === 403 && code !== "PRODUCT_NOT_ENTITLED" && message?.includes("posture.create")) {
     message = "Your account is not allowed to use Posture Analysis. Ask your admin for access."
+  } else if (response.status === 403 && message?.includes("patients.view")) {
+    message = "You do not have access to patients. Ask your admin for access."
   } else {
     // Tool not enabled for the clinic, or a raw capability key: plain words only.
     message = permissionSafeMessage(response.status, message, code)
@@ -204,9 +208,28 @@ function reauthenticate(): Promise<boolean> {
 async function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers)
   const token = getToken()
-  if (token) headers.set("Authorization", `Bearer ${token}`)
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`)
+    rememberPageOwner(token)
+  }
+  // BT-B5, BT-B6: a double click is sent once, a repeated save carries the key of the first one.
+  const method = init.method ?? "GET"
+  const text = init.body === undefined || init.body === null ? "" : typeof init.body === "string" ? init.body : null
   try {
-    return await fetch(`${API}${path}`, { ...init, headers })
+    const response = await joinSame(method, path, text, token, async () => {
+      const save = startSave(method, path, text, token)
+      if (save) headers.set(IDEMPOTENCY_HEADER, save.key)
+      try {
+        const answer = await fetch(`${API}${path}`, { ...init, headers })
+        if (save && (await answerLeavesOpen(answer))) save.lost()
+        return answer
+      } catch (err) {
+        save?.lost()
+        throw err
+      }
+    })
+    // An answer can be read once; two joined callers each need their own. Reads are never joined.
+    return method === "GET" ? response : response.clone()
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err
     throw networkError()
@@ -251,7 +274,8 @@ export async function login(email: string, password: string, clinicId?: string):
 
 export interface Me {
   user: { first_name?: string | null; last_name?: string | null; email: string; role?: string }
-  clinic: { id: string; name: string } | null
+  /** code: the clinic code in front of a Patient ID, for example "ASC". */
+  clinic: { id: string; name: string; code?: string | null } | null
   capabilities?: Record<string, string>
 }
 

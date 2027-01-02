@@ -229,10 +229,11 @@ limit for buttons.
 
 ### PDF documents (`pdf.json`)
 
-The exercise prescription and the posture report are written in the patient's language. All numbers, dates and phone numbers stay in digits 0-9 in every language. Only the fixed labels are here; exercise names, descriptions and clinic notes stay as the clinic wrote them.
+The exercise prescription and the posture report are written in the patient's language. All numbers, dates and phone numbers stay in digits 0-9 in every language. Only the fixed labels are here. Names and instructions of the library exercises come from the table `exercise_translations` (EL-D-023); without a translation there they print in English. A clinic's own exercises and its notes stay as the clinic wrote them. The one exception is the starting note the app fills in for a new prescription (`rx.defaultGuidance`): left untouched, it prints in the patient's language.
 
 * `rx.title`: Exercise prescription PDF. English: "Home Exercise Programme"
 * `rx.guidance`: Exercise prescription PDF. English: "Therapist guidance"
+* `rx.defaultGuidance`: The starting therapist note of the exercise prescription, printed when it is left unchanged. English: "Please follow sets and reps instructions carefully. Reach out if you feel acute discomfort."
 * `rx.safety`: Exercise prescription PDF. English: "Safety"
 * `rx.sets`: Exercise prescription PDF. English: "Sets"
 * `rx.reps`: Exercise prescription PDF. English: "Reps"
@@ -354,6 +355,35 @@ The exercise prescription and the posture report are written in the patient's la
 * `pos.sum.notMeasured`: Summary line under each view of the posture report PDF. (**Sensitive**) English: "Not measured: {names}."
 * `pos.sum.separator`: Separator between measurement names in the summary line, with its space. English: ", "
 * `pos.range.review`: Normal range cell of the posture report PDF table when the band is under review. Keep it short, the column is narrow. English: "Under review"
+* `rx.part.general`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "General"
+* `rx.part.wholeBody`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Whole body"
+* `rx.part.shoulder`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Shoulder"
+* `rx.part.hip`: Body part or group under the exercise name in the prescription PDF. The joint, not the waist. Keep it short. English: "Hip"
+* `rx.part.hand`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Hand"
+* `rx.part.lowerBack`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Lower Back"
+* `rx.part.knee`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Knee"
+* `rx.part.balanceGait`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Balance & Gait"
+* `rx.part.ankleFoot`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Ankle & Foot"
+* `rx.part.neck`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Neck"
+* `rx.part.thoracic`: Body part or group under the exercise name in the prescription PDF. The upper and middle back. Keep it short. English: "Thoracic"
+* `rx.part.pelvis`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Pelvis"
+* `rx.part.elbow`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Elbow"
+* `rx.part.cardiopulmonary`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Cardiopulmonary"
+* `rx.part.neuro`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Neuro"
+* `rx.part.sports`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Sports"
+* `rx.part.jaw`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Jaw"
+* `rx.part.vestibular`: Body part or group under the exercise name in the prescription PDF. Balance organ of the inner ear, in words a patient knows. Keep it short. English: "Vestibular"
+* `rx.part.respiratory`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Respiratory"
+* `rx.part.generalStrength`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "General Strength"
+* `rx.part.paediatric`: Body part or group under the exercise name in the prescription PDF. Exercises for children. Keep it short. English: "Paediatric"
+* `rx.part.mobilityFlexibility`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Mobility & Flexibility"
+* `rx.part.olderAdult`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Older Adult"
+* `rx.part.postOpRehab`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Post-op Rehab"
+* `rx.part.upperBack`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Upper Back"
+* `rx.part.arms`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Arms"
+* `rx.part.face`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Face"
+* `rx.part.legs`: Body part or group under the exercise name in the prescription PDF. Keep it short. English: "Legs"
+* `rx.autoTranslated`: Small line at the end of the prescription PDF when a translated exercise is printed. Never write that a person checked or approved the texts. (**Sensitive**) English: "Exercise texts were translated automatically. If something is unclear, ask your physiotherapist."
 
 ### Patient form (`booking.json`)
 

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select
 
@@ -12,14 +13,17 @@ from app.services.invoice_pdf import (
     InvoiceLine,
     ReceiptPayment,
     document_number,
+    money,
     render_invoice_pdf,
 )
 from app.enums.billing import InvoiceStatus, PaymentMethod, PaymentStatus
 from app.enums.package import PackageStatus
 from app.models.billing import Invoice, Package, PatientPackage, Payment
-from app.services.document_numbers import INV, RCP, next_financial_number
+from app.core.timezone import clinic_today
+from app.services.document_numbers import IST, INV, RCP, next_financial_number
 from app.services.download_names import document_disposition
 from app.models.clinic import Clinic
+from app.models.clinic_fee_item import ClinicFeeItem
 from app.services.usage_events import record_usage
 from app.repositories.appointment import AppointmentRepository
 from app.repositories.billing import (
@@ -31,7 +35,9 @@ from app.repositories.billing import (
 )
 from app.repositories.patient import PatientRepository
 from app.schemas.billing import (
+    MONEY_MAX,
     InvoiceCreate,
+    InvoiceItemCreate,
     InvoiceUpdate,
     PackageCreate,
     PackageUpdate,
@@ -63,8 +69,23 @@ class BillingConflictError(Exception):
     """Raised when a billing action conflicts with the resource's current state."""
 
 
+class BillingChangedElsewhereError(Exception):
+    """Raised when the row changed after the form that is being saved was opened."""
+
+
 class BillingDiscountPermissionError(Exception):
     """Raised when a discount above the D-041 limit needs the extra permission."""
+
+
+def _india_day(value: datetime) -> date:
+    """The day of a payment or an invoice in India; without a time zone it is UTC, as stored."""
+
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    try:
+        return value.astimezone(IST).date()
+    except OverflowError:  # the last hours of year 9999
+        return value.date()
 
 
 def _discount_over_limit(
@@ -91,6 +112,55 @@ def _validated_discount_reason(
             "discount_reason is required for discounts greater than 20%."
         )
     return normalized or None
+
+
+def _paise(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _checked_line(line: dict[str, object]) -> InvoiceItemCreate:
+    """One entry of the older `line_items` input, held to the same rules as `items`."""
+
+    try:
+        return InvoiceItemCreate(
+            description=str(line.get("description", "Line item") or ""),
+            quantity=line.get("quantity", 1),
+            unit_price=line.get("unit_price", line.get("amount", "0.00")),
+        )
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        field = first["loc"][0] if first["loc"] else ""
+        if first["type"] == "value_error":
+            message = first["msg"].removeprefix("Value error, ")
+        elif field == "quantity":
+            message = "The quantity of every invoice line must be a whole number from 1."
+        else:
+            message = "The price of every invoice line must be a number and not below 0."
+        raise BillingPayloadValidationError(message) from exc
+
+
+def _check_amount_fits(*amounts: Decimal) -> None:
+    if any(amount > MONEY_MAX for amount in amounts):
+        raise BillingPayloadValidationError(
+            f"The invoice amount is too large. The highest possible amount is {money(MONEY_MAX)}."
+        )
+
+
+def _status_from_payments(
+    total: Decimal, paid: Decimal, wanted: InvoiceStatus
+) -> InvoiceStatus:
+    """The status an open invoice has with this total and this much paid.
+
+    A total of 0 has nothing left to pay, so it counts as paid (BT-D3).
+    """
+
+    if paid >= total:
+        return InvoiceStatus.PAID
+    if paid > Decimal("0.00"):
+        return wanted if wanted == InvoiceStatus.OVERDUE else InvoiceStatus.PARTIAL
+    if wanted in (InvoiceStatus.PAID, InvoiceStatus.PARTIAL):
+        return InvoiceStatus.UNPAID
+    return wanted
 
 
 class BillingService:
@@ -136,15 +206,25 @@ class BillingService:
         await self.package_repository.session.commit()
         return package
 
-    async def get_package(self, clinic_id: UUID, package_id: UUID) -> Package:
-        """Retrieve a package from the catalogue ensuring clinic isolation."""
+    async def get_package(
+        self, clinic_id: UUID, package_id: UUID, *, for_update: bool = False
+    ) -> Package:
+        """Retrieve a clinic-scoped package; for_update locks its row until the commit."""
 
-        package = await self.package_repository.get_by_id(
-            package_id, clinic_id=clinic_id
-        )
+        if for_update:
+            package = await self.package_repository.session.scalar(
+                select(Package)
+                .where(Package.id == package_id, Package.clinic_id == clinic_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        else:
+            package = await self.package_repository.get_by_id(
+                package_id, clinic_id=clinic_id
+            )
         if package is None:
             raise BillingNotFoundError(
-                f"Package '{package_id}' not found for clinic '{clinic_id}'."
+                "This package was not found. It may have been removed."
             )
         return package
 
@@ -172,6 +252,11 @@ class BillingService:
 
         package = await self.get_package(clinic_id, package_id)
         update_data = payload.model_dump(exclude_unset=True)
+        expected = update_data.pop("expected_updated_at", None)
+        if expected is not None:
+            await self.package_repository.session.refresh(package, with_for_update=True)
+            if expected != package.updated_at:
+                raise BillingChangedElsewhereError()
         if not update_data:
             return package
         updated = await self.package_repository.update(package, update_data)
@@ -181,7 +266,7 @@ class BillingService:
     async def delete_package(self, clinic_id: UUID, package_id: UUID) -> None:
         """Delete a package from the catalogue for the clinic."""
 
-        package = await self.get_package(clinic_id, package_id)
+        package = await self.get_package(clinic_id, package_id, for_update=True)
         await self.package_repository.delete(package)
         await self.package_repository.session.commit()
 
@@ -197,7 +282,7 @@ class BillingService:
         )
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if payload.package_id is not None:
@@ -206,7 +291,7 @@ class BillingService:
             )
             if catalog_package is None:
                 raise BillingValidationError(
-                    f"Catalogue package '{payload.package_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This package was not found. It may have been removed."
                 )
 
         package_data = payload.model_dump()
@@ -232,7 +317,7 @@ class BillingService:
         )
         if package is None:
             raise BillingNotFoundError(
-                f"Patient package '{patient_package_id}' not found for clinic '{clinic_id}'."
+                "This package of the patient was not found. It may have been removed."
             )
         return package
 
@@ -268,7 +353,7 @@ class BillingService:
         if payload.completed_sessions is not None:
             if payload.completed_sessions > package.total_sessions:
                 raise BillingValidationError(
-                    f"Completed sessions ({payload.completed_sessions}) cannot exceed total sessions ({package.total_sessions})."
+                    f"The package has {package.total_sessions} sessions, so {payload.completed_sessions} cannot be completed."
                 )
             if payload.completed_sessions == package.total_sessions:
                 update_data["status"] = PackageStatus.COMPLETED
@@ -301,12 +386,18 @@ class BillingService:
     ) -> Invoice:
         """Create a clinic-scoped invoice with line items, calculating subtotal and total."""
 
+        # The invoice number follows the issue date, so a date in the future
+        # took a number of the next financial year (as for payments, LIVE-B4).
+        if _india_day(payload.issue_date) > clinic_today():
+            raise BillingPayloadValidationError(
+                "The issue date cannot be in the future. Choose today or an earlier day."
+            )
         patient = await self.patient_repository.get_by_patient_id(
             payload.patient_id, clinic_id=clinic_id
         )
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if payload.appointment_id is not None:
@@ -315,7 +406,7 @@ class BillingService:
             )
             if appointment is None:
                 raise BillingValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This appointment was not found. It may have been removed."
                 )
 
         subtotal = Decimal("0.00")
@@ -346,19 +437,24 @@ class BillingService:
         elif payload.line_items:
             json_line_items = list(payload.line_items)
             for li in payload.line_items:
-                qty = int(li.get("quantity", 1))
-                price = Decimal(str(li.get("unit_price", li.get("amount", "0.00"))))
-                item_total = Decimal(qty) * price
+                item = _checked_line(li)
+                item_total = Decimal(item.quantity) * item.unit_price
                 subtotal += item_total
                 items_data.append(
                     {
                         "clinic_id": clinic_id,
-                        "description": str(li.get("description", "Line item")),
-                        "quantity": qty,
-                        "unit_price": price,
+                        "description": item.description,
+                        "quantity": item.quantity,
+                        "unit_price": item.unit_price,
                         "total_price": item_total,
                     }
                 )
+        _check_amount_fits(*(row["total_price"] for row in items_data), subtotal)
+        await self._check_fixed_fees(
+            clinic_id,
+            [(item.fee_item_id, item.description, item.unit_price) for item in payload.items]
+            or [(None, row["description"], row["unit_price"]) for row in items_data],
+        )
 
         discount_amount = payload.discount_amount
         tax_amount = payload.tax_amount
@@ -373,14 +469,19 @@ class BillingService:
             if "tax_amount" in payload.model_fields_set and abs(tax_amount - expected_tax) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("tax_amount does not match tax_percent.")
             tax_amount = expected_tax
+        # The 20% rule below looks at the discount as sent; what is stored is in
+        # whole paise, so that the total always matches its parts.
+        sent_discount = discount_amount
+        discount_amount, tax_amount = _paise(discount_amount), _paise(tax_amount)
         total_amount = subtotal - discount_amount + tax_amount
         if total_amount < Decimal("0.00"):
             raise BillingValidationError("Total invoice amount cannot be negative.")
+        _check_amount_fits(tax_amount, total_amount)
 
-        if not allow_large_discount and _discount_over_limit(subtotal, discount_amount, payload.discount_percent):
+        if not allow_large_discount and _discount_over_limit(subtotal, sent_discount, payload.discount_percent):
             raise BillingDiscountPermissionError()
         discount_reason = _validated_discount_reason(
-            subtotal, discount_amount, payload.discount_percent, payload.discount_reason
+            subtotal, sent_discount, payload.discount_percent, payload.discount_reason
         )
 
         invoice_data = payload.model_dump(
@@ -397,7 +498,9 @@ class BillingService:
                 "subtotal": subtotal,
                 "total_amount": total_amount,
                 "paid_amount": Decimal("0.00"),
-                "status": InvoiceStatus.ISSUED,
+                "status": _status_from_payments(
+                    total_amount, Decimal("0.00"), InvoiceStatus.ISSUED
+                ),
                 "line_items": json_line_items,
             }
         )
@@ -451,15 +554,48 @@ class BillingService:
         await self.invoice_repository.session.commit()
         return loaded_invoice
 
-    async def get_invoice(self, clinic_id: UUID, invoice_id: UUID) -> Invoice:
-        """Retrieve a clinic-scoped invoice."""
+    async def _check_fixed_fees(
+        self, clinic_id: UUID, lines: list[tuple[UUID | None, str, Decimal]]
+    ) -> None:
+        """Refuse another price for a fee whose price is fixed in the fee list (BT-D11).
 
+        A line belongs to a fee by the id the form sends, else by its text.
+        """
+
+        def key(name: str) -> str:
+            return " ".join(name.split()).casefold()
+
+        fees = list(await self.invoice_repository.session.scalars(
+            select(ClinicFeeItem).where(
+                ClinicFeeItem.clinic_id == clinic_id, ClinicFeeItem.active.is_(True)
+            )
+        ))
+        if all(fee.price_editable for fee in fees):
+            return
+        for fee_id, description, price in lines:
+            matches = [fee for fee in fees if fee.id == fee_id] or [
+                fee for fee in fees if key(fee.name) == key(description)
+            ]
+            # Two entries can share a name: one that fits is enough.
+            if matches and not any(fee.price_editable or fee.default_price == price for fee in matches):
+                fee = matches[0]
+                raise BillingPayloadValidationError(
+                    f'The price of "{fee.name}" is fixed at {money(fee.default_price)} in the fee list. '
+                    "Remove this line and add it again from the fee list."
+                )
+
+    async def get_invoice(
+        self, clinic_id: UUID, invoice_id: UUID, *, for_update: bool = False
+    ) -> Invoice:
+        """Retrieve a clinic-scoped invoice; for_update locks its row until the commit."""
+
+        lock = {"for_update": True} if for_update else {}
         invoice = await self.invoice_repository.get_by_id_with_items(
-            invoice_id, clinic_id=clinic_id
+            invoice_id, clinic_id=clinic_id, **lock
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
             )
         return invoice
 
@@ -469,6 +605,7 @@ class BillingService:
         *,
         patient_id: UUID | None = None,
         status: InvoiceStatus | None = None,
+        also_status: InvoiceStatus | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
@@ -483,6 +620,7 @@ class BillingService:
             clinic_id=clinic_id,
             patient_id=patient_id,
             status=status,
+            also_status=also_status,
             start_date=start_date,
             end_date=end_date,
             search=search,
@@ -500,9 +638,10 @@ class BillingService:
         *,
         allow_large_discount: bool = True,
     ) -> Invoice:
-        """Update an invoice for the clinic."""
+        """Update an invoice for the clinic. The payments on it decide what may change (BT-B4)."""
 
-        invoice = await self.get_invoice(clinic_id, invoice_id)
+        # Locked: a payment, a cancel or another change at the same moment waits.
+        invoice = await self.get_invoice(clinic_id, invoice_id, for_update=True)
         update_data = payload.model_dump(exclude_unset=True)
         # Keys the caller actually sent. update_data gains derived keys below
         # (discount_amount from a stored percent), so decisions about what the
@@ -515,6 +654,17 @@ class BillingService:
             # Only drafts can be deleted; moving an issued invoice back to
             # draft would reopen that path for paid or cancelled invoices.
             raise BillingConflictError("An issued invoice cannot be moved back to draft.")
+        wanted_status = update_data.get("status")
+        if wanted_status is not None and invoice.status == InvoiceStatus.CANCELLED:
+            raise BillingConflictError(
+                "This invoice is already cancelled."
+                if wanted_status == InvoiceStatus.CANCELLED
+                else "A cancelled invoice cannot be opened again. Create a new invoice."
+            )
+        if wanted_status == InvoiceStatus.CANCELLED and invoice.paid_amount > Decimal("0.00"):
+            raise BillingConflictError(
+                "Money has been received on this invoice. Void the payments first, then cancel it."
+            )
         if "cancel_reason" in update_data and update_data["cancel_reason"] is not None:
             update_data["cancel_reason"] = update_data["cancel_reason"].strip() or None
 
@@ -522,13 +672,16 @@ class BillingService:
         tax_percent = update_data.get("tax_percent", invoice.tax_percent)
         discount_amount = update_data.get("discount_amount", invoice.discount_amount)
         tax_amount = update_data.get("tax_amount", invoice.tax_amount)
-        if discount_percent is not None:
+        # Amounts are worked out again only when this request sends one of them.
+        # Notes or a cancel must not touch the stored amounts of an old invoice.
+        amounts_sent = bool(sent & {"discount_amount", "discount_percent", "tax_amount", "tax_percent"})
+        if amounts_sent and discount_percent is not None:
             expected = (invoice.subtotal * discount_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if "discount_amount" in update_data and abs(discount_amount - expected) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("discount_amount does not match discount_percent.")
             discount_amount = expected
             update_data["discount_amount"] = expected
-        if tax_percent is not None:
+        if amounts_sent and tax_percent is not None:
             expected = ((invoice.subtotal - discount_amount) * tax_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if "tax_amount" in update_data and abs(tax_amount - expected) > AMOUNT_ROUNDING_TOLERANCE:
                 raise BillingPayloadValidationError("tax_amount does not match tax_percent.")
@@ -549,8 +702,32 @@ class BillingService:
                 discount_percent,
                 update_data.get("discount_reason", invoice.discount_reason),
             )
-        if any(k in update_data for k in ("discount_amount", "tax_amount", "discount_percent", "tax_percent")):
-            update_data["total_amount"] = invoice.subtotal - discount_amount + tax_amount
+        total_amount = invoice.total_amount
+        if amounts_sent:
+            update_data["discount_amount"] = _paise(discount_amount)
+            update_data["tax_amount"] = _paise(tax_amount)
+            total_amount = invoice.subtotal - update_data["discount_amount"] + update_data["tax_amount"]
+            update_data["total_amount"] = total_amount
+            if total_amount < Decimal("0.00"):
+                raise BillingValidationError("Total invoice amount cannot be negative.")
+            _check_amount_fits(tax_amount, total_amount)
+            if total_amount < invoice.paid_amount and total_amount < invoice.total_amount:
+                raise BillingConflictError(
+                    f"{money(invoice.paid_amount)} is already paid on this invoice, so the total "
+                    "cannot be lower than that. Void a payment first."
+                )
+        status_changes = wanted_status is not None and wanted_status != invoice.status
+        if (status_changes or total_amount != invoice.total_amount) and (
+            wanted_status or invoice.status
+        ) not in (InvoiceStatus.CANCELLED, InvoiceStatus.DRAFT):
+            settled = _status_from_payments(
+                total_amount, invoice.paid_amount, wanted_status or invoice.status
+            )
+            if status_changes and settled != wanted_status:
+                raise BillingConflictError(
+                    "The status follows the payments. Record or void a payment to change it."
+                )
+            update_data["status"] = settled
 
         if payload.appointment_id is not None:
             appointment = await self.appointment_repository.get_by_id(
@@ -558,7 +735,7 @@ class BillingService:
             )
             if appointment is None:
                 raise BillingValidationError(
-                    f"Appointment '{payload.appointment_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                    "This appointment was not found. It may have been removed."
                 )
 
         if not update_data:
@@ -604,12 +781,27 @@ class BillingService:
     async def record_payment(self, clinic_id: UUID, payload: PaymentCreate, user_id: UUID | None = None) -> Payment:
         """Record a payment against an invoice and update invoice status."""
 
+        # LIVE-B4: the receipt number follows the payment date, so a date in
+        # the future took a number of the next financial year.
+        if _india_day(payload.payment_date) > clinic_today():
+            raise BillingPayloadValidationError(
+                "The payment date cannot be in the future. Choose today or an earlier day."
+            )
         invoice = await self.invoice_repository.get_by_id_with_items(
             payload.invoice_id, clinic_id=clinic_id, for_update=True
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{payload.invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
+            )
+        # Read under the row lock, so an invoice cancelled a moment ago counts.
+        if invoice.status == InvoiceStatus.CANCELLED:
+            raise BillingConflictError(
+                "This invoice is cancelled, so it cannot take a payment."
+            )
+        if invoice.status == InvoiceStatus.DRAFT:
+            raise BillingConflictError(
+                "This invoice is still a draft, so it cannot take a payment."
             )
         patient = await self.patient_repository.get_by_patient_id(
             payload.patient_id, clinic_id=clinic_id
@@ -617,18 +809,18 @@ class BillingService:
 
         if patient is None:
             raise BillingValidationError(
-                f"Patient '{payload.patient_id}' does not exist or does not belong to clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         if invoice.patient_id != payload.patient_id:
             raise BillingValidationError(
-                f"Invoice '{payload.invoice_id}' belongs to patient '{invoice.patient_id}', not '{payload.patient_id}'."
+                "This invoice belongs to another patient."
             )
 
         remaining_balance = invoice.total_amount - invoice.paid_amount
         if payload.amount > remaining_balance:
             raise BillingValidationError(
-                f"Payment amount ({payload.amount}) exceeds the remaining invoice balance ({remaining_balance})."
+                f"The amount is more than the balance of this invoice ({money(remaining_balance)})."
             )
 
         payment_data = payload.model_dump()
@@ -677,7 +869,7 @@ class BillingService:
         )
         if payment is None:
             raise BillingNotFoundError(
-                f"Payment '{payment_id}' not found for clinic '{clinic_id}'."
+                "This payment was not found."
             )
         return payment
 
@@ -728,18 +920,22 @@ class BillingService:
             select(Payment)
             .where(Payment.id == payment_id, Payment.clinic_id == clinic_id)
             .with_for_update()
+            # The route has read this payment before the lock. Without this the
+            # session keeps that old copy and a second void at the same moment
+            # still sees "completed" (BT-D4).
+            .execution_options(populate_existing=True)
         )
         payment = await self.payment_repository.session.scalar(payment_statement)
         if payment is None:
             raise BillingNotFoundError(
-                f"Payment '{payment_id}' not found for clinic '{clinic_id}'."
+                "This payment was not found."
             )
         invoice = await self.invoice_repository.get_by_id_with_items(
             payment.invoice_id, clinic_id=clinic_id, for_update=True
         )
         if invoice is None:
             raise BillingNotFoundError(
-                f"Invoice '{payment.invoice_id}' not found for clinic '{clinic_id}'."
+                "This invoice was not found."
             )
         if payment.status == PaymentStatus.VOIDED:
             raise BillingConflictError("Payment has already been voided.")
@@ -764,7 +960,7 @@ class BillingService:
         else:
             recalculated_status = (
                 InvoiceStatus.PAID
-                if recalculated_paid >= invoice.total_amount and invoice.total_amount > 0
+                if recalculated_paid >= invoice.total_amount
                 else InvoiceStatus.PARTIAL
                 if recalculated_paid > 0
                 else InvoiceStatus.UNPAID
@@ -845,7 +1041,7 @@ class BillingService:
             match = [i for i, p in enumerate(receipt_rows) if p.id == payment_id]
             if not match:
                 raise BillingNotFoundError(
-                    f"Payment '{payment_id}' not found on invoice '{invoice_id}'."
+                    "This payment was not found on this invoice."
                 )
             selected = payments[match[0]]
         return InvoiceDoc(
@@ -924,7 +1120,7 @@ class BillingService:
         )
         if patient is None:
             raise BillingNotFoundError(
-                f"Patient '{invoice.patient_id}' not found for clinic '{clinic_id}'."
+                "This patient was not found. It may have been removed."
             )
 
         # The route is /api/v1/invoices/..., not /api/v1/billing/... (L-41).
@@ -954,19 +1150,6 @@ class BillingService:
     ) -> Decimal:
         """Calculate total outstanding unpaid balance for a patient or clinic."""
 
-        invoices = await self.invoice_repository.list_invoices(
-            clinic_id=clinic_id,
-            patient_id=patient_id,
+        return await self.invoice_repository.sum_outstanding(
+            clinic_id=clinic_id, patient_id=patient_id
         )
-        total_outstanding = Decimal("0.00")
-        for inv in invoices:
-            if inv.status in (
-                InvoiceStatus.ISSUED,
-                InvoiceStatus.UNPAID,
-                InvoiceStatus.PARTIAL,
-                InvoiceStatus.OVERDUE,
-            ):
-                outstanding = inv.total_amount - inv.paid_amount
-                if outstanding > Decimal("0.00"):
-                    total_outstanding += outstanding
-        return total_outstanding

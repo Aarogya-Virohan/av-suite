@@ -318,7 +318,7 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 - **Context**: Roadmap row 3.41. A physiotherapist opens "Ready lists" next to the prescription, searches a condition, picks a phase and fills a new prescription with its exercises and dose. The lists are written in another lane; this change brings none.
 - **Decision**:
   - Revision `condlist20261224` (after `toolprice20261223`): table `av_conditions` (row level security on, no policy) and nullable columns on `exercise_templates`: `condition_id`, `phase_order`, `phase_name`, `timing`, `goals`, `start_when`, `move_on_when`, `precautions`. A phase is a template row with `condition_id`; a check keeps its `clinic_id` NULL and its order and name set. Existing rows are not changed.
-  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec.
+  - A phase is not a template: GET, PUT and DELETE /exercise-templates never find one (404). The clinics' own templates stay hidden in the app, as since 14 Dec (back as "Saved lists" since EL-D-027).
   - API, both with `exercises.view` and read only: `GET /condition-lists` (active conditions, phases and the number of exercises, nothing more) and `GET /condition-lists/{key}` (phases with exercises in the shape of the templates API, photos of the caller's clinic only). HIDDEN exercises are left out and counted (`left_out`). An exercise row that is really deleted also leaves the phase and is not counted; global exercises are hidden, never deleted (EL-D-018).
   - Loader `app/scripts/load_condition_lists.py`: target check of `scripts/safety.py`, dry run by default, `--apply` only with `--only`. Files are checked first and all problems are printed together; one problem and nothing is written. Same version = no change (it says so when the file is different), higher version = the phases are replaced in one transaction, lower version = refused. `--retire` hides a list; a higher version brings it back. Format: `app/scripts/condition_lists/README.md`.
   - Stricter than the templates API: a home exercise needs sets, reps and frequency in the file, `frequency` is one of the six translated ones, `red_flags` is needed, a note has at most 500 characters (the field in the app), and an unknown field stops the load.
@@ -346,12 +346,118 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 
 ---
 
+## [EL-D-023] Exercise texts in the patient's language on the prescription PDF
+
+- **Date**: 2026-12-25
+- **Context**: A patient with another preferred language gets the prescription PDF in that language, but exercise names, instructions and body parts were still English. A wrong instruction can hurt a patient, so in every doubt the English prints.
+- **Decision**:
+  - Revision `exttr20261225` (after `elfix20261224`): table `exercise_translations` (row level security on, no policy), one row per exercise and language. It starts empty. The app only reads it and never calls an AI service.
+  - `source_hash` is the sha256 of the English title and description, by one function (`app/services/exercise_text_hash.py`, standard library only) that the PDF, the loader and the translation tool share. An empty description and a missing one are the same.
+  - PDF, any language but English: one query for the global exercises of the prescription. A translation prints only when its `source_hash` fits today's English text and it has instructions whenever the English has them; when the English has none, only the name is used. Everything else prints in English. So a corrected English text switches its old translations off by itself.
+  - The translated name stands first, the English name small below it (also in the in-clinic row), left out when both are the same. The photo line has the translated name only.
+  - Body parts are fixed labels (`rx.part.*`, 27 values of the library and "General") in all 18 languages. An unknown value prints as stored.
+  - A clinic's own exercise prints as written: name, instructions and the body part the clinic gave it.
+  - With at least one translated exercise, one small line closes the PDF: "Exercise texts were translated automatically. If something is unclear, ask your physiotherapist." It never says that a person checked the texts.
+  - An error while the translations are read is logged with its kind only. The read runs in a savepoint, so English prints and the PDF is saved.
+  - An English PDF keeps its HTML byte for byte and makes no query. With an empty table the only change in other languages is the body part.
+  - Three cards still fit on a page for usual text lengths; a card grows with a longer text, and then fewer fit. The text is never made smaller.
+  - Loader `app/scripts/load_exercise_translations.py`: target check of `scripts/safety.py`, `--lang` needed, dry run by default, `--apply` writes in one transaction. Format: `app/scripts/exercise_translations/README.md`. A file with any broken line, an empty name or an id twice is refused as a whole. A line for an unknown exercise, a clinic's own one, another English text or without needed instructions is left out and listed.
+- **Open**: a PDF that is already stored keeps its texts until it is generated again (as EL-L-19). Therapist notes and guidance print as typed.
+- **Rollback**: one language: `--lang <code> --remove --apply`, no release needed. Whole change: first `alembic downgrade elfix20261224` while this code is deployed (the PDF then prints English), then `git revert -m 1 <merge>`.
+- **Affected Files**: `backend/alembic/versions/20261225_exercise_translations.py`, `app/models/exercise_translation.py`, `app/services/exercise_text_hash.py`, `exercise_translations.py`, `prescription_service.py`, `prescription_pdf.py`, `app/i18n/locales/*/pdf.json`, `TRANSLATORS.md`, `app/scripts/load_exercise_translations.py`, `app/scripts/exercise_translations/`, tests
+
+---
+
+## [EL-D-024] Exercise instructions as bullet points
+
+- **Date**: 2026-12-26
+- **Context**: Instructions are 2 or 3 short sentences in one paragraph. Bullets are easier to read. No 1 2 3, because some sentences are not steps ("Stop if you feel pain").
+- **Decision**:
+  - The text is cut when it is shown. Stored texts, translations and `source_hash` do not change.
+  - One rule, written twice with the same cases in both tests: `backend/app/services/instruction_points.py` and `frontend/exercise-library/src/lib/instruction-points.ts`. Change both together.
+  - A sentence ends at . ! ? । ۔ ؟ followed by white space, or at a line break. No cut after e.g. i.e. approx. vs. etc. no. or a number with a dot, and none before a small letter; this also holds at a line break. A sentence of one word joins the one before it.
+  - One point, or a text with its own list marks: shown as before.
+  - A translation may have another number of points than its English.
+  - PDF: a list in the home cards, for library and clinic exercises. Text stays 9.5pt. A list needs more lines, so cards with a list have tighter spacing: indent 3.2mm, list margin 1.4mm, line height 1.35, dose table margin 2mm, note margin 1.2mm. A card without a list, the safety list, notes, guidance and the in-clinic part stay as they were.
+  - Exercise Library: folded as before, open as bullets. The text sits in a button, where a list is not valid HTML, so the points are spans. (This point is replaced by EL-D-025.)
+- **Open**: with some mixes of long texts and notes a prescription can still take one page more, with others one page less. A PDF that is already stored keeps its paragraphs until it is generated again (as EL-L-19).
+- **Rollback**: `git revert -m 1 <merge>`. No data changes.
+- **Affected Files**: `app/services/instruction_points.py`, `prescription_pdf.py`, `src/lib/instruction-points.ts`, `src/components/library/ExpandableText.tsx`, tests
+
+---
+
+## [EL-D-025] Instructions always open in the list, translation files in the repo, Odia font
+
+- **Date**: 2026-12-27
+- **Decision**:
+  1. Exercise Library list: the instructions always show in full, as a real list when there are two or more points (`InstructionText.tsx`), without a tap. One point, or a text with its own list marks, shows as written with its line breaks. Replaces the folded text of EL-D-024.
+  2. The translation files for 17 languages are in `backend/app/scripts/exercise_translations/`. They change nothing until the loader is run for a language.
+  3. The backend image takes Noto Sans Oriya 2.007 from `backend/fonts/noto/` (with its licence, OFL.txt) in place of Debian's 2.000 files of the same names.
+- **Why**:
+  1. The text was cut to two lines and bullets showed only after a tap. Nobody knew the tap, and long texts lost their end, even a line that tells the patient when to stop.
+  2. So that each language can be loaded later from a reviewed commit.
+  3. Version 2.000 prints the vowel sign after a joined letter in the wrong place, in almost every sentence.
+- **Rollback**: revert the merge. A language that is already loaded is taken out with `python -m app.scripts.load_exercise_translations ... --lang <code> --remove --apply`. The loader was there before this change and it needs no file to remove, so this works before or after the revert.
+- **Affected Files**: `InstructionText.tsx`, `ExerciseCard.tsx`, tests (`ExpandableText.tsx` removed), `app/scripts/exercise_translations/*.jsonl`, `backend/fonts/noto/`, `backend/Dockerfile`
+
+---
+
+## [EL-D-026] The app's starting note in the patient's language, four renamed exercises, one Odia word
+
+- **Date**: 2026-12-27
+- **Decision**:
+  1. The note the app fills in for a new prescription prints in the patient's language (`rx.defaultGuidance`, 18 languages) while it is left as it is; extra spaces and line breaks do not count. Any other note prints as written.
+  2. The stored note and the builder screen stay English. An older prescription with the untouched note prints it translated when its PDF is made again.
+  3. The 17 translation files are replaced: 4 lines each, for Glute bridge, Upper trapezius stretch, Cat-camel and Wall push-up. They change nothing until the loader is run for a language.
+  4. The Odia safety point "rx.safety.3" has a zero width non-joiner inside one word.
+- **Why**:
+  1. The starting note printed in English on every PDF.
+  2. The four exercises have new English names in production, so their translations were not loaded.
+  3. Without the non-joiner the letters of that word print stacked.
+- **Rollback**: revert the merge. No database step.
+- **Affected Files**: `prescription_pdf.py`, `app/i18n/locales/*/pdf.json`, `app/i18n/TRANSLATORS.md`, `app/scripts/exercise_translations/*.jsonl`, tests
+
+---
+
+## [EL-D-027] Saved lists: the clinic templates are back, under a new name and in a dialog
+
+- **Date**: 2026-12-28
+- **Context**: A therapist wants to save the exercises on screen and use them for the next patient. Most of it was built as "templates" (EL-D-009) and hidden in the app on 14 Dec. Onkar decided on 28 Dec: it is part of the current release. A trial showed that the old panel pushed the save buttons off a 1366 x 650 screen, allowed several lists with one name, and showed a failed load as "no templates".
+- **Decision**:
+  - On screen the name is "Saved lists"; "template" stays in the API, the tables and the code of the API calls only. Ready lists (EL-D-021) do not change. No backend change.
+  - One row under the patient: "Ready lists" and "Saved lists", side by side. "Saved lists" is always there. The lists are loaded each time the dialog opens, never with the page. Search by name above 8 lists.
+  - "Use" goes the same way as a ready list: a new prescription, asked first when there is unsaved work. Exercises that are gone or HIDDEN are left out and counted.
+  - "Save as list" stands next to "Start new": name (needed), "When to use it" (optional), at most 50 exercises. Lists are shared by the whole clinic: anyone who may write prescriptions can use, replace or delete them, and the dialog says so.
+  - One list per name, kept by the app (the API accepts two): names are compared without extra spaces and case, with the clinic's own lists only. The same name asks before it replaces; an empty "When to use it" keeps the old text. If the check fails, the list is saved as a new one.
+  - Delete asks first. A list already deleted by someone else just leaves the screen.
+  - Lists that clinics saved before 14 Dec show again.
+- **Not saved in a list**: the patient, the affected side, the guidance text. Notes of the exercises are saved, and the dialog asks to remove anything about one patient.
+- **Open**: no separate edit screen (change = use, adjust, save under the same name, replace); no phases in a clinic's own list; no private lists for one therapist. Two people saving the same new name at the same moment can still make two lists.
+- **Rollback**: `git revert -m 1 <merge>`. No database step; the lists stay in the database.
+- **Affected Files**: `frontend/exercise-library/src/components/prescription/` (`PrescriptionBuilder.tsx`, `ReadyListsPanel.tsx`, `SavedListsPanel.tsx`, `SaveListDialog.tsx`, `ListDialog.tsx`, `saved-lists.ts`, `saved-lists.test.tsx`; `TemplatesPanel.tsx` removed), `src/lib/api.ts`
+
+---
+
+## [EL-D-028] The Patient Picker Searches the Whole Clinic on the Server (closes EL-L-02)
+
+- **Date**: 2026-12-29
+- **Context**: The picker loaded 100 patients once and filtered them in the browser, so in a larger clinic some patients could not be chosen.
+- **Decision**:
+  - The picker asks `GET /patients` (20 rows, newest first) by name, phone or Patient ID, 250 ms after typing; the older request is cancelled. No backend change. Same choosing rules as the CRM (D-050); the first row is no longer marked by itself.
+  - The builder keeps the chosen patient as one whole object. Late answers about an earlier patient's prescriptions are thrown away.
+  - Rows and the closed field show the Patient ID. `lib/patient-search.ts` holds a copy of the CRM's `lib/patientNumber.ts` rules; the CRM file is the original.
+- **Changed behaviour**: a phone search now needs at least 7 digits. Before, any part of the number matched.
+- **Rollback**: `git revert -m 1 <merge>`. No database step.
+- **Affected Files**: `frontend/exercise-library/src/` (`app/page.tsx`, `components/prescription/PatientPicker.tsx`, `PrescriptionBuilder.tsx`, `patient-picker.test.tsx`, `lib/api.ts`, `lib/patient-search.ts`, `lib/latest-history.ts`, `lib/patient-number.test.ts`, `lib/fake-patient-server.ts`, `types/exercise.ts`)
+
+---
+
 ## Known Limitations
 
 | # | Item | Status | Owner |
 |---|---|---|---|
 | EL-L-01 | Body part names are free text. Synonyms show as separate entries next to each other (e.g. "Thoracic" and "Upper Back"), and some exercises sit in the wrong part (e.g. a neck isometric under "Other") | Partly fixed: fixed category list since EL-D-005; `body_part` still drives the list order (EL-L-13) | Us + founders |
-| EL-L-02 | L-35 (CRM file), exercise part fixed here: exercises page through the whole library. The patient picker still loads at most 100 patients | Open | Frontend |
+| EL-L-02 | L-35 (CRM file), exercise part fixed here: exercises page through the whole library. The patient picker still loads at most 100 patients | Fixed by EL-D-028 (patient search on the server) | Frontend |
 | EL-L-03 | Red flags: no reviewed list exists. Quick picks only reuse what the clinic already wrote | Open; founders to give or approve a list | Founders |
 | EL-L-04 | Quick picks read the clinic's last 1000 exercise notes and last 1000 prescriptions; older phrases drop out | Accepted | - |
 | EL-L-05 | Exercise pictures and videos share `video_url`. Since EL-D-003 the API reads them apart (`image_url`, `demo_video_url`); the stored column is still shared. No relative names left in production (24 Oct) | Partly fixed; proper media model with the founders' answer on personalised photos | Backend + founders |
@@ -364,10 +470,10 @@ Earlier history in `docs/crm/Decisions.md`: D-021 (Exercise Library redesign and
 | EL-L-12 | Global exercises could be changed by any clinic | Fixed by EL-D-008 (403). Global changes need an AV staff role later | - |
 | EL-L-13 | The list is still ordered by the free-text `body_part`, not by the Joint/Region categories | Open; switch once every exercise is tagged | Backend |
 | EL-L-14 | Imported exercises have no picture, description or categories. 44 "(seated)" variants (found by a name check) describe positions that cannot be done seated (for example "Prone Y raise (seated)", "Glute bridge (seated)"); they were imported as asked and need a physio review. Card titles in title case ("Rom") fixed by EL-D-008 | Open; pictures with the image pipeline, tags and review with the founders | Us + founders |
-| EL-L-15 | Templates, minimal version (EL-D-009): no AV templates yet (who writes and approves them is open with the founders); no edit screen (change = use, adjust, save as a new template, delete the old); no tags, phases or search; the guidance text is not saved in a template | Open; next release | Us + founders |
+| EL-L-15 | Saved lists (EL-D-009, EL-D-027): no AV lists of this kind yet (ready lists by condition are EL-D-021); no separate edit screen (change = use, adjust, save under the same name and replace); no tags or phases; the guidance text and the side are not saved; no private lists for one therapist | Open; next release | Us + founders |
 | EL-L-16 | `release/el-nov` has no CI workflow (`.github/workflows/ci.yml` came to `release/crm-oct` in PR #47), so pull requests into it run no checks. Fixed when the round merges `dev` after the CRM round, or by merging `release/crm-oct`'s workflow earlier | Fixed by EL-D-011 (CI came with the merge of `dev`) | - |
 | EL-L-17 | Titles of the 1,404 new rows are the bank's patient-friendly names, some with two brackets (e.g. "Epley manoeuvre (posterior canal) (edge of bed)") | Open; tidy with the description round if founders want shorter names | Us |
 | EL-L-18 | Bank rows are AI drafts with no clinical sign-off ("Draft - awaiting clinical review"). Supervised in-bed basics (ankle pumps in bed, heel slides in bed) are BLOCKED by rule C1 while the prod versions stay PATIENT | Open; founders' review | Founders |
 | EL-L-19 | A prescription PDF already stored keeps the pictures it was made with until it is generated again. After the first import 609 visible global exercises still have no picture | Accepted; pictures for the rest follow the image pipeline | Us |
 
-*Last updated: 2026-12-25 (EL-D-022) | Branch: feat/el-fix-dec24*
+*Last updated: 2026-12-29 (EL-D-028) | Branch: feat/patient-search*

@@ -402,7 +402,7 @@ export function ReadyListsPanel({ onUse }: ReadyListsPanelProps) {
   if (conditions.length === 0) return null;
 
   return (
-    <div className="mb-4 shrink-0">
+    <div className="min-w-0 flex-1">
       <button
         ref={buttonRef}
         type="button"
@@ -410,9 +410,9 @@ export function ReadyListsPanel({ onUse }: ReadyListsPanelProps) {
         aria-haspopup="dialog"
         className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5 text-left text-sm font-semibold text-ink hover:border-grove/40"
       >
-        <ListChecks className="h-4 w-4 text-logo-teal-ink" />
-        <span className="flex-1">Ready lists</span>
-        <span className="text-xs font-semibold text-grove">Open</span>
+        <ListChecks className="h-4 w-4 shrink-0 text-logo-teal-ink" />
+        <span className="flex-1 whitespace-nowrap">Ready lists</span>
+        <span className="hidden text-xs font-semibold text-grove sm:inline">Open</span>
       </button>
       {open && (
         <ReadyListsDialog

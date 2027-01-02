@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import type { SentLink, SentLinkStatus } from '@/lib/types';
 import { Badge, Button, PageHeader, SegmentGroup, SegmentTab } from '@/components/ui/brand';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useCan, useMe } from '@/components/staff/session-context';
 import { answersMessage } from '@/lib/answers-access';
 import { EmptyState, NoAccess } from '@/components/screening/indicators';
@@ -16,6 +17,7 @@ import { LinkRequests, useLinkRequests } from '@/components/screening/LinkReques
 import { DueList } from '@/components/screening/Schedules';
 import { SendNewLink } from '@/components/screening/SendNewLink';
 import { canSendNewLink } from '@/lib/link-actions';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import { statusInfo } from '@/lib/status-labels';
 
 type Filter = 'all' | SentLinkStatus;
@@ -72,17 +74,18 @@ export default function SentLinksPage() {
     },
   });
 
+  const [asking, setAsking] = useState<SentLink | null>(null);
   const cancel = useMutation({
     mutationFn: (id: string) => api.post(`/psychosocial/assignments/${id}/cancel`),
     onSuccess: () => {
       toast.success('Link cancelled. The patient can no longer open it.');
+      setAsking(null);
       qc.invalidateQueries({ queryKey: ['sent-links'] });
     },
-    onError: (e: Error) => {
-      toast.error(e.message);
-      qc.invalidateQueries({ queryKey: ['sent-links'] });
-    },
+    // The dialog stays open with the message; the list may be out of date.
+    onError: () => qc.invalidateQueries({ queryKey: ['sent-links'] }),
   });
+  const cancelOnce = useSubmitOnce<string>(cancel.mutate);
 
   if (!canAssign) return <NoAccess what="sent links" />;
 
@@ -92,11 +95,11 @@ export default function SentLinksPage() {
 
   function patientCell(r: SentLink) {
     return canSeePatients ? (
-      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline">
+      <Link href={`/patients/${r.patient_id}`} className="font-semibold text-ink hover:underline [overflow-wrap:anywhere]">
         {r.patient_name}
       </Link>
     ) : (
-      <span className="font-semibold text-ink">{r.patient_name}</span>
+      <span className="font-semibold text-ink [overflow-wrap:anywhere]">{r.patient_name}</span>
     );
   }
 
@@ -107,11 +110,9 @@ export default function SentLinksPage() {
           key="cancel"
           variant="secondary"
           className="h-9"
-          onClick={() => cancel.mutate(r.id)}
-          disabled={cancel.isPending}
+          onClick={() => setAsking(r)}
           aria-label={`Cancel link for ${r.patient_name}`}
         >
-          {cancel.isPending && cancel.variables === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Cancel link
         </Button>
       ) : null,
@@ -142,7 +143,7 @@ export default function SentLinksPage() {
       <section aria-labelledby="due-h" className="space-y-3">
         <div>
           <h2 id="due-h" className="font-display text-[15.5px] font-bold text-ink">
-            Due again
+            Due list
           </h2>
           <p className="text-sm text-muted">Screeners set to repeat that are ready to send again.</p>
         </div>
@@ -182,8 +183,9 @@ export default function SentLinksPage() {
           Links sent from a patient&apos;s page show here with their status.
         </EmptyState>
       ) : (
+        // The table needs about 900 px beside the menu, so tablets and small laptops get the list.
         <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-card">
-          <table className="hidden w-full text-left text-sm md:table">
+          <table className="hidden w-full text-left text-sm xl:table">
             <caption className="sr-only">Sent links</caption>
             <thead className="border-b border-line bg-canvas/60 text-xs font-semibold text-muted">
               <tr>
@@ -220,7 +222,7 @@ export default function SentLinksPage() {
             </tbody>
           </table>
 
-          <ul className="divide-y divide-line-soft md:hidden">
+          <ul className="divide-y divide-line-soft xl:hidden">
             {rows.map((r) => (
               <li key={r.id} className="space-y-2 px-4 py-4">
                 <div className="flex items-start justify-between gap-3">
@@ -231,7 +233,9 @@ export default function SentLinksPage() {
                       {r.sent_by_name ? ` by ${r.sent_by_name}` : ''}
                     </p>
                   </div>
-                  <StatusBadge status={r.status} />
+                  <span className="max-w-[6.75rem] shrink-0 md:max-w-none">
+                    <StatusBadge status={r.status} />
+                  </span>
                 </div>
                 {asked.has(r.id) ? <Badge tone="active">New link requested</Badge> : null}
                 {action(r)}
@@ -257,6 +261,24 @@ export default function SentLinksPage() {
         </div>
       )}
       </section>
+
+      {asking ? (
+        <ConfirmDialog
+          title="Cancel this link?"
+          keepLabel="Keep link"
+          confirmLabel="Cancel link"
+          busy={cancel.isPending}
+          error={cancel.error?.message}
+          onConfirm={() => cancelOnce(asking.id)}
+          onClose={() => {
+            setAsking(null);
+            cancel.reset();
+          }}
+        >
+          The {asking.screeners.join(' and ')} link sent to {asking.patient_name} will stop working. You can send a new
+          screener later.
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

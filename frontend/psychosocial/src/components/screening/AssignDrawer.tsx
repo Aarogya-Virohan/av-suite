@@ -10,6 +10,7 @@ import { dateText } from '@/lib/i18n';
 import { useMessageLanguage } from '@/lib/i18n/use-message-language';
 import { clinicDefaultRepeat, repeatDateProblem, todayIso } from '@/lib/schedule';
 import { PATIENT_TITLES, STAFF_INSTRUMENTS } from '@/lib/severity';
+import { useSubmitOnce } from '@/lib/use-submit-once';
 import type { AssignmentCreated, InstrumentId, InstrumentSummary, Patient, Schedule } from '@/lib/types';
 import { screenerMessage, whatsappLink } from '@/lib/whatsapp';
 import { Button, FieldLabel, inputClass } from '@/components/ui/brand';
@@ -203,6 +204,8 @@ function AssignForm({
     },
   });
 
+  const assignOnce = useSubmitOnce<boolean>(assign.mutate);
+
   const toggle = (id: InstrumentId) => {
     setRecent(null);
     setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -225,7 +228,7 @@ function AssignForm({
           setError(dateProblem);
           return;
         }
-        assign.mutate(false);
+        assignOnce(false);
       }}
     >
       <fieldset>
@@ -302,7 +305,7 @@ function AssignForm({
             <span>{recent}</span>
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => assign.mutate(true)} disabled={assign.isPending}>
+            <Button type="button" onClick={() => assignOnce(true)} disabled={assign.isPending}>
               {assign.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Send anyway
             </Button>

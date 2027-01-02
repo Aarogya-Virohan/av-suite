@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Optional, Sequence
 import uuid
 import logging
 from app.core.dependencies import get_current_user
@@ -14,10 +14,12 @@ from app.schemas.prescription import (
     PrescriptionRead,
     PrescriptionPatch,
 )
+from app.schemas.exercise import ExerciseCategoryRef
 from app.schemas.envelope import ResponseEnvelope, MetaPagination
 from app.schemas.common import PaginationParams
 from app.dependencies.pagination import get_pagination_params
-from app.services import prescription_service, rx_rules, rx_scope
+from app.models.prescription import Prescription
+from app.services import exercise_category_service, prescription_service, rx_rules, rx_scope
 from app.services.audit import log_event_safely
 from fastapi.responses import Response
 
@@ -25,6 +27,17 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+async def _read(db: AsyncSession, prescriptions: Sequence[Prescription]) -> List[PrescriptionRead]:
+    """PrescriptionRead rows; each exercise carries its categories, as in the library
+    list, so a saved prescription shows the same region word (LIVE-E8)."""
+    rows = [PrescriptionRead.model_validate(p) for p in prescriptions]
+    exercises = [i.exercise for r in rows for i in r.items if i.exercise]
+    found = await exercise_category_service.categories_for(db, list({e.id for e in exercises}))
+    for e in exercises:
+        e.categories = [ExerciseCategoryRef.model_validate(c) for c in found.get(e.id, [])]
+    return rows
 
 
 @router.post(
@@ -67,7 +80,7 @@ async def create_prescription(
             db, uuid.UUID(str(clinic_id)), user.id, "create", "prescription", prescription.id,
             {"patient_id": str(prescription_in.patient_id), "item_count": len(prescription_in.items)},
         )
-        return ResponseEnvelope(data=prescription)
+        return ResponseEnvelope(data=(await _read(db, [prescription]))[0])
     except HTTPException:
         raise
     except Exception as e:
@@ -107,7 +120,7 @@ async def list_prescriptions(
         meta = MetaPagination(
             total=total, page=pagination.page, page_size=pagination.page_size
         )
-        return ResponseEnvelope(data=prescriptions, meta=meta)
+        return ResponseEnvelope(data=await _read(db, prescriptions), meta=meta)
     except Exception as e:
         logger.error(f"Error listing prescriptions: {str(e)}")
         raise
@@ -156,14 +169,14 @@ async def get_prescription(
         if not prescription:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only access your own prescriptions.",
             )
-        return ResponseEnvelope(data=prescription)
+        return ResponseEnvelope(data=(await _read(db, [prescription]))[0])
     except HTTPException:
         raise
     except Exception as e:
@@ -194,7 +207,7 @@ async def update_prescription(
         if not existing:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         if scope == CapabilityScope.OWN and existing.physio_id != user.id:
             raise HTTPException(
@@ -214,7 +227,7 @@ async def update_prescription(
         if not prescription:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Prescription not found or not in user's clinic",
+                detail="This prescription could not be found.",
             )
         details: dict = {
             "patient_id": str(prescription.patient_id),
@@ -227,7 +240,7 @@ async def update_prescription(
         await log_event_safely(
             db, uuid.UUID(str(clinic_id)), user.id, "update", "prescription", prescription.id, details,
         )
-        return ResponseEnvelope(data=prescription)
+        return ResponseEnvelope(data=(await _read(db, [prescription]))[0])
     except HTTPException:
         raise
     except Exception as e:
@@ -251,7 +264,7 @@ async def delete_prescription(
     )
     if not prescription:
         raise HTTPException(
-            status_code=404, detail="Prescription not found or not in user's clinic"
+            status_code=404, detail="This prescription could not be found."
         )
     if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
         raise HTTPException(
@@ -265,7 +278,7 @@ async def delete_prescription(
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Prescription not found or not in user's clinic",
+            detail="This prescription could not be found.",
         )
     await log_event_safely(
         db, uuid.UUID(str(clinic_id)), user.id, "delete", "prescription", id,
@@ -292,7 +305,7 @@ async def generate_pdf(
             db, uuid.UUID(clinic_id), id
         )
         if not prescription:
-            raise HTTPException(status_code=404, detail="Prescription not found")
+            raise HTTPException(status_code=404, detail="This prescription could not be found.")
         if scope == CapabilityScope.OWN and prescription.physio_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -327,8 +340,8 @@ async def download_pdf(
     """
     clinic_id = request.state.clinic_id
     rx = await prescription_service.get_prescription_by_id(db, uuid.UUID(clinic_id), id)
-    if not rx or not rx.pdf_key:
-        raise HTTPException(status_code=404, detail="PDF not found")
+    if not rx or rx.pdf_key is None:
+        raise HTTPException(status_code=404, detail="This PDF could not be found.")
     if scope == CapabilityScope.OWN and rx.physio_id != user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -339,7 +352,7 @@ async def download_pdf(
             db, uuid.UUID(clinic_id), rx
         )
     except ValueError:
-        raise HTTPException(status_code=404, detail="PDF file not found on server")
+        raise HTTPException(status_code=404, detail="This PDF could not be found.")
     await log_event_safely(
         db, uuid.UUID(str(clinic_id)), user.id, "download", "prescription", rx.id
     )

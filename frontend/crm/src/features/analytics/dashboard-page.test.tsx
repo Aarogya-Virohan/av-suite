@@ -87,7 +87,8 @@ describe('Dashboard analytics capability hydration', () => {
     // The plan lookup may run; the analytics overview must not run before the capability is known.
     expect(mockedGet).not.toHaveBeenCalledWith('/analytics/overview', expect.anything());
 
-    useAuthStore.setState({ capabilities: { 'analytics.clinic_financials': 'all' } });
+    // The number of patients needs the Patients area as well (LIVE-D16).
+    useAuthStore.setState({ capabilities: { 'analytics.clinic_financials': 'all', 'patients.view': 'all' } });
 
     await waitFor(() => {
       expect(mockedGet).toHaveBeenCalledWith('/analytics/overview', {

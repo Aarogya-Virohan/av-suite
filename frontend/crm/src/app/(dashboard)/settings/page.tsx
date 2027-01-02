@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '../../../components/layout/AppShell';
 import { DataTable, Column } from '../../../components/ui/DataTable';
 import { AccessRestricted } from '../../../components/ui/AccessRestricted';
@@ -12,7 +13,7 @@ import { canAccessModule, hasCapability, usePermissionSubscription } from '../..
 import { Settings as SettingsIcon, IndianRupee, Users, FileText, Save, Plus, Loader2, Trash2, Info, RotateCcw, ShieldCheck, KeyRound, UserCircle, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CLINIC_PROFILE_KEYS,
+  type ClinicSettings,
   type LogoBgMode,
   type ClinicProfile,
   useClinicSettings,
@@ -24,6 +25,10 @@ import {
   type ProfileForm,
   clinicProfileErrors,
 } from '../../../features/settings/profile';
+import { type ClinicForm, afterSave, changedFields, formFrom } from '../../../features/settings/clinicForm';
+import { type TabKey, emailParts, settingsHeading, tabFromAddress, useNarrowTable, writeTabToAddress } from '../../../features/settings/pageLayout';
+import { LoadError } from '../../../features/settings/components/LoadError';
+import { apiErrorCode } from '../../../lib/api-client';
 import { CLINIC_CODE_PATTERN, formatPatientNumber } from '../../../lib/patientNumber';
 import { ROLE_LABEL } from '../../../lib/workspaces';
 import { FeeListPanel } from '../../../features/settings/components/FeeListPanel';
@@ -49,9 +54,7 @@ import { MyAccountPanel } from '../../../features/account/MyAccountPanel';
 import { ResetPasswordSlideOver } from '../../../features/users/components/ResetPasswordSlideOver';
 import { ResetTwoStepSlideOver } from '../../../features/users/components/ResetTwoStepSlideOver';
 import { PhoneInput } from '../../../components/ui/PhoneInput';
-import { displayPhone, normalizePhone } from '../../../lib/phone';
-
-type TabKey = 'clinic' | 'fees' | 'users' | 'audit' | 'account';
+import { displayPhone } from '../../../lib/phone';
 
 /** The AV Suite theme colour (globals.css --brand-navy). Used when a clinic has no colour of its own. */
 const THEME_DEFAULT_COLOR = '#0b1238';
@@ -62,7 +65,7 @@ const ROLE_TONE: Record<string, BadgeTone> = {
   front_desk: 'warn',
 };
 
-// useSearchParams (the audit log's sort, filters and page live in the URL) needs a Suspense boundary.
+// useSearchParams (the open tab and the audit log's filters live in the URL) needs a Suspense boundary.
 export default function SettingsPage() {
   return (
     <React.Suspense fallback={null}>
@@ -98,10 +101,21 @@ function SettingsPageContent() {
     { key: 'account', label: 'My account', icon: UserCircle, visible: true },
   ];
   const visibleTabs = tabs.filter((t) => t.visible);
-  // ?tab=account opens My account directly (staff without Settings access reach it from the sidebar).
-  const [selectedTab, setSelectedTab] = useState<TabKey | null>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'account' ? 'account' : null,
-  );
+  // ?tab=account opens My account directly (staff without Settings access reach it from the sidebar),
+  // ?tab=audit the audit log with its filters.
+  const tabInAddress = tabFromAddress(useSearchParams().get('tab'));
+  const [selectedTab, setSelectedTab] = useState<TabKey | null>(tabInAddress);
+  const [followed, setFollowed] = useState(tabInAddress);
+  if (followed !== tabInAddress) {
+    // The address changed on its own (a link, the Back button) or was just written by selectTab.
+    setFollowed(tabInAddress);
+    if (tabInAddress) setSelectedTab(tabInAddress);
+    else if (selectedTab === 'audit') setSelectedTab(null);
+  }
+  const selectTab = (key: TabKey) => {
+    setSelectedTab(key);
+    writeTabToAddress(key);
+  };
   const activeTab: TabKey | null =
     selectedTab && visibleTabs.some((t) => t.key === selectedTab) ? selectedTab : visibleTabs[0]?.key ?? null;
 
@@ -109,7 +123,6 @@ function SettingsPageContent() {
   const [patientCode, setPatientCode] = useState('');  // read-only (D-047)
   // null = no clinic colour, the AV Suite theme applies.
   const [brandColor, setBrandColor] = useState<string | null>(null);
-  const [colorDirty, setColorDirty] = useState(false);
   const [logoBase64, setLogoBase64] = useState<string | null>(null);
   const [logoMode, setLogoMode] = useState<LogoBgMode>('as_is');
   const [profile, setProfile] = useState<ProfileForm>(EMPTY_PROFILE);
@@ -118,41 +131,86 @@ function SettingsPageContent() {
   const [accessUser, setAccessUser] = useState<User | null>(null);
   const [resetUser, setResetUser] = useState<User | null>(null);
   const [resetTwoStepUser, setResetTwoStepUser] = useState<User | null>(null);
-  const { data: clinicSettings, isLoading: isLoadingSettings } = useClinicSettings(canViewClinic);
+  const {
+    data: clinicSettings,
+    isLoading: isLoadingSettings,
+    isFetching: isFetchingSettings,
+    refetch: refetchSettings,
+  } = useClinicSettings(canViewClinic);
+  // The settings this form was opened with. A save compares and checks against these.
+  const [opened, setOpened] = useState<ClinicSettings | null>(null);
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const [formVersion, setFormVersion] = useState(0);
+  const saving = React.useRef(false);
   const updateSettings = useUpdateClinicSettings();
   const deleteUser = useDeleteUser();
   const savedColor = clinicSettings?.branding_color ?? null;
 
+  const form: ClinicForm = { color: brandColor, logo: logoBase64, mode: logoMode, profile };
+  // Read after an await, when the values of the render that started it are old.
+  const latest = React.useRef({ form, opened });
+  latest.current = { form, opened };
+
+  const showSettings = (settings: ClinicSettings, next: ClinicForm = formFrom(settings)) => {
+    setOpened(settings);
+    setClinicName(settings.name || '');
+    setPatientCode(settings.code || '');
+    setBrandColor(next.color);
+    setLogoBase64(next.logo);
+    setLogoMode(next.mode);
+    setProfile(next.profile);
+    setProfileErrors({});
+    setChangedElsewhere(false);
+  };
+
   React.useEffect(() => {
-    if (clinicSettings) {
-      setClinicName(clinicSettings.name || '');
-      setPatientCode(clinicSettings.code || '');
-      setBrandColor(clinicSettings.branding_color ?? null);
-      setColorDirty(false);
-      setLogoBase64(clinicSettings.branding_logo_url ?? null);
-      setLogoMode(clinicSettings.logo_bg_mode ?? 'as_is');
-      const loaded = { ...EMPTY_PROFILE };
-      for (const key of CLINIC_PROFILE_KEYS) loaded[key] = clinicSettings[key] ?? '';
-      setProfile(loaded);
-      setProfileErrors({});
+    // Our own save puts its answer on the screen itself.
+    if (!clinicSettings || saving.current) return;
+    const now = latest.current;
+    const typed =
+      now.opened?.id === clinicSettings.id && Object.keys(changedFields(now.form, now.opened)).length > 0;
+    if (typed) {
+      // Newer settings arrived while someone is typing: keep the text and say so.
+      if (clinicSettings.updated_at !== now.opened?.updated_at) setChangedElsewhere(true);
+      return;
     }
+    showSettings(clinicSettings);
+    setFormVersion((v) => v + 1);
   }, [clinicSettings]);
+
+  const reloadSettings = async () => {
+    const result = await refetchSettings();
+    if (result.isError || !result.data) {
+      toast.error('Could not load the clinic settings. Please try again.');
+      return;
+    }
+    showSettings(result.data);
+    setFormVersion((v) => v + 1);
+  };
 
   // Live preview of the colour while editing. Leaving the page without saving
   // restores the saved colour so an unsaved preview does not stick around.
+  // Not before the settings are there: people without this tab keep the clinic's colour.
+  const settingsShown = !!opened;
   React.useEffect(() => {
-    document.documentElement.style.setProperty('--brand-navy', brandColor || THEME_DEFAULT_COLOR);
-  }, [brandColor]);
+    if (settingsShown) document.documentElement.style.setProperty('--brand-navy', brandColor || THEME_DEFAULT_COLOR);
+  }, [brandColor, settingsShown]);
   const savedColorRef = React.useRef<string | null>(savedColor);
   savedColorRef.current = savedColor;
   React.useEffect(() => {
     // Unmount only: read the latest saved colour from the ref.
     return () => {
-      document.documentElement.style.setProperty('--brand-navy', savedColorRef.current || THEME_DEFAULT_COLOR);
+      if (latest.current.opened) document.documentElement.style.setProperty('--brand-navy', savedColorRef.current || THEME_DEFAULT_COLOR);
     };
   }, []);
 
-  const { data: usersResponse, isLoading: isLoadingUsers } = useUsers(canViewUsers);
+  const {
+    data: usersResponse,
+    isLoading: isLoadingUsers,
+    isError: isUsersError,
+    isFetching: isFetchingUsers,
+    refetch: refetchUsers,
+  } = useUsers(canViewUsers);
   const users = usersResponse || [];
 
   const handleSaveClinic = async (e: React.FormEvent) => {
@@ -161,32 +219,37 @@ function SettingsPageContent() {
       toast.error('You do not have permission to edit clinic settings');
       return;
     }
-    const problems = clinicProfileErrors(profile);
+    if (!opened || saving.current) return;
+    const sent = form;
+    const changes = changedFields(sent, opened);
+    // An old value nobody touched is not sent, so it is not checked either.
+    const problems = Object.fromEntries(
+      Object.entries(clinicProfileErrors(profile)).filter(([key]) => key in changes),
+    ) as typeof profileErrors;
     setProfileErrors(problems);
     if (Object.keys(problems).length > 0) {
       toast.error('Check the clinic details');
       return;
     }
-    // Empty fields are saved as empty (null), GSTIN in capitals.
-    const profilePayload: Partial<ClinicProfile> = {};
-    for (const key of CLINIC_PROFILE_KEYS) {
-      const value = profile[key].trim();
-      profilePayload[key] = value ? (key === 'gstin' ? value.toUpperCase() : key === 'phone' ? (normalizePhone(value) ?? value) : value) : null;
+    if (Object.keys(changes).length === 0) {
+      toast.info('Nothing has changed, so there is nothing to save.');
+      return;
     }
+    saving.current = true;
     try {
-      await updateSettings.mutateAsync({
-        // The clinic name and code are set by AV only (L1, D-047) and are never sent from here.
-        ...profilePayload,
-        // Only send the colour when it was changed, so saving the name never
-        // writes a default colour over the theme (null resets to the theme).
-        ...(colorDirty ? { branding_color: brandColor } : {}),
-        // Unchanged logo is not sent again (it is checked and resized on upload).
-        ...(logoBase64 !== (clinicSettings?.branding_logo_url ?? null) ? { branding_logo_url: logoBase64 } : {}),
-        ...(logoMode !== (clinicSettings?.logo_bg_mode ?? 'as_is') ? { logo_bg_mode: logoMode } : {}),
+      // Only what was changed here. The clinic name and code are set by AV only
+      // (L1, D-047) and are never sent.
+      const saved = await updateSettings.mutateAsync({
+        ...changes,
+        ...(opened.updated_at ? { expected_updated_at: opened.updated_at } : {}),
       });
+      showSettings(saved, afterSave(latest.current.form, sent, saved));
       toast.success('Clinic settings saved');
     } catch (err: any) {
+      if (apiErrorCode(err) === 'CHANGED_ELSEWHERE') setChangedElsewhere(true);
       toast.error(err?.message || 'Failed to save clinic settings');
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -198,16 +261,26 @@ function SettingsPageContent() {
         <div className="flex items-center gap-3">
           <Avatar name={`${u.first_name} ${u.last_name}`} size={32} />
           <div className="min-w-0">
-            <p className="whitespace-nowrap font-semibold text-ink">
-              {u.first_name} {u.last_name}
-              {u.id === userId && <span className="ml-1.5 text-xs font-medium text-muted">(you)</span>}
+            <p className="flex min-w-32 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-semibold text-ink">
+              <span className="[overflow-wrap:anywhere]">
+                {u.first_name} {u.last_name}
+              </span>
+              {u.id === userId && <span className="text-xs font-medium text-muted">(you)</span>}
               {u.is_owner && (
-                <Badge tone="neutral" className="ml-1.5 whitespace-nowrap align-middle">
+                <Badge tone="neutral" className="whitespace-nowrap">
                   Owner
                 </Badge>
               )}
             </p>
-            <p className="text-xs text-muted">{u.email}</p>
+            <p className="text-xs text-muted [overflow-wrap:anywhere]">
+              {/* A long email breaks after "@" or "." first, inside a word only when it must. */}
+              {emailParts(u.email).map((part, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && <wbr />}
+                  {part}
+                </React.Fragment>
+              ))}
+            </p>
           </div>
         </div>
       ),
@@ -252,11 +325,11 @@ function SettingsPageContent() {
         // Only the clinic owner changes the owner's account (the backend refuses it too).
         const ownerRow = !!u.is_owner && u.id !== userId;
         return (
-        <div className="flex items-center gap-2 max-md:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2 xl:min-w-60">
           {canEditPermissions && (
             <button
               onClick={() => setAccessUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-info-wash px-2.5 text-xs font-semibold text-info transition-colors hover:bg-[#dde2fa]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               Access
@@ -265,7 +338,7 @@ function SettingsPageContent() {
           {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Reset password
@@ -274,7 +347,7 @@ function SettingsPageContent() {
           {(isAdmin || (canEditUsers && canEditPermissions && u.role !== 'admin')) && !ownerRow && u.id !== userId && u.is_active && (
             <button
               onClick={() => setResetTwoStepUser(u)}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
+              className="inline-flex h-8 max-md:h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-canvas"
             >
               <Smartphone className="h-3.5 w-3.5" />
               Reset two-step login
@@ -288,12 +361,13 @@ function SettingsPageContent() {
                     await deleteUser.mutateAsync(u.id);
                     toast.success('User removed successfully');
                   } catch (err: any) {
-                    toast.error(err.response?.data?.detail || 'Failed to remove user');
+                    // The api client has put the server's sentence here, whatever shape the answer had.
+                    toast.error(err?.message || 'Could not remove this user');
                   }
                 }
               }}
               disabled={deleteUser.isPending}
-              className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-danger transition-colors hover:bg-danger-wash disabled:opacity-50"
+              className="grid h-8 w-8 max-md:h-10 max-md:w-10 cursor-pointer place-items-center rounded-lg text-danger transition-colors hover:bg-danger-wash disabled:opacity-50"
               title="Remove User"
               aria-label={`Remove ${u.first_name} ${u.last_name}`}
             >
@@ -306,6 +380,28 @@ function SettingsPageContent() {
     },
   ];
 
+  // Role, status and tools go below the name when five columns would push the actions off the screen.
+  const narrowTable = useNarrowTable();
+  const byKey = (key: string) => userColumns.find((c) => c.key === key)!;
+  const shownUserColumns: Column<User>[] = narrowTable
+    ? [
+        {
+          ...byKey('name'),
+          render: (u) => (
+            <div className="space-y-2">
+              {byKey('name').render!(u)}
+              <div className="flex flex-wrap gap-1">
+                {byKey('role').render!(u)}
+                {byKey('is_active').render!(u)}
+              </div>
+              {TOOL_KEYS.some((k) => u.tools?.[k]) ? byKey('tools').render!(u) : <p className="text-xs text-muted">No tools</p>}
+            </div>
+          ),
+        },
+        byKey('actions'),
+      ]
+    : userColumns;
+
   // My account is open to everyone, so only an empty tab list restricts the page.
   if (visibleTabs.length === 0) {
     // AccessRestricted renders its own AppShell.
@@ -316,8 +412,7 @@ function SettingsPageContent() {
     <AppShell>
       <div className="space-y-6">
         <PageHeader
-          title="Clinic Settings"
-          subtitle="Manage clinic branding, users and audit logs"
+          {...settingsHeading(visibleTabs.map((t) => t.key))}
           actions={
             activeTab === 'users' && canCreateUser ? (
               <Button onClick={() => setIsAddUserOpen(true)}>
@@ -330,25 +425,29 @@ function SettingsPageContent() {
 
         <SegmentGroup>
           {visibleTabs.map((tab) => (
-            <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => setSelectedTab(tab.key)} icon={tab.icon}>
+            <SegmentTab key={tab.key} active={activeTab === tab.key} onClick={() => selectTab(tab.key)} icon={tab.icon}>
               {tab.label}
             </SegmentTab>
           ))}
         </SegmentGroup>
 
         {/* Clinic Branding Settings Tab */}
-        {activeTab === 'clinic' && (
+        {activeTab === 'clinic' && !clinicSettings && !isLoadingSettings && (
+          <LoadError what="the clinic settings" onRetry={() => void refetchSettings()} busy={isFetchingSettings} />
+        )}
+        {activeTab === 'clinic' && (clinicSettings || isLoadingSettings) && (
           <form onSubmit={handleSaveClinic} className="grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <Card className="space-y-5 p-6">
               <div className="flex items-start gap-2.5 rounded-xl border border-logo-teal/25 bg-logo-teal-wash px-3.5 py-3 text-xs leading-relaxed text-logo-teal-ink">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Your clinic name and logo appear in this CRM&apos;s sidebar, on your public booking page and on
+                  Your clinic logo is at the top of every CRM page; without a logo the clinic name is there. The
+                  clinic name is also at the bottom of the sidebar. Both appear on your public booking page and on
                   invoices and reports. The colour is used in the CRM sidebar.
                 </span>
               </div>
 
-              {isLoadingSettings ? (
+              {isLoadingSettings || !opened ? (
                 <div className="flex items-center gap-2 py-6 text-sm text-muted">
                   <Loader2 className="h-4 w-4 animate-spin text-grove" /> Loading clinic settings...
                 </div>
@@ -401,7 +500,6 @@ function SettingsPageContent() {
                         value={brandColor || THEME_DEFAULT_COLOR}
                         onChange={(e) => {
                           setBrandColor(e.target.value);
-                          setColorDirty(true);
                         }}
                         disabled={!canEditClinic}
                         className="h-10 w-12 cursor-pointer rounded-[10px] border border-line bg-card p-1 disabled:cursor-not-allowed disabled:opacity-60"
@@ -414,7 +512,6 @@ function SettingsPageContent() {
                           type="button"
                           onClick={() => {
                             setBrandColor(null);
-                            setColorDirty(true);
                           }}
                           className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-grove hover:text-grove-hover"
                         >
@@ -426,13 +523,14 @@ function SettingsPageContent() {
                   </div>
 
                   <LogoLetterheadField
+                    key={formVersion}
                     logo={logoBase64}
                     mode={logoMode}
                     canEdit={canEditClinic}
-                    savedLowContrast={!!clinicSettings?.logo_low_contrast}
+                    savedLowContrast={!!opened?.logo_low_contrast}
                     isSaved={
-                      logoBase64 === (clinicSettings?.branding_logo_url ?? null) &&
-                      logoMode === (clinicSettings?.logo_bg_mode ?? 'as_is')
+                      logoBase64 === (opened?.branding_logo_url ?? null) &&
+                      logoMode === (opened?.logo_bg_mode ?? 'as_is')
                     }
                     doctorName={profile.display_doctor_name}
                     phone={displayPhone(profile.phone)}
@@ -441,16 +539,18 @@ function SettingsPageContent() {
                     onModeChange={setLogoMode}
                   />
 
-                  <div className="space-y-4 border-t border-line pt-5">
+                  <div className="@container space-y-4 border-t border-line pt-5">
                     <div>
                       <h3 className="font-display text-sm font-bold text-ink">Clinic details for invoices and reports</h3>
                       <p className="mt-0.5 text-xs text-muted">
                         Printed on invoices, receipts and clinical reports. Leave a field empty to keep it off.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {/* Two columns only where half the width holds a whole phone number: next to the
+                        sidebar and the preview this form is narrow on a wide screen too. */}
+                    <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
                       {PROFILE_FIELDS.map((field) => (
-                        <div key={field.key} className={field.wide ? 'sm:col-span-2' : undefined}>
+                        <div key={field.key} className={field.wide ? '@lg:col-span-2' : undefined}>
                           <FieldLabel htmlFor={`clinic-${field.key}`}>{field.label}</FieldLabel>
                           {field.wide ? (
                             <textarea
@@ -498,6 +598,19 @@ function SettingsPageContent() {
                     </div>
                   </div>
 
+                  {changedElsewhere && (
+                    <div role="alert" className="space-y-3 rounded-xl border border-line bg-canvas p-3.5 text-sm text-ink">
+                      <p>
+                        <span className="font-semibold">Not saved.</span> Someone else changed this in the meantime. Reload to
+                        see the new version. What you typed here is then replaced.
+                      </p>
+                      <Button type="button" variant="secondary" onClick={() => void reloadSettings()} disabled={isFetchingSettings}>
+                        <RotateCcw className="h-4 w-4" />
+                        <span>Reload</span>
+                      </Button>
+                    </div>
+                  )}
+
                   {canEditClinic && (
                     <div className="border-t border-line pt-5">
                       <Button type="submit" disabled={updateSettings.isPending}>
@@ -510,7 +623,7 @@ function SettingsPageContent() {
               )}
             </Card>
 
-            {/* Live preview of how the branding looks in the sidebar */}
+            {/* Live preview of the sidebar: AV Suite at the top, the clinic's name at the bottom (D-030). */}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Sidebar preview</p>
               <div
@@ -520,10 +633,10 @@ function SettingsPageContent() {
                 <div className="flex items-center gap-3">
                   <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[11px] bg-white p-1">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={logoBase64 || asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
+                    <img src={asset('/brand/av-logo-mark.png')} alt="" className="h-full w-full object-contain" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-display text-sm font-bold">{clinicName || 'Your clinic'}</p>
+                    <p className="truncate font-display text-sm font-bold">AV Suite</p>
                     <p className="text-[11px] text-white/70">Clinic CRM</p>
                   </div>
                 </div>
@@ -533,6 +646,9 @@ function SettingsPageContent() {
                   </div>
                   <div className="px-3 py-2 text-xs text-white/70">Patients</div>
                 </div>
+                <p className="mt-4 border-t border-white/10 pt-3 text-xs font-semibold [overflow-wrap:anywhere]">
+                  {clinicName || 'Your clinic'}
+                </p>
               </div>
             </div>
           </form>
@@ -543,7 +659,12 @@ function SettingsPageContent() {
         {activeTab === 'fees' && <FeeListPanel canEdit={isAdmin} />}
 
         {/* User Management Tab */}
-        {activeTab === 'users' && <DataTable columns={userColumns} data={users} isLoading={isLoadingUsers} />}
+        {activeTab === 'users' &&
+          (isUsersError && !usersResponse ? (
+            <LoadError what="the users" onRetry={() => void refetchUsers()} busy={isFetchingUsers} />
+          ) : (
+            <DataTable columns={shownUserColumns} data={users} isLoading={isLoadingUsers} />
+          ))}
 
         {/* Audit Log Tab */}
         {activeTab === 'audit' && <AuditLogPanel userId={userId} />}

@@ -16,7 +16,18 @@ export const cardTable = {
   /** A cell: "LABEL  value" on one line. No label (no data-label) = the value takes the whole line. */
   cell: 'max-md:flex max-md:items-start max-md:gap-3 max-md:px-0 max-md:py-1.5',
   cellLabel:
-    'max-md:before:w-24 max-md:before:shrink-0 max-md:before:pt-0.5 max-md:before:text-[11px] max-md:before:font-semibold max-md:before:uppercase max-md:before:tracking-[0.08em] max-md:before:text-muted max-md:before:content-[attr(data-label)]',
-  /** Wraps the cell content so a cell with several children stays one value. */
-  value: 'max-md:min-w-0 max-md:flex-1 max-md:[overflow-wrap:anywhere]',
+    'max-md:before:w-[96px] max-md:before:shrink-0 max-md:before:pt-0.5 max-md:before:text-[11px] max-md:before:font-semibold max-md:before:uppercase max-md:before:tracking-[0.08em] max-md:before:text-muted max-md:before:content-[attr(data-label)]',
+  /**
+   * Wraps the cell content so a cell with several children stays one value. Pages write their
+   * cells for a wide table (one line, "..." at the end); on a card there is room below instead,
+   * so here text wraps and is never cut, a button that does not fit next to its text goes to the
+   * next line, and buttons and selects are at least 40 px for a finger. Button labels are not
+   * broken inside a word.
+   */
+  value: [
+    'max-md:min-w-0 max-md:flex-1 max-md:[overflow-wrap:anywhere]',
+    'max-md:[&_.truncate]:whitespace-normal max-md:[&_.whitespace-nowrap:not(button)]:whitespace-normal',
+    'max-md:[&_:has(>button)]:flex-wrap max-md:[&_svg]:shrink-0',
+    'max-md:[&_button]:min-h-10 max-md:[&_button]:min-w-10 max-md:[&_button]:[overflow-wrap:normal] max-md:[&_select]:min-h-10',
+  ].join(' '),
 } as const;

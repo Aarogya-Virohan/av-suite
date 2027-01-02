@@ -32,7 +32,14 @@ from app.schemas.lead import (
 )
 from app.services.audit import changed_fields, log_event_safely, serialize_audit_value
 
-from app.services.lead import LeadNotFoundError, LeadPayloadValidationError, LeadService, LeadValidationError
+from app.services.lead import (
+    LeadAlreadyConvertedError,
+    LeadChangedElsewhereError,
+    LeadNotFoundError,
+    LeadPayloadValidationError,
+    LeadService,
+    LeadValidationError,
+)
 
 router = APIRouter()
 
@@ -178,7 +185,7 @@ async def update_lead(
     """Update lead stage, assignment, notes, or contact info."""
 
     try:
-        previous = await service.get_lead(clinic.id, id)
+        previous = await service.get_lead(clinic.id, id, lock=True)
         lead_fields = (
             "name", "phone", "email", "source", "stage", "assigned_to",
             "notes", "lost_reason", "lost_remark",
@@ -203,6 +210,10 @@ async def update_lead(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    except LeadChangedElsewhereError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"code": exc.code, "message": exc.message}
+        ) from exc
     except LeadPayloadValidationError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except LeadValidationError as exc:
@@ -223,11 +234,17 @@ async def convert_lead(
     scope: CapabilityScope = Depends(require_capability("leads.convert")),
 ) -> LeadConvertResponse:
     """Convert a lead into an active patient record. The body carries the
-    patient's age or date of birth (one of them is required)."""
+    patient's age or date of birth (one of them is required) and, optionally,
+    the first and last name when they differ from the lead's name."""
 
     try:
         updated_lead, patient = await service.convert_lead_to_patient(
-            clinic.id, id, age=payload.age, date_of_birth=payload.date_of_birth
+            clinic.id,
+            id,
+            age=payload.age,
+            date_of_birth=payload.date_of_birth,
+            first_name=payload.first_name,
+            last_name=payload.last_name,
         )
         await log_event_safely(service.lead_repository.session, clinic.id, user.id, "convert", "lead", id,
                                {"patient_id": str(patient.id)})
@@ -238,6 +255,15 @@ async def convert_lead(
     except LeadNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except LeadAlreadyConvertedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": exc.code,
+                "message": str(exc),
+                "patient_id": str(exc.patient_id) if exc.patient_id else None,
+            },
         ) from exc
     except LeadValidationError as exc:
         raise HTTPException(

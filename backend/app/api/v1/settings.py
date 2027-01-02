@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 
+from datetime import timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -42,7 +43,9 @@ from app.services.report_letterhead import (
 )
 from app.services.audit import AuditLogService, changed_fields, log_event_safely
 from app.services.settings import (
+    CHANGED_ELSEWHERE_MESSAGE,
     ClinicSettingsService,
+    SettingsChangedElsewhereError,
     SettingsCodeReadOnlyError,
     SettingsNameReadOnlyError,
     SettingsNotFoundError,
@@ -104,16 +107,29 @@ async def update_fee_item(
     session: AsyncSession = Depends(get_async_session),
     _admin: User = Depends(require_admin),
 ):
+    # Locked, so two saves at the same moment are checked one after the other.
     item = await session.scalar(
-        select(ClinicFeeItem).where(
+        select(ClinicFeeItem)
+        .where(
             ClinicFeeItem.id == item_id,
             ClinicFeeItem.clinic_id == clinic.id,
             ClinicFeeItem.active.is_(True),
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Fee item not found.")
     changes_in = payload.model_dump(exclude_unset=True)
+    expected = changes_in.pop("expected_updated_at", None)
+    if expected is not None:
+        if expected.tzinfo is None:
+            expected = expected.replace(tzinfo=timezone.utc)
+        if item.updated_at != expected:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "CHANGED_ELSEWHERE", "message": CHANGED_ELSEWHERE_MESSAGE},
+            )
     before = {key: getattr(item, key) for key in changes_in}
     for key, value in changes_in.items():
         setattr(item, key, value)
@@ -270,6 +286,11 @@ async def update_clinic_settings(
     except SettingsNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except SettingsChangedElsewhereError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "CHANGED_ELSEWHERE", "message": str(exc)},
         ) from exc
     except SettingsNameReadOnlyError as exc:
         raise HTTPException(

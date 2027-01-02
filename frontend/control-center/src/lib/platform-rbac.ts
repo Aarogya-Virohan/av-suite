@@ -15,6 +15,8 @@ export const PLATFORM_PERMISSIONS = [
   'platform.store.read',
   'platform.store.manage',
   'platform.aether.manage',
+  'platform.payments.read',
+  'platform.payments.manage',
 ] as const;
 
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];

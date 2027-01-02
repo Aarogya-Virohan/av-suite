@@ -13,8 +13,8 @@ from app.screening.types import Instrument
 
 # Where each rule comes from. Shown next to the rule so a reviewer can check it.
 SOURCES: dict[str, str] = {
-    "phq9": "Kroenke, Spitzer and Williams 2001. Referral at Moderate or above (SRS 4.1.3).",
-    "gad7": "Spitzer, Kroenke, Williams and Lowe 2006. Referral at Moderate or above (SRS 4.1.3).",
+    "phq9": "Kroenke, Spitzer and Williams 2001. Referral at Moderate or above.",
+    "gad7": "Spitzer, Kroenke, Williams and Lowe 2006. Referral at Moderate or above.",
 }
 
 

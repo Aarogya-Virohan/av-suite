@@ -54,6 +54,10 @@ def test_rx_safety_block_names_the_patient():
 
 def test_psychosocial_support_box_and_flag_text():
     html = render.psy_html()
+    # The number is wrapped so that it stays on one line; the sentence is the same.
+    number = '<span style="white-space: nowrap">+91 98110 42375</span>'
+    assert number in html[html.index("Support is always") :]
+    html = html.replace(number, "+91 98110 42375")
     assert (
         "Support is always available to you. For any question, or if you do not feel well, please contact "
         "your healthcare provider at Sukoon Physiotherapy &amp; Rehabilitation Centre, +91 98110 42375. "

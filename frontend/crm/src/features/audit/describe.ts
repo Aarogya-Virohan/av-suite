@@ -84,6 +84,9 @@ const FIELD_LABELS: Record<string, string> = {
   cancel_reason: 'Cancel reason',
   void_reason: 'Void reason',
   default_price: 'Price',
+  price: 'Price',
+  total_sessions: 'Sessions',
+  validity_days: 'Valid for (days)',
   price_editable: 'Price can be edited',
   category: 'Category',
   active: 'Active',
@@ -100,7 +103,7 @@ const FIELD_LABELS: Record<string, string> = {
   code: 'Patient ID code',
 };
 
-const MONEY = new Set(['discount_amount', 'tax_amount', 'total_amount', 'default_price', 'amount']);
+const MONEY = new Set(['discount_amount', 'tax_amount', 'total_amount', 'default_price', 'price', 'amount']);
 const PERCENT = new Set(['discount_percent', 'tax_percent']);
 /** Fields holding a code word such as "follow_up"; free text is never rewritten. */
 const CODED = new Set(['status', 'stage', 'source', 'category', 'gender', 'logo_bg_mode', 'appointment_type']);
@@ -228,6 +231,7 @@ export function describeAudit(log: AuditLog): AuditLine {
   const rx = record ? `prescription ${record}` : 'a prescription';
   const lead = record ? `lead ${record}` : 'a lead';
   const item = record ? `fee list item "${record}"` : 'a fee list item';
+  const pack = record ? `package "${record}"` : 'a package';
   const contact = record ? `referral contact ${record}` : 'a referral contact';
   const forWho = patient ? ` for ${patient}` : '';
   const ofWho = patient ? ` of ${patient}` : '';
@@ -253,7 +257,7 @@ export function describeAudit(log: AuditLog): AuditLine {
 
       case 'user:create':
         changes = [...fact('Role', d.role ? role(d.role) : null), ...fact('Tools', (d.tools ?? []).map((k: string) => (DEFAULT_TOOL_LABELS as Record<string, string>)[k] ?? words(k)).join(', '))];
-        return `added user ${user}`;
+        return d.returned ? `added user ${user} again (earlier account)` : `added user ${user}`;
       case 'user:password_change':
         changes = fact('Note', d.forced_first_change ? 'Replaced the temporary password' : null);
         return 'changed their own password';
@@ -417,6 +421,20 @@ export function describeAudit(log: AuditLog): AuditLine {
         return `edited ${item}`;
       case 'fee_item:delete':
         return `removed ${item}`;
+
+      case 'package:create':
+      case 'package:delete':
+        changes = [...fact('Sessions', d.total_sessions), ...fact('Price', d.price !== undefined ? money(d.price) : null), ...fact('Valid for (days)', d.validity_days)];
+        return `${log.action === 'create' ? 'added' : 'deleted'} ${pack}`;
+      case 'package:update': {
+        // The form asks "Offer this package on new invoices", so the log answers in the same words.
+        const offered = d.changes?.status;
+        changes = [
+          ...changes.filter((x) => x.label !== 'Status'),
+          ...(Array.isArray(offered) ? [{ label: 'Offered on new invoices', before: offered[0] === 'active' ? 'Yes' : 'No', after: offered[1] === 'active' ? 'Yes' : 'No' }] : []),
+        ];
+        return `edited ${pack}`;
+      }
 
       case 'clinic:create':
         changes = [...fact('Patient ID code', d.code), ...fact('Owner', d.owner_email)];

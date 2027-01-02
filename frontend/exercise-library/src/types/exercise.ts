@@ -61,12 +61,16 @@ export interface Patient {
   phone?: string | null;
   date_of_birth?: string | null;
   gender?: PatientGender | null;
+  /** Per-clinic number behind the Patient ID. */
+  display_number?: number | null;
 }
 
 /** A prescription as GET /prescriptions returns it. */
 export interface SavedPrescription {
   id: string;
   patient_id: string;
+  /** Who made it. */
+  physio_id?: string;
   physio_notes?: string | null;
   status: string;
   created_at: string;

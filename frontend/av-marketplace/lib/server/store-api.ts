@@ -4,7 +4,7 @@ import { connection } from 'next/server';
 import { cache } from 'react';
 import { mapEquipment, mapPostDetail, mapPosts, mapSiteItems, mapTools } from '../store-map';
 import type { SiteItems, StorePost, StorePostDetail, StoreProduct, StoreTool } from '../store-types';
-import { toolPrice } from '../prices';
+import { mapPrices, toolPrice, type PriceRow } from '../prices';
 import { isRecord } from '../values';
 import { getBackendApiUrl, readJson } from './backend';
 
@@ -45,9 +45,12 @@ const readList = cache(async (path: string): Promise<unknown> => {
 
 const STORE = 'marketplace/public/store';
 
+/** Empty while online payment is off: the API then answers 503. */
+export const getPrices = cache(async (): Promise<PriceRow[]> => mapPrices(await readList('subscriptions/public/tool-prices')));
+
 export const getTools = cache(async (): Promise<StoreTool[] | null> => {
-  const [data, plans] = await Promise.all([readList(`${STORE}/tools`), readList('subscriptions/public/plans')]);
-  return data === null ? null : mapTools(data).map((tool) => ({ ...tool, price: toolPrice(plans, tool.productKey) }));
+  const [data, prices] = await Promise.all([readList(`${STORE}/tools`), getPrices()]);
+  return data === null ? null : mapTools(data).map((tool) => ({ ...tool, price: toolPrice(prices, tool.productKey) }));
 });
 
 export const getEquipment = cache(async (): Promise<StoreProduct[] | null> => {

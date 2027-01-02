@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enums.permission import CapabilityScope
 from app.models.appointment import Appointment
 from app.models.clinic import Clinic
+from app.models.membership import Membership
 from app.models.patient import Patient
 from app.models.user import User
 from app.models.user_permission import UserPermission
@@ -126,6 +127,9 @@ async def other_therapist(db_session: AsyncSession) -> User:
             is_active=True,
         )
         db_session.add(t)
+        await db_session.flush()
+        # Working in the clinic means a membership, as every real colleague has (D-051).
+        db_session.add(Membership(user_id=t.id, clinic_id=clinic.id, role="therapist"))
         await db_session.commit()
     return t
 

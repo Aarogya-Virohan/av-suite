@@ -607,7 +607,8 @@ export default function CameraCapture({
         </div>
       </div>
 
-      <div className="relative flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <video
           ref={videoRef}
           playsInline
@@ -633,47 +634,6 @@ export default function CameraCapture({
               {lastCaptureTiming
                 ? `wait ${lastCaptureTiming.waitMs} ms, save ${lastCaptureTiming.encodeMs} ms, ${lastCaptureTiming.mb} MB`
                 : "-"}
-            </div>
-          </div>
-        )}
-
-        {showSetup && (
-          <div className="absolute inset-0 z-10 flex items-end justify-center bg-black/80 p-4 sm:items-center">
-            <div className="w-full max-w-sm space-y-4 rounded-2xl bg-[#0B1238] p-5">
-              <h3 className="text-[17px] font-semibold">Before you capture</h3>
-              <ul className="space-y-2.5 text-[14px] leading-snug text-white/80">
-                <li>Hold the phone upright at about half the patient&apos;s height, or use a tripod if you have one. Small tilts are measured and corrected.</li>
-                <li>Stand 1.5 to 3 m from the patient, in the same spot every visit.</li>
-                <li>Patient on the floor marker, feet in the standard position.</li>
-                <li>Clothing that shows the shoulders, hips, knees and ankles.</li>
-                <li>Head and feet inside the guide lines. A cropped head or foot drops every millimetre measurement from the report.</li>
-              </ul>
-              <p className="text-[12px] leading-snug text-white/50">
-                Keep the distance and height the same between visits. Changing them makes the measurements less comparable.
-              </p>
-              {levelStatus === "active" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setupSeenThisVisit = true
-                    setShowSetup(false)
-                    setCalStep("intro")
-                  }}
-                  className="h-11 w-full rounded-xl bg-white/10 text-[14px] font-medium"
-                >
-                  {calibrated ? "Calibrate this phone again" : "Calibrate this phone"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setupSeenThisVisit = true
-                  setShowSetup(false)
-                }}
-                className="h-12 w-full rounded-xl bg-white text-[15px] font-medium text-[#141A33]"
-              >
-                Got it
-              </button>
             </div>
           </div>
         )}
@@ -707,8 +667,8 @@ export default function CameraCapture({
         )}
 
         {calStep !== null && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 p-6">
-            <div className="w-full max-w-sm space-y-4 text-center">
+          <div className="absolute inset-0 z-20 flex overflow-y-auto bg-black/90 p-6">
+            <div className="m-auto w-full max-w-sm space-y-4 text-center">
               <CalFigure flipped={calStep === "flipped"} />
               {calStep === "intro" && (
                 <>
@@ -834,6 +794,52 @@ export default function CameraCapture({
         >
           {notice ?? hint}
         </p>
+      </div>
+
+        {/* Over the picture and the bottom panel, so on a small phone the whole
+            text fits, and it scrolls when it does not (PO-02). Cancel stays free. */}
+        {showSetup && (
+          <div className="absolute inset-0 z-10 overflow-y-auto bg-black/80">
+            <div className="flex min-h-full items-end justify-center p-4 sm:items-center">
+            <div className="w-full max-w-sm space-y-4 rounded-2xl bg-[#0B1238] p-5">
+              <h3 className="text-[17px] font-semibold">Before you capture</h3>
+              <ul className="space-y-2.5 text-[14px] leading-snug text-white/80">
+                <li>Hold the phone upright at about half the patient&apos;s height, or use a tripod if you have one. Small tilts are measured and corrected.</li>
+                <li>Stand 1.5 to 3 m from the patient, in the same spot every visit.</li>
+                <li>Patient on the floor marker, feet in the standard position.</li>
+                <li>Clothing that shows the shoulders, hips, knees and ankles.</li>
+                <li>Head and feet inside the guide lines. A cropped head or foot drops every millimetre measurement from the report.</li>
+              </ul>
+              <p className="text-[12px] leading-snug text-white/50">
+                Keep the distance and height the same between visits. Changing them makes the measurements less comparable.
+              </p>
+              {levelStatus === "active" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setupSeenThisVisit = true
+                    setShowSetup(false)
+                    setCalStep("intro")
+                  }}
+                  className="h-11 w-full rounded-xl bg-white/10 text-[14px] font-medium"
+                >
+                  {calibrated ? "Calibrate this phone again" : "Calibrate this phone"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setupSeenThisVisit = true
+                  setShowSetup(false)
+                }}
+                className="h-12 w-full rounded-xl bg-white text-[15px] font-medium text-[#141A33]"
+              >
+                Got it
+              </button>
+            </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

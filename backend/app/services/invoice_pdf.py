@@ -294,6 +294,20 @@ def _items_table(doc: InvoiceDoc) -> str:
 </table>"""
 
 
+def _is_cancelled(doc: InvoiceDoc) -> bool:
+    return str(doc.status) == "cancelled"
+
+
+def _stamp(word: str, line: str) -> str:
+    """Boxed word under the title of a paper that no longer counts (BT-B2)."""
+    return f'<table class="stamp"><tr><td class="word">{_esc(word)}</td><td>{_esc(line)}</td></tr></table>'
+
+
+def _balance(doc: InvoiceDoc, paid: Decimal) -> Decimal:
+    """What is still to be paid; nothing is due on a cancelled invoice."""
+    return Decimal("0") if _is_cancelled(doc) else max(Decimal("0"), _dec(doc.total_amount) - paid)
+
+
 def _totals(doc: InvoiceDoc) -> str:
     rows = [("Subtotal", money(doc.subtotal), "")]
     if _dec(doc.discount_amount) > 0:
@@ -304,8 +318,7 @@ def _totals(doc: InvoiceDoc) -> str:
         rows.append((f"Tax{f' ({pct})' if pct else ''}", money(doc.tax_amount), ""))
     rows.append(("Total", money(doc.total_amount), "grand"))
     rows.append(("Paid", money(doc.paid_amount), ""))
-    balance = max(Decimal("0"), _dec(doc.total_amount) - _dec(doc.paid_amount))
-    rows.append(("Balance", money(balance), "bal"))
+    rows.append(("Balance", money(_balance(doc, _dec(doc.paid_amount))), "bal"))
     body = "".join(
         f'<tr class="{cls}"><td class="k">{_esc(k)}</td><td class="num">{_esc(v)}</td></tr>' for k, v, cls in rows
     )
@@ -348,8 +361,9 @@ def _invoice_body(doc: InvoiceDoc) -> str:
         ]
     )
     notes = f'<p class="notes"><b>Notes</b> {_esc(doc.notes)}</p>' if _filled(doc.notes) else ""
+    stamp = _stamp("CANCELLED", "This invoice is cancelled. No amount is due.") if _is_cancelled(doc) else ""
     return f"""
-<p class="title">INVOICE</p>
+<p class="title">INVOICE</p>{stamp}
 <table class="two"><tr>
   <td><p class="cap">Bill to</p><table class="kv">{bill}</table></td>
   <td class="right"><table class="kv r">{meta}</table></td>
@@ -389,7 +403,12 @@ def _receipt_body(doc: InvoiceDoc) -> str:
     earlier = paid_before(doc, pay)
     this_amount = _dec(pay.amount) if (pay.status or "completed") == "completed" else Decimal("0")
     total_paid = earlier + this_amount
-    balance = max(Decimal("0"), _dec(doc.total_amount) - total_paid)
+    balance = _balance(doc, total_paid)
+    stamp = ""
+    if pay.status == "voided":
+        stamp = _stamp("VOIDED", "This payment was voided. It does not count as received.")
+    elif _is_cancelled(doc):
+        stamp = _stamp("INVOICE CANCELLED", "The invoice of this payment is cancelled. No amount is due.")
     rows = _kv(
         [
             ("Receipt No.", f"<b>{_esc(document_number(doc))}</b>"),
@@ -408,7 +427,7 @@ def _receipt_body(doc: InvoiceDoc) -> str:
         ]
     )
     return f"""
-<p class="title">RECEIPT</p>
+<p class="title">RECEIPT</p>{stamp}
 <table class="kv receipt">{rows}</table>"""
 
 
@@ -460,6 +479,9 @@ p {{ margin: 0; }}
   margin-bottom: 0.8mm; }}
 .title {{ font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; font-weight: 800; font-size: 16pt;
   letter-spacing: 2px; margin: 6mm 0 4mm 0; }}
+.stamp {{ border-collapse: collapse; border: 0.6mm solid #000; margin: 0 0 5mm 0; }}
+.stamp td {{ padding: 2mm 4mm; vertical-align: middle; }}
+.stamp .word {{ font-weight: 800; font-size: 14pt; letter-spacing: 2px; white-space: nowrap; border-right: 0.3mm solid #000; }}
 .cap {{ font-size: 7.5pt; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: {GREY};
   margin-bottom: 1mm; }}
 .two {{ width: 100%; border-collapse: collapse; margin-bottom: 5mm; }}

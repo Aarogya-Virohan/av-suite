@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enums.booking import AppointmentRequestStatus
@@ -19,6 +19,42 @@ class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
 
         super().__init__(session, AppointmentRequest)
 
+    def _filtered(
+        self,
+        statement: Select,
+        clinic_id: UUID | None,
+        status: AppointmentRequestStatus | None,
+        search: str | None,
+    ) -> Select:
+        """The clinic's requests, narrowed by status and search."""
+
+        if status is not None:
+            statement = statement.where(AppointmentRequest.status == status)
+
+        term = (search or "").strip()
+        if term:
+            conditions = [
+                AppointmentRequest.name.icontains(term, autoescape=True),
+                AppointmentRequest.phone.icontains(term, autoescape=True),
+            ]
+            if looks_like_phone_query(term):
+                conditions.append(phone_match(AppointmentRequest.phone, term))
+            statement = statement.where(or_(*conditions))
+
+        return self._apply_clinic_scope(statement, clinic_id)
+
+    async def count_requests(
+        self,
+        *,
+        clinic_id: UUID | None = None,
+        status: AppointmentRequestStatus | None = None,
+        search: str | None = None,
+    ) -> int:
+        """How many requests match, over all pages."""
+
+        statement = select(func.count()).select_from(AppointmentRequest)
+        return int(await self.session.scalar(self._filtered(statement, clinic_id, status, search)) or 0)
+
     async def list_requests(
         self,
         *,
@@ -31,23 +67,9 @@ class AppointmentRequestRepository(BaseRepository[AppointmentRequest]):
         """List appointment requests with optional status filter, search, and clinic scoping."""
 
         effective_limit = min(limit, 500)
-        statement = select(AppointmentRequest)
-
-        if status is not None:
-            statement = statement.where(AppointmentRequest.status == status)
-
-        if search:
-            search_pattern = f"%{search.strip()}%"
-            conditions = [
-                AppointmentRequest.name.ilike(search_pattern),
-                AppointmentRequest.phone.ilike(search_pattern),
-            ]
-            if looks_like_phone_query(search):
-                conditions.append(phone_match(AppointmentRequest.phone, search))
-            statement = statement.where(or_(*conditions))
 
         # One queue: waiting requests first, newest on top.
-        statement = self._apply_clinic_scope(statement, clinic_id).order_by(
+        statement = self._filtered(select(AppointmentRequest), clinic_id, status, search).order_by(
             (AppointmentRequest.status != AppointmentRequestStatus.PENDING),
             AppointmentRequest.created_at.desc(),
             AppointmentRequest.id,
